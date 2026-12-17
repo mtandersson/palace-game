@@ -1,21 +1,8 @@
 #import <AppKit/AppKit.h>
 #import <Sparkle/Sparkle.h>
 
-// Miniquad owns NSApplication and its delegate. Attach after it creates the menu.
-@interface PalaceUpdates : NSObject
-@end
-
-@implementation PalaceUpdates
-+ (void)observeLaunch {
-    @autoreleasepool {
-        [NSNotificationCenter.defaultCenter addObserver:self
-                                              selector:@selector(start:)
-                                                  name:NSApplicationDidFinishLaunchingNotification
-                                                object:nil];
-    }
-}
-
-+ (void)start:(NSNotification *)notification {
+// Called on the main thread once Miniquad has created the application menu.
+void palace_start_updates(void) {
     static SPUStandardUpdaterController *controller;
     controller = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:NO
                                                              updaterDelegate:nil
@@ -38,15 +25,10 @@
              ? EXIT_SUCCESS : EXIT_FAILURE);
     }
 }
-@end
 
-// Hosted runners lack accelerated OpenGL. Exercise the same launch notification
-// and app menu in the packaged executable before Miniquad creates its GL view.
-__attribute__((constructor))
-static void setupPalaceUpdates(void) {
+// Hosted runners lack accelerated OpenGL. Create the app menu without a GL view.
+void palace_test_updates(void) {
     @autoreleasepool {
-        [PalaceUpdates observeLaunch];
-        if (![NSProcessInfo.processInfo.arguments containsObject:@"--test-updater"]) return;
         NSApplication *app = [NSApplication sharedApplication];
         NSMenu *bar = [NSMenu new];
         NSMenuItem *item = [NSMenuItem new];
@@ -54,8 +36,7 @@ static void setupPalaceUpdates(void) {
         [bar addItem:item];
         app.mainMenu = bar;
         [app finishLaunching];
-        // The launch observer must have run and exited with its result.
-        fprintf(stderr, "Missing application launch notification\n");
+        palace_start_updates();
         exit(EXIT_FAILURE);
     }
 }

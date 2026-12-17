@@ -41,3 +41,6 @@ required-features = ["desktop"]
 name = "palace-tablebase"
 path = "tools/tablebase/main.rs"
 required-features = ["observer-tables"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(palace_sparkle)'] }

@@ -37,7 +37,18 @@ const PLAY: Rect = Rect::new(640., 661., 150., 43.);
 const TAKE: Rect = Rect::new(802., 661., 156., 43.);
 const CLOSE: Rect = Rect::new(420., 531., 160., 44.);
 
+#[cfg(all(target_os = "macos", palace_sparkle))]
+extern "C" {
+    fn palace_start_updates();
+    fn palace_test_updates();
+}
+
 fn config() -> Conf {
+    #[cfg(all(target_os = "macos", palace_sparkle))]
+    if std::env::args_os().any(|arg| arg == "--test-updater") {
+        // SAFETY: config runs on the main thread before graphics initialization.
+        unsafe { palace_test_updates() }
+    }
     let (window_width, window_height) = window_size::initial_size();
     Conf {
         window_title: "Palace".into(),
@@ -60,6 +71,11 @@ fn ease(t: f32) -> f32 {
 
 #[macroquad::main(config)]
 async fn main() {
+    // SAFETY: Miniquad runs the first frame on the AppKit thread after menu setup.
+    #[cfg(all(target_os = "macos", palace_sparkle))]
+    unsafe {
+        palace_start_updates()
+    }
     let fonts = Fonts::load();
     let deck = Deck::load();
     let felt = motion::felt();

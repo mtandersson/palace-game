@@ -7,7 +7,7 @@ echo "34940e60a4f8a0b1c3bcbb8a6ecc15a0708b55d0b667e9a3bfc732df354bb89e  $sdk/sdk
 tar xf "$sdk/sdk.tar.xz" -C "$sdk"
 export MACOSX_DEPLOYMENT_TARGET=12.0
 clang -fobjc-arc -F"$sdk" -c packaging/macos/Updater.m -o "$sdk/Updater.o"
-cargo rustc --locked --release --bin palace -- \
+cargo rustc --locked --release --bin palace -- --cfg palace_sparkle \
     -C "link-arg=$sdk/Updater.o" -L "framework=$sdk" \
     -C link-arg=-Wl,-framework,Sparkle,-rpath,@executable_path/../Frameworks
 app="$sdk/Palace.app"
