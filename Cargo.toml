@@ -6,6 +6,7 @@ license = "MIT"
 publish = false
 description = "A native two-player card game based on Swedish Vändtia"
 autobins = false
+default-run = "palace"
 
 [features]
 default = ["desktop"]
