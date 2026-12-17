@@ -2,6 +2,7 @@ name: Palace CI
 on:
   push:
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -18,19 +19,28 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libgl1-mesa-dev
       - run: cargo test --release
-      - run: cargo build --release
-      - name: Include the embedded font license and modification notice
+      - run: cargo build --locked --release --bin palace
+      - name: Package the desktop game with licenses
         shell: bash
         run: |
-          test -f target/release/palace || test -f target/release/palace.exe
-          mkdir -p target/release/fonts
-          cp assets/fonts/LICENSE.txt assets/fonts/README.md target/release/fonts/
+          mkdir -p dist game/fonts
+          cp LICENSE game/
+          cp assets/fonts/{LICENSE.txt,README.md} game/fonts/
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp target/release/palace.exe game/
+            7z a "dist/palace-Windows-$RUNNER_ARCH.zip" ./game/*
+          else
+            cp target/release/palace game/
+            tar -czf "dist/palace-$RUNNER_OS-$RUNNER_ARCH.tar.gz" -C game .
+          fi
+      - name: Build Linux Flatpak
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak librsvg2-bin
+          bash packaging/flatpak.sh target/release/palace dist/Palace-x86_64.flatpak
       - uses: actions/upload-artifact@v4
         with:
           name: palace-${{ runner.os }}-${{ runner.arch }}
-          path: |
-            target/release/palace
-            target/release/palace.exe
-            target/release/fonts/LICENSE.txt
-            target/release/fonts/README.md
+          path: dist/
           if-no-files-found: error

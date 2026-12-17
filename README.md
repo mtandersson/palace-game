@@ -13,6 +13,28 @@ without it. The computer's face-up exchanges and temporary stacks are public, bu
 stock draws and unrevealed hand cards stay private. Card counting is a
 separate setting. **Cancel** returns to the current game without redealing.
 
+## Install on Linux
+
+With Nix flakes enabled, run Palace directly or install it in your profile
+on x86-64 or ARM64 Linux. Append a tag such as `/v0.1.0` to select a published version.
+
+```sh
+nix run github:mtandersson/palace-game
+nix profile add github:mtandersson/palace-game
+```
+
+For Flatpak on x86-64 Linux, download `Palace-x86_64.flatpak` from
+[GitHub Releases](https://github.com/mtandersson/palace-game/releases).
+From the download directory, run
+
+```sh
+flatpak install --user ./Palace-x86_64.flatpak
+flatpak run io.github.mtandersson.Palace
+```
+
+The bundle uses Freedesktop 25.08 and needs X11 or XWayland. Install a new
+bundle to update the game.
+
 ## Run locally
 
 Install stable Rust, then run `cargo run --release`. On Debian/Ubuntu, install the X11 and OpenGL build libraries first: `sudo apt-get install libx11-dev libxi-dev libgl1-mesa-dev`. Macroquad uses a native window, with X11 or XWayland as the initial Linux baseline. Use `cargo test --no-default-features` to test the rules without opening a window. CI builds Windows, macOS and Linux separately; a successful compile is not a GUI smoke test.
@@ -167,7 +189,9 @@ PR with the proposed Rust version and `CHANGELOG.md`. Follow the
 
 Review the version, player-facing notes and breaking changes before merging.
 Merging the release PR creates a `vX.Y.Z` tag and publishes the GitHub Release.
-The existing CI workflow produces separate build artifacts.
+The release workflow then builds and attaches Linux and macOS tar archives,
+a Windows ZIP and the Linux Flatpak. Check the upload job before announcing
+the release.
 
 ## License
 

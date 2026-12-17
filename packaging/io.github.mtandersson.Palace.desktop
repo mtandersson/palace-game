@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Palace
+Comment=Play Swedish Vändtia against the computer
+Exec=palace
+Icon=io.github.mtandersson.Palace
+Categories=Game;CardGame;
