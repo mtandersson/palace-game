@@ -160,8 +160,10 @@ not consult the table.
 
 ## Maintainer release notes
 
-Generate release notes locally from Conventional Commit subjects, then review
-them before a manual release:
+Generate player-facing notes from `feat`, `fix` and `perf` commit summaries.
+Use the previous release tag (skip backup tags), or omit both arguments for
+the first release. Review the draft for player impact and add any migration
+steps from breaking change footers before publishing.
 
 ```sh
 ./scripts/release-notes.sh

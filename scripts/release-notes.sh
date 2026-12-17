@@ -7,4 +7,5 @@ to=${2:-HEAD}
 range=("$to")
 if [[ -n "$from" ]]; then range=("$from..$to"); fi
 printf '# Release notes\n\n'
-git log --reverse --format='- %s' "${range[@]}" --
+git log --reverse --format='%s' "${range[@]}" -- |
+  sed -nE 's/^(feat|fix|perf)(\([^)]+\))?!?: (.+)$/- \3/p'
