@@ -41,12 +41,16 @@ jobs:
       - name: Verify Sparkle signing with a temporary key
         if: runner.os == 'Linux'
         run: python3 packaging/macos/test-signing.py
-      - name: Build Linux Flatpak
+      - name: Build Flatpak and AppImage
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak librsvg2-bin
+          sudo apt-get install -y flatpak librsvg2-bin squashfs-tools xvfb xauth xdotool libgl1-mesa-dri
           bash packaging/flatpak.sh target/release/palace dist/Palace-x86_64.flatpak
+          bash packaging/appimage.sh target/release/palace dist/Palace-x86_64.AppImage
+      - name: Check that the AppImage opens a Palace window
+        if: runner.os == 'Linux'
+        run: xvfb-run -a bash packaging/test-appimage.sh dist/Palace-x86_64.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: palace-${{ runner.os }}-${{ runner.arch }}

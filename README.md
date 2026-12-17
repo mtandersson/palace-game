@@ -27,6 +27,19 @@ offline. Update checks contact GitHub.
 
 ## Install on Linux
 
+For a portable x86-64 download, get `Palace-x86_64.AppImage` from
+[GitHub Releases](https://github.com/mtandersson/palace-game/releases).
+Run these commands from the download directory.
+
+```sh
+chmod +x Palace-x86_64.AppImage
+./Palace-x86_64.AppImage
+```
+
+If FUSE is unavailable, run `./Palace-x86_64.AppImage --appimage-extract-and-run`.
+The game uses the system's X11 or XWayland and OpenGL libraries. On NixOS,
+use the flake below. Download a new AppImage to update.
+
 With Nix flakes enabled, run Palace directly or install it in your profile
 on x86-64 or ARM64 Linux. Append a tag such as `/v0.1.0` to select a published version.
 
@@ -202,7 +215,7 @@ PR with the proposed Rust version and `CHANGELOG.md`. Follow the
 Review the version, player-facing notes and breaking changes before merging.
 Merging the release PR creates a `vX.Y.Z` tag and publishes the GitHub Release.
 The release workflow then builds and attaches a Linux tar archive, a macOS app ZIP,
-a Windows ZIP and the Linux Flatpak. Check the upload job before announcing
+a Windows ZIP, a Flatpak and an AppImage. Check the upload job before announcing
 the release. Keep the Actions secret `SPARKLE_PRIVATE_KEY` paired with
 `packaging/macos/public-key.txt`. Replacing the key without a migration plan
 can break updates for installed copies. The upload job signs the ZIP and
