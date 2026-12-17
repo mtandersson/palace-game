@@ -1,0 +1,105 @@
+//! Thin native shell: poll once, update, snapshot, paint.
+mod controller;
+mod deck;
+mod motion;
+mod render;
+mod typography;
+mod window_size;
+
+use controller::{Input, Table};
+use deck::Deck;
+use macroquad::prelude::*;
+use typography::Fonts;
+
+const W: f32 = 1000.;
+const H: f32 = 720.;
+const CW: f32 = 62.;
+const CH: f32 = 84.;
+const BG: Color = Color::from_rgba(12, 38, 34, 255);
+const FELT: Color = Color::from_rgba(22, 61, 52, 255);
+const BELT: Color = Color::from_rgba(17, 48, 42, 255);
+const INK: Color = Color::from_rgba(29, 41, 38, 255);
+const IVORY: Color = Color::from_rgba(250, 243, 224, 255);
+const PAPER_DIM: Color = Color::from_rgba(213, 211, 191, 255);
+const MINT: Color = Color::from_rgba(185, 218, 198, 255);
+const GOLD: Color = Color::from_rgba(245, 200, 107, 255);
+const LINE: Color = Color::from_rgba(69, 104, 89, 255);
+
+const STOCK: Vec2 = vec2(426., 316.);
+const PILE: Vec2 = vec2(512., 316.);
+const STANDARD: Rect = Rect::new(356., 26., 101., 37.);
+const HOUSE: Rect = Rect::new(463., 26., 102., 37.);
+const COUNTING: Rect = Rect::new(575., 26., 183., 37.);
+const CLEARED: Rect = Rect::new(633., 344., 164., 36.);
+const HELP: Rect = Rect::new(768., 26., 76., 37.);
+const RESTART: Rect = Rect::new(852., 26., 110., 37.);
+const PLAY: Rect = Rect::new(640., 661., 150., 43.);
+const TAKE: Rect = Rect::new(802., 661., 156., 43.);
+const CLOSE: Rect = Rect::new(420., 531., 160., 44.);
+
+fn config() -> Conf {
+    let (window_width, window_height) = window_size::initial_size();
+    Conf {
+        window_title: "Palace".into(),
+        window_width,
+        window_height,
+        window_resizable: true,
+        high_dpi: true,
+        ..Default::default()
+    }
+}
+
+fn box_rect(at: Vec2) -> Rect {
+    Rect::new(at.x, at.y, CW, CH)
+}
+
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+#[macroquad::main(config)]
+async fn main() {
+    let fonts = Fonts::load();
+    let deck = Deck::load();
+    let felt = motion::felt();
+    let mut t = Table::at_launch(get_time(), false);
+    loop {
+        let now = get_time();
+        let aspect = screen_width().max(1.) / screen_height().max(1.);
+        let virtual_w = W.max(H * aspect);
+        let virtual_h = H.max(W / aspect);
+        let scene = Rect::new((W - virtual_w) / 2., (H - virtual_h) / 2., virtual_w, virtual_h);
+        let mut camera = Camera2D::from_display_rect(scene);
+        // Keep screen-space y increasing downward with Macroquad's on-screen pass.
+        // Use this same camera for rendering and pointer hit testing.
+        camera.zoom.y = camera.zoom.y.abs();
+        // screen_width/height and mouse_position are all logical units.
+        // Scaling the pointer again by screen_dpi_scale() would offset hits.
+        let (x, y) = mouse_position();
+        let m = camera.screen_to_world(vec2(x, y));
+        let input = Input {
+            pointer: m,
+            click: is_mouse_button_pressed(MouseButton::Left),
+            right_click: is_mouse_button_pressed(MouseButton::Right),
+            down: is_mouse_button_down(MouseButton::Left),
+            release: is_mouse_button_released(MouseButton::Left),
+            shift: is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift),
+            cancel: is_key_pressed(KeyCode::Escape),
+            help: is_key_pressed(KeyCode::H),
+            motion: is_key_pressed(KeyCode::M),
+            confirm: is_key_pressed(KeyCode::Enter),
+            pickup: is_key_pressed(KeyCode::P),
+            left: is_key_pressed(KeyCode::Left),
+            right: is_key_pressed(KeyCode::Right),
+            mark: is_key_pressed(KeyCode::Space),
+        };
+        t.step(input, now);
+        let frame = t.frame(m, now);
+        clear_background(BG);
+        set_camera(&camera);
+        render::draw_table(&fonts, &deck, &felt, &frame);
+        set_default_camera();
+        next_frame().await;
+    }
+}

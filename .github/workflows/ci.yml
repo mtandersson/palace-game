@@ -1,0 +1,36 @@
+name: Palace CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libgl1-mesa-dev
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Include the embedded font license and modification notice
+        shell: bash
+        run: |
+          test -f target/release/palace || test -f target/release/palace.exe
+          mkdir -p target/release/fonts
+          cp assets/fonts/LICENSE.txt assets/fonts/README.md target/release/fonts/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: palace-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            target/release/palace
+            target/release/palace.exe
+            target/release/fonts/LICENSE.txt
+            target/release/fonts/README.md
+          if-no-files-found: error

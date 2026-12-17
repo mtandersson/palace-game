@@ -1,0 +1,176 @@
+# Palace
+
+A native Rust desktop card game for one person against one computer opponent. The default rules follow Swedish Vändtia, not one of the many English-language Palace variants. No browser, account or network is needed to play.
+
+When you open Palace or choose **New game**, choose the rules, card count
+and opponent before dealing. **Easy** is the original computer player.
+**Medium** is the previous Hard opponent: the L13 opening arrangement
+with its archived playing policy. **Hard** uses the same arrangement
+and adds a short search over possible card distributions in selected
+positions. Medium and Hard require **House** with **3 or 4 cards per
+row**. Both use a compatible endgame table when available and can play
+without it. The computer's face-up exchanges and temporary stacks are public, but its
+stock draws and unrevealed hand cards stay private. Card counting is a
+separate setting. **Cancel** returns to the current game without redealing.
+
+## Run locally
+
+Install stable Rust, then run `cargo run --release`. On Debian/Ubuntu, install the X11 and OpenGL build libraries first: `sudo apt-get install libx11-dev libxi-dev libgl1-mesa-dev`. Macroquad uses a native window, with X11 or XWayland as the initial Linux baseline. Use `cargo test --no-default-features` to test the rules without opening a window. CI builds Windows, macOS and Linux separately; a successful compile is not a GUI smoke test.
+
+### Nix and direnv
+
+On x86-64 or ARM64 Linux, or Apple Silicon macOS, run `nix develop` from the repository root. If direnv is already hooked into your shell, inspect the checked-in `.envrc` and run `direnv allow` once instead. After that, entering the project directory activates the development environment. The first entry may download dependencies into the Nix store, but it does not install them into your system profile.
+
+```sh
+cargo run --release
+cargo test --no-default-features
+```
+
+Nix needs the `nix-command` and `flakes` experimental features enabled. Linux still needs a working host OpenGL driver and an X11 or XWayland session. On a non-NixOS Linux distribution, a host OpenGL wrapper such as nixGL may be needed. Intel Mac and Windows can use the regular Cargo instructions above.
+
+## Rules and architecture
+
+Standard uses a 52-card deck with three hidden table cards, three open cards and three starting hand cards per player. House can change that number for all three rows. Play an equal or higher rank, or use a special card: a two resets the next player's required rank without removing the pile; a ten or four equal cards in a row clears the pile and the same player leads again. Refill to the starting hand size while the stock lasts. Play from your hand, then from open table cards, then flip hidden cards blindly. If you have no legal card, take the pile or try the top stock card while available. The first player to clear all their cards wins.
+
+The rule engine owns legal moves and hidden information; the Macroquad client draws the board, collects input and animates cards. The computer uses only its own hand and public information. The computer and human use the same rules.
+
+### Choose rules before starting
+
+- **Standard** (default): pick up the pile or try the stock only if blocked.
+- **House**: choose **Cards per row** from **1–8** during setup (default 3).
+  That deals the same number in each player's hand, face-up row and hidden
+  row, and sets the refill target for both players. Changing the number
+  discards the current setup and deals fresh cards to both players. The
+  House number is remembered for **New game**; Standard still uses three.
+  Even with a playable card, you may pick up the nonempty pile
+  instead of playing from hand or face-up cards. While playing from hand,
+  you may also try the top stock card against a nonempty pile. If it fails,
+  take it and the pile; if it succeeds, normal card effects apply.
+  On the game's first turn, the opener may choose the stock instead of
+  playing the lowest card from hand. Any stock rank can open and its usual
+  effect applies. After clearing the pile with a ten or four of a kind,
+  the same player leads again. When a player takes up the pile, the other
+  player leads. In either case, the player who leads may play the top stock
+  card blind instead of playing from hand, as long as stock remains.
+  You cannot go out on a two, ten or ace, even as a group. Play a smaller
+  group if possible. A last hidden two, ten or ace fails: take it and the
+  pile and pass the turn. If stuck with just a forbidden card and no pile,
+  **Pass** lets the other player lead. The game is drawn if all 40 other
+  cards have been cleared and neither player has won. Once the stock is
+  empty, the third occurrence of the same playing position also draws the
+  game. The same player must be next with the same lead restriction,
+  the same cards in each hand (in any order), identical table rows and
+  the same pile from bottom to top. Occurrences need not be consecutive.
+  A **straight** is one card of each of at least three consecutive ranks,
+  all from the same visible zone. Suits do not matter. Use 2 through 9 or
+  jack through ace, never include or skip a ten, and never wrap. The lowest
+  rank must be legal on the pile (so 2-3-4 beats an ace). The highest
+  goes on top and still cannot be an ace if that would win.
+
+The starting player and mandatory hidden reveals are unchanged. Choose a
+preset before the first stack or start of play; **New game** keeps the
+preset but unlocks it for the new deal.
+
+[Swedish Bridge Federation: Vändtia rule sheet](https://www.svenskbridge.se/sites/default/files/group_page/field_sb_upload/vandtia.pdf)
+
+## Playing with the mouse or keyboard
+
+Your hand is sorted by rank (2 to ace). Before you start, drag a hand card
+onto a face-up card. Valid targets light up while dragging. Drop elsewhere,
+press Esc or right-click to cancel. You can also click the hand card,
+then the face-up card.
+
+- **House:** drag or click onto your own piles. There is no mode switch. A matching
+  card stacks and automatically refills your hand to the chosen size while stock remains.
+  A different rank replaces the pile and returns every old face-up card to
+  your hand without drawing. Grab any exposed extra to move it and the cards
+  above it back to your hand or to another matching pile. This does not draw
+  either. A lone face-up base can move to a matching pile only when you fill
+  its old slot with a hand card. Click the replacement or drag it to the old
+  slot to complete both changes together; Esc cancels without drawing.
+  After completing the move, the stock refills your hand to the chosen size.
+  **Start game** keeps the current base of each pile and returns all extra
+  cards into your hand, even above the refill target, without another draw.
+  Returned cards are public knowledge. The lowest opening rank is determined
+  after the returns.
+- **Standard:** use **Mode: swap** or **Mode: stack**. After swapping, you
+  may stack permanently on either player's matching face-up cards. The first
+  stack ends swapping.
+
+The computer arranges its reserves during setup and does not opt into stacking.
+You see the original face-up cards, then each exchange. Incoming cards turn
+face up on landing. A card you saw go back into the computer's hand stays
+known until played. Reduced motion skips the flights and lists those cards
+instead. The move-selection bot takes over only once play starts.
+
+The desktop uses `Game::with_observed_setup` to represent exactly the public
+information in this opening sequence. Headless `Game::new` and `with_rules`
+preserve their legacy observations unless a caller opts into this public
+setup. The seed, final deal and order are identical in both paths.
+
+- **Single:** click a playable card, or drag it onto the play pile. Click or
+  drag a face-down card to reveal it on your blind turn; the drag only shows its back.
+  Drop elsewhere or press Esc to cancel without playing.
+- **Pairs and groups:** right-click or Shift-click to mark cards of the same rank,
+  then click the last matching card to play them together. Click a marked card or
+  press Enter to play just the marked cards. You can also drag one of the marked
+  cards to play the whole legal group, including a House straight. Esc clears
+  marks when no drag is active.
+- **House straights:** right-click or Shift-click cards in any order. Plain-click
+  the final card or press Enter to play. Use Space to mark via the keyboard.
+- **When available:** click the stock to draw blind, or pick up the pile with P.
+  Marked cards take priority on Enter; clicking the stock explicitly draws instead.
+- **Keyboard:** use Left/Right to move, Space to mark and Enter to play. H opens
+  the rules. M toggles reduced motion, including automatic draws from the stock.
+
+Use `cargo test --release` to run both the rules and desktop input tests. These
+tests do not open a window.
+
+## Card counting
+
+Turn on **Card counting** to see the opponent's known cards with their full
+rank and suit. The known cards are grouped first, not shown in the opponent's
+private order. Unknown cards stay face down, even when a rank is likely.
+Hover over a concealed card or the stock for estimated chances by rank, or
+over the pile or cleared counter for counts by rank. When a blind stock draw
+is legal, the stock tooltip also estimates the chance of playing that card
+without picking up the pile. It uses only information available to you.
+In a crowded hand, thin edges separate the cards and corner ranks fit the
+visible strip.
+
+When the packed table covers your current House position, card counting
+shows **Your endgame equity** below the turn status. The estimate uses the
+table's modeled play and counts a draw as half a win.
+
+## Offline endgame tablebase
+
+Use the [tablebase guide](tools/tablebase/README.md) to generate and verify
+the two-to-six-card House endgame table with one Cargo command, resumable
+checkpoints and optional block compression. The desktop game does not
+require the table, and generated files are not tracked in Git.
+
+Medium and Hard automatically consult the packed table at
+`target/palace-tablebase/palace-through-six-with-actions.packed` relative to the
+working directory. Set `PALACE_TABLEBASE` to an alternate packed file path.
+The game logs whether it opens the file when dealing and when the computer
+takes a tablebase move. Lookups apply to supported House endgames with empty
+stock and two to six live cards after a clear. If the file or a legal
+recommendation is unavailable, each level uses its own policy. Easy does
+not consult the table.
+
+## Maintainer release notes
+
+Generate release notes locally from Conventional Commit subjects, then review
+them before a manual release:
+
+```sh
+./scripts/release-notes.sh
+./scripts/release-notes.sh v0.1.0 HEAD  # after the first tag
+```
+
+## License
+
+Palace's own code is licensed under the [MIT License](LICENSE).
+The [playing-card artwork](assets/deck/README.md) is CC0, and the bundled
+[Open Sans fonts](assets/fonts/README.md) are licensed under Apache-2.0.
+These assets and third-party dependencies keep their respective licenses.

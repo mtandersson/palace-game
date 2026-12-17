@@ -1,0 +1,221 @@
+//! Options for the next deal, never mutations of the deal underneath.
+use super::{seed, Input, Table};
+use macroquad::prelude::Rect;
+use palace::{DealSize, RuleSet};
+
+pub(crate) const PICK_STANDARD: Rect = Rect::new(394., 230., 137., 44.);
+pub(crate) const PICK_HOUSE: Rect = Rect::new(545., 230., 137., 44.);
+pub(crate) const PICK_EASY: Rect = Rect::new(394., 399., 120., 44.);
+pub(crate) const PICK_MEDIUM: Rect = Rect::new(529., 399., 120., 44.);
+pub(crate) const PICK_HARD: Rect = Rect::new(664., 399., 120., 44.);
+pub(crate) const DEAL: Rect = Rect::new(616., 536., 168., 49.);
+pub(crate) const CANCEL: Rect = Rect::new(216., 536., 129., 49.);
+
+pub(crate) fn size_rect(size: DealSize) -> Rect {
+    Rect::new(394. + (size.get() - 1) as f32 * 46., 315., 41., 40.)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Difficulty {
+    #[default]
+    Easy,
+    Medium,
+    Hard,
+}
+
+impl Difficulty {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Easy => "Easy",
+            Self::Medium => "Medium",
+            Self::Hard => "Hard",
+        }
+    }
+
+    pub(crate) fn advanced_available(rules: RuleSet, house_size: DealSize) -> bool {
+        palace::hard_bot::hard_available(rules, house_size)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NewGame {
+    pub(crate) rules: RuleSet,
+    pub(crate) house_size: DealSize,
+    pub(crate) difficulty: Difficulty,
+    pub(crate) can_cancel: bool,
+}
+
+impl NewGame {
+    pub(crate) fn advanced_available(self) -> bool {
+        Difficulty::advanced_available(self.rules, self.house_size)
+    }
+
+    fn check_difficulty(&mut self) {
+        if !self.advanced_available() {
+            self.difficulty = Difficulty::Easy;
+        }
+    }
+}
+
+impl Table {
+    /// The native entry point presents choices before exposing any deal.
+    pub(crate) fn at_launch(now: f64, reduced_motion: bool) -> Self {
+        let mut t = Self::new(now, reduced_motion);
+        t.open_new_game(false);
+        t
+    }
+
+    pub(super) fn open_new_game(&mut self, can_cancel: bool) {
+        let mut config = NewGame {
+            rules: self.game.rules(),
+            house_size: self.house_deal_size,
+            difficulty: self.opponent,
+            can_cancel,
+        };
+        config.check_difficulty();
+        self.new_game = Some(config);
+        // A gesture begun before opening the menu cannot continue beneath it.
+        self.grab = None;
+        self.play_grab = None;
+    }
+
+    pub(super) fn new_game_input(&mut self, keys: &Input, now: f64) {
+        let Some(mut config) = self.new_game else { return };
+        let clicked = |rect: Rect| keys.click && rect.contains(keys.pointer);
+        if config.can_cancel && (keys.cancel || clicked(CANCEL)) {
+            self.new_game = None;
+            return;
+        }
+
+        if clicked(PICK_STANDARD) {
+            config.rules = RuleSet::Standard;
+        } else if clicked(PICK_HOUSE) {
+            config.rules = RuleSet::House;
+        } else if clicked(PICK_EASY) {
+            config.difficulty = Difficulty::Easy;
+        } else if clicked(PICK_MEDIUM) && config.advanced_available() {
+            config.difficulty = Difficulty::Medium;
+        } else if clicked(PICK_HARD) && config.advanced_available() {
+            config.difficulty = Difficulty::Hard;
+        } else if config.rules == RuleSet::House {
+            if let Some(size) = DealSize::ALL.into_iter().find(|&n| clicked(size_rect(n))) {
+                config.house_size = size;
+            }
+        }
+        config.check_difficulty();
+
+        if keys.confirm || clicked(DEAL) {
+            let mut next = Self::from_seed_with_opponent(
+                now,
+                self.reduced_motion,
+                config.rules,
+                config.house_size,
+                seed(),
+                config.difficulty,
+            );
+            next.counting = self.counting;
+            *self = next;
+        } else {
+            self.new_game = Some(config);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{COUNTING, PLAY, RESTART};
+    use macroquad::prelude::{vec2, Vec2};
+
+    fn click(t: &mut Table, rect: Rect, at: f64) {
+        t.step(Input {
+            pointer: vec2(rect.x + 5., rect.y + 5.),
+            click: true,
+            ..Input::default()
+        }, at);
+    }
+
+    #[test]
+    fn native_launch_waits_for_deal_and_hard_is_selected_only_before_dealing() {
+        let mut t = Table::at_launch(0., true);
+        let frame = t.frame(Vec2::ZERO, 1.);
+        assert_eq!(frame.new_game.unwrap().difficulty, Difficulty::Easy);
+        assert!(!frame.controls.can_interact && !frame.controls.play.enabled);
+        t.step(Input { cancel: true, ..Input::default() }, 1.);
+        click(&mut t, PLAY, 1.); // clicks on the covered table do not start play
+        click(&mut t, PICK_MEDIUM, 1.);
+        assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Easy);
+        click(&mut t, PICK_HARD, 1.);
+        assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Easy);
+        click(&mut t, PICK_HOUSE, 1.);
+        click(&mut t, size_rect(DealSize::new(4).unwrap()), 1.);
+        click(&mut t, PICK_HARD, 1.);
+        assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Hard);
+        assert_eq!(t.game.rules(), RuleSet::Standard); // not applied to the covered deal
+        click(&mut t, DEAL, 2.);
+        assert!(t.new_game.is_none() && t.game.setup);
+        assert_eq!(t.game.rules(), RuleSet::House);
+        assert_eq!(t.game.deal_size(), DealSize::new(4).unwrap());
+        let hard = t.frame(Vec2::ZERO, 2.);
+        assert_eq!(hard.opponent, Difficulty::Hard);
+        assert!(!hard.can_set_rules);
+        drop(hard);
+        click(&mut t, crate::STANDARD, 2.1);
+        assert_eq!(t.game.rules(), RuleSet::House);
+        assert_eq!(t.game.deal_size(), DealSize::new(4).unwrap());
+        assert_eq!(t.opponent, Difficulty::Hard);
+    }
+
+    #[test]
+    fn unsupported_hard_is_visibly_easy_and_counting_stays_independent() {
+        let mut t = Table::new(0., true);
+        click(&mut t, COUNTING, 1.);
+        assert!(t.counting);
+        click(&mut t, RESTART, 2.);
+        click(&mut t, PICK_HOUSE, 2.);
+        click(&mut t, PICK_HARD, 2.);
+        assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Hard);
+        click(&mut t, size_rect(DealSize::new(5).unwrap()), 2.);
+        click(&mut t, PICK_HARD, 2.);
+        click(&mut t, PICK_MEDIUM, 2.);
+        let config = t.frame(Vec2::ZERO, 2.).new_game.unwrap();
+        assert!(!config.advanced_available());
+        assert_eq!(config.difficulty, Difficulty::Easy);
+        t.step(Input { confirm: true, ..Input::default() }, 3.);
+        assert_eq!(t.opponent, Difficulty::Easy);
+        assert_eq!(t.game.deal_size(), DealSize::new(5).unwrap());
+        assert!(t.counting);
+    }
+
+    #[test]
+    fn medium_is_selectable_and_keeps_its_label_after_dealing_and_reopening() {
+        let mut t = Table::at_launch(0., true);
+        click(&mut t, PICK_HOUSE, 1.);
+        click(&mut t, PICK_MEDIUM, 1.);
+        assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Medium);
+        click(&mut t, DEAL, 2.);
+        assert_eq!(t.frame(Vec2::ZERO, 2.).opponent, Difficulty::Medium);
+        assert!(t.hard_setup.is_some());
+        click(&mut t, RESTART, 3.);
+        assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Medium);
+    }
+
+    #[test]
+    fn cancel_new_game_without_touching_live_play_or_settings() {
+        let mut t = Table::from_seed(0., true, RuleSet::Standard, DealSize::STANDARD, 9);
+        t.start(1.);
+        let before = t.game.observation();
+        click(&mut t, RESTART, 2.);
+        click(&mut t, PICK_HOUSE, 3.);
+        click(&mut t, PICK_HARD, 3.);
+        click(&mut t, COUNTING, 4.);
+        click(&mut t, PLAY, 4.);
+        t.step(Input { pickup: true, right_click: true, ..Input::default() }, 5.);
+        assert_eq!(t.game.observation(), before);
+        click(&mut t, CANCEL, 6.);
+        assert!(t.new_game.is_none());
+        assert!(!t.counting);
+        assert_eq!(t.game.observation(), before);
+        assert_eq!(t.opponent, Difficulty::Easy);
+    }
+}

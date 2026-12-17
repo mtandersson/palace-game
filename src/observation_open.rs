@@ -1,0 +1,541 @@
+//! Experimental expected-point table with ordered public face-up reserves
+//! and anonymous face-down slots. Fixed observation-only continuation; not
+//! perfect-information search.
+use crate::bot::{Action, Observation, Phase, PublicEvent, VisibleZone};
+use crate::{Card, DealSize, Game, Player, Rank, RuleSet, Suit, Zone};
+use std::collections::{BTreeSet, VecDeque};
+
+pub const MAGIC: [u8; 8] = *b"POVOR001";
+pub const KEY_LEN: usize = 9;
+pub const ROW_LEN: usize = KEY_LEN + 3;
+pub const POINT: u16 = 32767;
+const BLIND: u8 = 32;
+const PASS: u8 = 64;
+const MAX_LIVE: usize = 6;
+
+/// Six four-bit live ranks; six visible ranks, tagged by four lengths;
+/// three anonymous counts. Hand zones are multisets, open rows ordered.
+/// Suit identities normalize by rank-bijection, never by sorting open slots.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ObsKey([u8; KEY_LEN]);
+
+fn digits(p: u32) -> Vec<Rank> {
+    let mut out = Vec::new();
+    let mut v = p;
+    while v != 0 {
+        out.push(Rank::try_from((v & 15) as u8).unwrap());
+        v >>= 4;
+    }
+    out
+}
+fn ranks(cards: &[Card], ordered: bool) -> Vec<Rank> {
+    let mut out: Vec<_> = cards.iter().map(|c| c.rank).collect();
+    if !ordered { out.sort_unstable(); }
+    out
+}
+fn pack(ranks: impl IntoIterator<Item = Rank>) -> u32 {
+    ranks.into_iter().enumerate().fold(0, |v,(i,r)| v | ((u8::from(r) as u32) << (4*i)))
+}
+fn low24(b: &[u8]) -> u32 { u32::from_le_bytes([b[0],b[1],b[2],0]) }
+fn key(live: u32, cards: [&[Card];4], hidden: [usize;2], unknown: usize) -> ObsKey {
+    let visible = pack(cards.into_iter().enumerate().flat_map(|(i,c)| ranks(c, i >= 2)));
+    let fields = cards.map(<[Card]>::len).into_iter().chain(hidden).chain([unknown]);
+    let shape = fields.enumerate().fold(0u32, |v,(i,n)| v | ((n as u32) << (3*i)));
+    let mut b = [0;KEY_LEN];
+    b[..3].copy_from_slice(&live.to_le_bytes()[..3]);
+    b[3..6].copy_from_slice(&visible.to_le_bytes()[..3]);
+    b[6..].copy_from_slice(&shape.to_le_bytes()[..3]);
+    ObsKey(b)
+}
+impl ObsKey {
+    fn live(self) -> u32 { low24(&self.0) }
+    fn sizes(self) -> [usize;7] {
+        let v = low24(&self.0[6..]);
+        std::array::from_fn(|i| ((v >> (3*i)) & 7) as usize)
+    }
+    fn compatible_with(self, start: usize) -> bool {
+        let [_,_,a,b,x,y,_]=self.sizes();
+        x<=start && y<=start && (a==0 || x==start && a<=start)
+            && (b==0 || y==start && b<=start)
+    }
+    fn structurally_valid(self) -> bool {
+        let [h,k,a,b,x,y,u]=self.sizes();
+        let [live,shown]=[self.live(),low24(&self.0[3..6])];
+        let count=h+k+a+b+x+y+u;
+        if !(2..=MAX_LIVE).contains(&count) || low24(&self.0[6..])>>21!=0
+            || !valid_shape(h,k,a,b,x,y,u) {return false}
+        let mut inventory=[0u8;15];
+        let mut seen_ordinary=false;
+        for i in 0..count {
+            let r=((live>>(4*i))&15) as usize;
+            if !(2..=14).contains(&r) || i>0 && (live>>(4*(i-1)))&15 > r as u32{return false}
+            inventory[r]+=1;
+            if inventory[r]>4{return false}
+            seen_ordinary|=!matches!(r,2|10|14);
+        }
+        let visible=h+k+a+b;
+        if live>>(4*count)!=0||shown>>(4*visible)!=0||!seen_ordinary{return false}
+        for i in 0..visible {
+            let r=((shown>>(4*i))&15) as usize;
+            if !(2..=14).contains(&r)||inventory[r]==0{return false}
+            if ((0<i&&i<h)||(h<i&&i<h+k)) && (shown>>(4*(i-1)))&15>r as u32 {return false}
+            inventory[r]-=1;
+        }
+        true
+    }
+    fn hash(self) -> u64 { self.0.into_iter().fold(0xcbf29ce484222325, |h,b| (h^u64::from(b)).wrapping_mul(0x100000001b3)) }
+    fn compare(self, other: Self) -> std::cmp::Ordering {
+        self.0[..3].cmp(&other.0[..3]).then_with(||self.hash().cmp(&other.hash()))
+            .then_with(|| self.cmp(&other))
+    }
+    /// True if the anonymous counts and public reserve rows could have come
+    /// from a shared deal size. Blind cards cannot be used before own open
+    /// row empties; therefore an open row implies all original blind slots.
+    pub fn from_observation(v: &Observation) -> Option<Self> {
+        if v.rules != RuleSet::House || v.seat > 1 || v.stock_count != 0 || !v.pile.is_empty()
+            || v.winner.is_some() || v.legal_actions.is_empty()
+            || !matches!(v.history.last(), Some(PublicEvent::Cleared { seat, count, ..}) if *seat == v.seat && *count>0) {
+            return None;
+        }
+        let own = &v.players[v.seat];
+        let opp = &v.players[1-v.seat];
+        let k = &v.card_knowledge;
+        if k.stock_count != 0 || !k.pile.is_empty() || !(52-MAX_LIVE..=50).contains(&k.cleared.len())
+            || v.discarded_count != k.cleared.len() || k.hidden_count != v.players.each_ref().map(|p|p.hidden_count)
+            || v.own_hand.len()!=own.hand_count
+            || k.known_opponent_hand.len()+k.unknown_opponent_hand!=opp.hand_count
+            || k.unknown.len()!=own.hidden_count+opp.hidden_count+k.unknown_opponent_hand
+            || !valid_shape(v.own_hand.len(),k.known_opponent_hand.len(),own.open.len(),opp.open.len(),
+                own.hidden_count,opp.hidden_count,k.unknown_opponent_hand) {
+            return None;
+        }
+        let zone = if own.hand_count != 0 { Zone::Hand } else if !own.open.is_empty() { Zone::Open } else { Zone::Hidden };
+        if v.phase != Phase::Play(zone) { return None; }
+        let live: Vec<_> = v.own_hand.iter().chain(&k.known_opponent_hand).chain(&own.open)
+            .chain(&opp.open).chain(&k.unknown).copied().collect();
+        if live.len()+k.cleared.len()!=Card::DECK_SIZE { return None; }
+        let mut seen = 0u64;
+        for c in live.iter().chain(&k.cleared) {
+            let b = 1u64<<c.deck_index();
+            if seen & b != 0 { return None; }
+            seen |= b;
+        }
+        Some(key(pack(ranks(&live,false)),[&v.own_hand,&k.known_opponent_hand,&own.open,&opp.open],
+            [own.hidden_count,opp.hidden_count],k.unknown_opponent_hand))
+    }
+}
+fn valid_shape(h:usize,k:usize,a:usize,b:usize,x:usize,y:usize,u:usize)->bool{
+    h+a+x>0 && k+b+y+u>0 && (x+y>0 || u==0)
+        && DealSize::ALL.into_iter().map(DealSize::get).any(|n| {
+            x<=n&&y<=n&&(a==0||x==n&&a<=n)&&(b==0||y==n&&b<=n)
+        })
+}
+
+fn permutation(cards:&mut [Card], n:usize, f:&mut impl FnMut(&[Card])){
+    if n==cards.len(){f(cards);return}
+    for i in n..cards.len(){cards.swap(n,i);permutation(cards,n+1,f);cards.swap(n,i);}
+}
+
+fn action_id(a:&Action, hand:&[Card], open:&[Card])->Option<u8>{
+    match a {
+        Action::Play {from,slots} if !slots.is_empty()=>{
+            let row = if *from==VisibleZone::Hand {hand} else {open};
+            if row.len()>=MAX_LIVE {return None}
+            let mut permutation:Vec<_>=(0..row.len()).collect();
+            // Own hand follows the previous schema. Public open indices are
+            // kept in their actual left-to-right order.
+            if *from==VisibleZone::Hand {permutation.sort_unstable_by_key(|&i|(row[i].rank,i));}
+            slots.iter().try_fold(0u8,|mask,i|{
+                let j=permutation.iter().position(|k|k==i)?;
+                Some(mask | 1<<j)
+            })
+        }
+        Action::RevealBlind{slot} if *slot<MAX_LIVE-1=>Some(BLIND+*slot as u8),
+        Action::Pass=>Some(PASS),
+        _=>None,
+    }
+}
+
+/// Identical weak-play continuation in the old hand-only domain. For an
+/// open row, choose the lowest legal rank, then largest group, then public
+/// slot mask. No branch reads a concealed card to decide this action.
+fn continuation(menu:&[Action], hand:&[Card], open:&[Card])->Option<Action>{
+    menu.iter().filter_map(|a|{
+        let Action::Play{from,slots}=a else{return None};
+        let row=if *from==VisibleZone::Hand{hand}else{open};
+        let low=slots.iter().map(|&i|row[i].rank).min()?;
+        Some(((low,std::cmp::Reverse(slots.len()),action_id(a,hand,open)?),a))
+    }).min_by_key(|(k,_)|*k).map(|(_,a)|a.clone()).or_else(||menu.iter().find(|a|
+        matches!(a,Action::RevealBlind{slot:0}|Action::PickUp|Action::Pass)).cloned())
+}
+
+fn worlds(k:ObsKey, mut f: impl FnMut(Game)) {
+    let mut physical:Vec<Card>=digits(k.live()).iter().scan([0usize;Rank::COUNT],|n,r|{
+        let card=Card::new(*r,Suit::ALL[n[r.index()]]);
+        n[r.index()]+=1;
+        Some(card)
+    }).collect();
+    let discarded:Vec<_>=Card::deck().filter(|c|!physical.contains(c)).collect();
+    let sizes=k.sizes();
+    let visible=digits(low24(&k.0[3..6]));
+    let mut offset=0;
+    let [own,known,open_own,open_opp]=std::array::from_fn(|i|{
+        let from=offset; offset+=sizes[i];
+        visible[from..offset].iter().map(|&r|{
+            let p=physical.iter().position(|c|c.rank==r).unwrap();
+            physical.remove(p)
+        }).collect::<Vec<_>>()
+    });
+    let [h0,h1,u]=[sizes[4],sizes[5],sizes[6]];
+    permutation(&mut physical,0,&mut |rest|{
+        let unknown_hand=&rest[..u];
+        if unknown_hand.windows(2).any(|p|p[0].deck_index()>p[1].deck_index()){return}
+        let mut hand:Vec<_>=known.iter().chain(unknown_hand).copied().collect();
+        let hidden=&rest[u..];
+        assert_eq!(hidden.len(),h0+h1);
+        permutation(&mut hand,0,&mut |opp|{
+            let mut g=Game{
+                players:[Player{hand:own.clone(),open:open_own.clone(),hidden:hidden[..h0].to_vec()},
+                    Player{hand:opp.to_vec(),open:open_opp.clone(),hidden:hidden[h0..].to_vec()}],
+                stock:Vec::new(), pile:Vec::new(), turn:0,winner:None,setup:false,last_card:None,
+                rules:RuleSet::House,deal_size:DealSize::STANDARD,discarded:discarded.clone(),
+                memory:Default::default(),setup_stacked:false,setup_extras:Vec::new(),observer_setup:None,
+                rng:0,forced_lead:None,stock_relead:false,history:VecDeque::new(),repetitions:Default::default(),
+            };
+            g.memory.picked_up(1,&known);
+            g.record_public(PublicEvent::Cleared{seat:0,reason:crate::bot::ClearReason::Ten,count:1});
+            g.record_endgame_position();
+            f(g);
+        });
+    });
+}
+
+fn play_out(mut g:Game, action:&Action)->(u32,usize){
+    assert!(g.apply_action(action));
+    let mut steps=1;
+    loop{
+        if let Some(w)=g.winner{return (if w==0{2}else{0},steps)}
+        if g.is_draw(){return (1,steps)}
+        let p=&g.players[g.turn];
+        let a=continuation(&g.legal_actions(),&p.hand,&p.open).expect("live menu has a policy action");
+        assert!(g.apply_action(&a));
+        steps+=1;
+    }
+}
+#[derive(Clone,Debug,Default)]
+pub struct Stats {
+    pub keys:usize,pub worlds:usize,pub branches:usize,pub longest:usize,
+    pub open:usize,pub hidden:usize,pub both:usize,pub values:[usize;4],pub multiple_actions:usize,
+}
+impl Stats{
+    pub fn fields(&self)->[usize;11]{[self.keys,self.worlds,self.branches,self.longest,self.open,self.hidden,self.both,
+        self.values[0],self.values[1],self.values[2],self.values[3]]}
+    pub fn add_fields(&mut self,v:[usize;11]){self.keys+=v[0];self.worlds+=v[1];self.branches+=v[2];
+        self.longest=self.longest.max(v[3]);self.open+=v[4];self.hidden+=v[5];self.both+=v[6];
+        for i in 0..4{self.values[i]+=v[i+7];}}
+    pub fn boundary_fields(&self)->[usize;12]{
+        let f=self.fields();
+        std::array::from_fn(|i|if i==11 {self.multiple_actions}else{f[i]})
+    }
+    pub fn add_boundary_fields(&mut self,v:[usize;12]){
+        self.add_fields(v[..11].try_into().unwrap());
+        self.multiple_actions+=v[11];
+    }
+}
+fn evaluate(k:ObsKey, stats:&mut Stats)->(u16,u8){
+    let mut totals:Option<Vec<(u8,u32)>>=None;let mut count=0u32;
+    worlds(k,|g|{
+        let p=&g.players[0];
+        let mut ids:Vec<_>=g.legal_actions().into_iter()
+            .map(|a|(action_id(&a,&p.hand,&p.open).unwrap(),a)).collect();
+        ids.sort_unstable_by_key(|(id,_)|*id);
+        assert!(!ids.is_empty());
+        let sums=totals.get_or_insert_with(||ids.iter().map(|(id,_)|(*id,0)).collect());
+        assert_eq!(sums.len(),ids.len());
+        for ((id,sum),(actual,a)) in sums.iter_mut().zip(ids.iter()){
+            assert_eq!(id,actual);
+            let (points,len)=play_out(g.clone(),a);
+            *sum+=points;stats.branches+=1;stats.longest=stats.longest.max(len);
+        }
+        count+=1;
+    });
+    let actions=totals.unwrap();
+    stats.multiple_actions+=usize::from(actions.len()>1);
+    let (a,total)=actions.into_iter().max_by_key(|(id,v)|(*v,std::cmp::Reverse(*id))).unwrap();
+    stats.worlds+=count as usize;
+    let value=((total*u32::from(POINT)+count/2)/count) as u16;
+    stats.values[match value{0=>0,POINT=>1,x if x==POINT*2=>2,_=>3}]+=1;
+    (value,a)
+}
+
+pub fn rank_groups(max:usize)->Vec<u32>{
+    fn visit(min:usize,n:usize,cs:&mut Vec<Rank>,out:&mut Vec<u32>){
+        if cs.len()==n{
+            if cs.iter().any(|r|!matches!(r,Rank::Two|Rank::Ten|Rank::Ace)){out.push(pack(cs.iter().copied()));}
+            return
+        }
+        for r in min..Rank::COUNT{
+            let rank=Rank::ALL[r];
+            if cs.iter().rev().take_while(|&&r|r==rank).count()==4{continue}
+            cs.push(rank);visit(r,n,cs,out);cs.pop();
+        }
+    }
+    assert!((2..=MAX_LIVE).contains(&max));
+    let mut out=Vec::new();
+    for n in 2..=max{visit(0,n,&mut Vec::new(),&mut out)}
+    out.sort_unstable_by_key(|v|[(*v&255) as u8,((*v>>8)&255) as u8,((*v>>16)&255) as u8]);out
+}
+fn group_keys(live:u32, categories:&[usize])->BTreeSet<ObsKey>{
+    let cards:Vec<_>=digits(live).iter().scan([0usize;Rank::COUNT],|n,r|{
+        let c=Card::new(*r,Suit::ALL[n[r.index()]]);n[r.index()]+=1;Some(c)
+    }).collect();
+    let mut keys=BTreeSet::new();
+    for mut cats in 0..categories.len().pow(cards.len() as u32){
+        let mut count=[0usize;7];let mut hand=Vec::new();let mut known=Vec::new();
+        let mut a=Vec::new();let mut b=Vec::new();
+        for &c in &cards{
+            let i=categories[cats%categories.len()];cats/=categories.len();count[i]+=1;
+            match i{0=>hand.push(c),1=>known.push(c),2=>a.push(c),3=>b.push(c),_=>{}}
+        }
+        let [h,k,l,m,x,y,u]=count;
+        if !valid_shape(h,k,l,m,x,y,u){continue}
+        permutation(&mut a,0,&mut |own|{
+            permutation(&mut b,0,&mut |opp|{
+                keys.insert(key(live,[&hand,&known,own,opp],[x,y],u));
+            });
+        });
+    }
+    keys
+}
+const ALL_CATEGORIES: &[usize] = &[0, 1, 2, 3, 4, 5, 6];
+const CLOSED_CATEGORIES: &[usize] = &[0, 1, 4, 5, 6];
+
+pub fn generate_rows(groups:&[u32])->(Vec<u8>,Stats){generate_filtered(groups, ALL_CATEGORIES, |_|true)}
+pub fn generate_open_sample(groups:&[u32],starting:usize)->(Vec<u8>,Stats){
+    generate_layer(groups, starting, true)
+}
+
+/// Generate an open-reserve layer or the union of closed positions
+/// compatible with a starting size up to `starting`. The latter permits
+/// the five partition categories with no public open reserve and gives
+/// the identical canonical keys without enumerating irrelevant assignments.
+pub fn generate_layer(groups:&[u32],starting:usize,open:bool)->(Vec<u8>,Stats){
+    let categories=if open {ALL_CATEGORIES}else{CLOSED_CATEGORIES};
+    generate_filtered(groups,categories,|k| {
+        let s=k.sizes(); (s[2]+s[3]>0)==open && k.compatible_with(starting)
+    })
+}
+fn generate_filtered(groups:&[u32], categories:&[usize], include:impl Fn(ObsKey)->bool)->(Vec<u8>,Stats){
+    let mut bytes=Vec::new();let mut stats=Stats::default();
+    for &live in groups{
+        let mut keys:Vec<_>=group_keys(live,categories).into_iter().filter(|&k|include(k)).collect();keys.sort_unstable_by(|a,b|a.compare(*b));
+        for k in keys{
+            let s=k.sizes();
+            stats.keys+=1;
+            let open=s[2]+s[3]>0;let hidden=s[4]+s[5]>0;
+            stats.open+=usize::from(open);stats.hidden+=usize::from(hidden);stats.both+=usize::from(open&&hidden);
+            let (v,a)=evaluate(k,&mut stats);
+            bytes.extend(k.0);bytes.extend(v.to_le_bytes());bytes.push(a);
+        }
+    }
+    (bytes,stats)
+}
+pub fn validate_rows(body:&[u8])->Option<usize>{validate_shard_rows(body,None)}
+pub fn validate_target_rows(body:&[u8],groups:&[u32],live:usize,starting:usize)->Option<usize>{
+    validate_layer_rows(body, groups, live, starting, true)
+}
+
+pub fn validate_layer_rows(body:&[u8],groups:&[u32],live:usize,starting:usize,open:bool)->Option<usize>{
+    let rows=validate_shard_rows(body,Some(groups))?;
+    for row in body.chunks_exact(ROW_LEN){
+        let key=ObsKey(row[..KEY_LEN].try_into().ok()?);
+        let s=key.sizes();
+        if s.iter().sum::<usize>()!=live || (s[2]+s[3]>0)!=open || !key.compatible_with(starting) {
+            return None;
+        }
+    }
+    Some(rows)
+}
+pub fn validate_shard_rows(body:&[u8],groups:Option<&[u32]>)->Option<usize>{
+    if body.len()%ROW_LEN!=0{return None}
+    let mut prev:Option<ObsKey>=None;
+    for row in body.chunks_exact(ROW_LEN){
+        let k=ObsKey(row[..KEY_LEN].try_into().ok()?);
+        let value=u16::from_le_bytes(row[KEY_LEN..KEY_LEN+2].try_into().ok()?);
+        if !k.structurally_valid()||groups.is_some_and(|allowed|!allowed.contains(&k.live()))
+            || value>POINT*2 || !matches!(row[KEY_LEN+2],1..=31|32..=36|PASS)
+            || prev.is_some_and(|p|!p.compare(k).is_lt()){return None}
+        prev=Some(k);
+    }
+    Some(body.len()/ROW_LEN)
+}
+#[derive(Debug)]
+pub struct Lookup{pub points:u16,pub action:Action}
+pub struct Table{bytes:Vec<u8>}
+impl Table{
+    pub fn open(bytes:Vec<u8>)->Option<Self>{
+        if bytes.get(..8)?!=MAGIC{return None}
+        let rows=u32::from_le_bytes(bytes.get(8..12)?.try_into().ok()?) as usize;
+        if validate_rows(&bytes[12..])?!=rows{return None}
+        Some(Self{bytes})
+    }
+    pub fn lookup(&self,v:&Observation)->Option<Lookup>{
+        let k=ObsKey::from_observation(v)?;
+        let rows=self.bytes.len().checked_sub(12)?/ROW_LEN;
+        let (mut lo,mut hi)=(0,rows);
+        while lo<hi{
+            let m=(lo+hi)/2;let at=12+m*ROW_LEN;
+            let other=ObsKey(self.bytes[at..at+KEY_LEN].try_into().ok()?);
+            match other.compare(k){
+                std::cmp::Ordering::Less=>lo=m+1,
+                std::cmp::Ordering::Greater=>hi=m,
+                std::cmp::Ordering::Equal if other==k=>{
+                    let points=u16::from_le_bytes(self.bytes[at+KEY_LEN..at+KEY_LEN+2].try_into().ok()?);
+                    let action=v.legal_actions.iter().find(|a|action_id(a,&v.own_hand,&v.players[v.seat].open)
+                        ==Some(self.bytes[at+KEY_LEN+2]))?.clone();
+                    return Some(Lookup{points,action})
+                }
+                _=>return None,
+            }
+        }
+        None
+    }
+}
+pub fn evaluate_observation(v:&Observation)->Option<Lookup>{
+    let k=ObsKey::from_observation(v)?;
+    let (points,id)=evaluate(k,&mut Stats::default());
+    let action=v.legal_actions.iter().find(|a|action_id(a,&v.own_hand,&v.players[v.seat].open)==Some(id))?.clone();
+    Some(Lookup{points,action})
+}
+
+#[cfg(test)]
+pub(crate) mod tests{
+    pub(crate) fn runtime_fixture() -> (Observation, Vec<u8>) {
+        let key = k(&[3, 4, 8], &[], &[8], &[], &[], 2, 0, 0);
+        let mut view = None;
+        worlds(key, |game| view = Some(game.observation()));
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(key.0);
+        bytes.extend(POINT.to_le_bytes());
+        bytes.push(BLIND);
+        (view.unwrap(), bytes)
+    }
+
+    use super::*;
+    fn cs(rs:&[u8])->Vec<Card>{
+        let mut n=[0usize;15];
+        rs.iter().map(|&r|{let c=Card::try_from((r,n[r as usize] as u8)).unwrap();n[r as usize]+=1;c}).collect()
+    }
+    fn k(l:&[u8],h:&[u8],kn:&[u8],a:&[u8],b:&[u8],x:usize,y:usize,u:usize)->ObsKey{
+        key(pack(ranks(&cs(l),false)),[&cs(h),&cs(kn),&cs(a),&cs(b)],[x,y],u)
+    }
+    #[test]
+    fn layout_constraints_capture_why_standard_house_sizes_have_no_open_rows_at_four_live(){
+        assert!(!valid_shape(0,0,1,1,0,0,0));
+        assert!(valid_shape(0,0,1,0,1,1,0)); // size 1
+        assert!(valid_shape(0,0,1,0,2,1,0)); // size 2
+        assert!(valid_shape(0,1,1,0,3,0,0)); // size 3 -> 5 live
+        assert!(valid_shape(0,1,1,0,4,0,0)); // size 4 -> 6 live
+        assert!(!valid_shape(0,0,1,1,3,2,0)); // no common size
+    }
+    #[test]
+    fn ordered_open_actions_and_hidden_reveals_roundtrip_both_roles() {
+        let key=k(&[3,4,8,9],&[],&[],&[8],&[3],1,1,0);
+        let mut total=0;
+        worlds(key,|g|{
+            for swap in [false,true]{
+                let mut g=g.clone();
+                if swap {g.players.swap(0,1);g.turn=1;g.history.clear();
+                    g.record_public(PublicEvent::Cleared{seat:1,reason:crate::bot::ClearReason::Ten,count:1});
+                }
+                let v=g.observation();
+                assert_eq!(ObsKey::from_observation(&v),Some(key));
+                assert_eq!(v.phase,Phase::Play(Zone::Open));
+                let a=evaluate_observation(&v).unwrap();
+                assert!(matches!(a.action,Action::Play{from:VisibleZone::Open,..}));
+                assert!(g.apply_action(&a.action));
+                assert!(g.players[usize::from(swap)].open.is_empty());
+            }
+            total+=1;
+        });
+        assert_eq!(total,2);
+    }
+    #[test]
+    fn same_public_board_codec_keeps_open_order_and_does_not_peek_four_down(){
+        let a=k(&[3,4,5,7,8,9],&[],&[9],&[3,4],&[],2,1,0);
+        let b=k(&[3,4,5,7,8,9],&[],&[9],&[4,3],&[],2,1,0);
+        assert_ne!(a,b);
+        let four=k(&[2,3,4,5,8,9],&[],&[8,9],&[],&[],4,0,0);
+        let mut total=0;
+        let (value,choice)=evaluate(four,&mut Stats::default());
+        worlds(four,|g|{
+            let v=g.observation();assert_eq!(ObsKey::from_observation(&v),Some(four));
+            assert_eq!(v.phase,Phase::Play(Zone::Hidden));
+            assert!(v.legal_actions.contains(&Action::RevealBlind{slot:3}));
+            let got=evaluate_observation(&v).unwrap();
+            assert_eq!(got.points,value);
+            assert_eq!(action_id(&got.action,&[],&[]),Some(choice));
+            total+=1;
+        });
+        assert_eq!(total,48);
+        let paired=k(&[2,3,4,5,8,9],&[],&[9],&[8],&[],4,0,0);
+        worlds(paired,|g|{
+            let v=g.observation();
+            assert_eq!(ObsKey::from_observation(&v),Some(paired));
+            assert_eq!(v.phase,Phase::Play(Zone::Open));
+            assert!(matches!(evaluate_observation(&v).unwrap().action,Action::Play{from:VisibleZone::Open,..}));
+        });
+    }
+    #[test]
+    fn actual_clear_then_public_eight_is_a_forced_win_by_the_fixed_continuation(){
+        // Either hidden card (4 or 9) is ordinary. After a public eight
+        // the other side's visible three cannot answer, so it picks up;
+        // the initial side reveals its final ordinary card onto empty pile.
+        let key=k(&[3,4,8,9],&[],&[],&[8],&[3],1,1,0);
+        worlds(key,|mut game|{
+            let ten=Card::new(Rank::Ten,Suit::Spades);
+            game.deal_size=DealSize::new(1).unwrap();
+            game.history.clear();
+            game.repetitions=Default::default();
+            game.discarded.retain(|c|*c!=ten);
+            game.players[0].hand.push(ten);
+            game.record_endgame_position();
+            assert!(game.apply_action(&Action::Play{from:VisibleZone::Hand,slots:vec![0]}));
+            let v=game.observation();
+            assert_eq!(ObsKey::from_observation(&v),Some(key));
+            assert_eq!(evaluate_observation(&v).unwrap().points,POINT*2);
+            assert!(game.apply_action(&Action::Play{from:VisibleZone::Open,slots:vec![0]}));
+            assert_eq!(game.legal_actions(),[Action::PickUp]);
+            assert!(game.apply_action(&Action::PickUp));
+            assert!(game.apply_action(&Action::RevealBlind{slot:0}));
+            assert_eq!(game.winner,Some(0));
+        });
+    }
+    #[test]
+    fn first_multiple_open_choices_for_start_three_are_at_six_live() {
+        let root=k(&[3,4,5,7,8,9],&[],&[9],&[3,4],&[],3,0,0);
+        let mut stats=Stats::default();
+        let _=evaluate(root,&mut stats);
+        assert_eq!(stats.multiple_actions,1);
+        assert_eq!(stats.branches,2*stats.worlds);
+        worlds(root,|g|assert_eq!(g.observation().legal_actions.len(),2));
+    }
+    #[test]
+    fn actual_lookup_uses_equal_key_and_live_legal_action(){
+        let k=k(&[3,4,8,9],&[],&[],&[8],&[3],1,1,0);
+        let (p,a)=evaluate(k,&mut Stats::default());
+        let mut bytes=MAGIC.to_vec();bytes.extend(1u32.to_le_bytes());bytes.extend(k.0);
+        bytes.extend(p.to_le_bytes());bytes.push(a);
+        let table=Table::open(bytes).unwrap();
+        worlds(k,|mut game|{
+            let got=table.lookup(&game.observation()).unwrap();
+            assert_eq!(got.points,p);
+            assert!(game.apply_action(&got.action));
+            assert!(table.lookup(&game.observation()).is_none());
+        });
+    }
+}
+
+
+pub mod packed;

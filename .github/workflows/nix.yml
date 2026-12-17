@@ -1,0 +1,29 @@
+name: Palace Nix shell
+on:
+  push:
+    paths:
+      - flake.nix
+      - flake.lock
+      - .envrc
+      - .github/workflows/nix.yml
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - .envrc
+      - .github/workflows/nix.yml
+permissions:
+  contents: read
+jobs:
+  nix-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+      - name: Evaluate the locked flake
+        run: nix flake check --no-write-lock-file
+      - name: Test rules and build the native app in the shell
+        run: |
+          nix develop --no-write-lock-file -c cargo test --no-default-features
+          nix develop --no-write-lock-file -c cargo build --release
