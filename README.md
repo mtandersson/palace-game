@@ -160,15 +160,14 @@ not consult the table.
 
 ## Maintainer release notes
 
-Generate player-facing notes from `feat`, `fix` and `perf` commit summaries.
-Use the previous release tag (skip backup tags), or omit both arguments for
-the first release. Review the draft for player impact and add any migration
-steps from breaking change footers before publishing.
+[Release Please](https://github.com/googleapis/release-please-action) runs on
+pushes to `main` in `mtandersson/palace-game`. It opens or updates a release
+PR with the proposed Rust version and `CHANGELOG.md`. Follow the
+[commit conventions](AGENTS.md) to keep the notes relevant to players.
 
-```sh
-./scripts/release-notes.sh
-./scripts/release-notes.sh v0.1.0 HEAD  # after the first tag
-```
+Review the version, player-facing notes and breaking changes before merging.
+Merging the release PR creates a `vX.Y.Z` tag and publishes the GitHub Release.
+The existing CI workflow produces separate build artifacts.
 
 ## License
 
