@@ -19,8 +19,13 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libgl1-mesa-dev
       - run: cargo test --release
-      - run: cargo build --locked --release --bin palace
+      - name: Build and smoke-test Palace.app with Sparkle
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/build.sh
+      - if: runner.os != 'macOS'
+        run: cargo build --locked --release --bin palace
       - name: Package the desktop game with licenses
+        if: runner.os != 'macOS'
         shell: bash
         run: |
           mkdir -p dist game/fonts
@@ -33,6 +38,9 @@ jobs:
             cp target/release/palace game/
             tar -czf "dist/palace-$RUNNER_OS-$RUNNER_ARCH.tar.gz" -C game .
           fi
+      - name: Verify Sparkle signing with a temporary key
+        if: runner.os == 'Linux'
+        run: python3 packaging/macos/test-signing.py
       - name: Build Linux Flatpak
         if: runner.os == 'Linux'
         run: |

@@ -13,6 +13,18 @@ without it. The computer's face-up exchanges and temporary stacks are public, bu
 stock draws and unrevealed hand cards stay private. Card counting is a
 separate setting. **Cancel** returns to the current game without redealing.
 
+## Install on macOS
+
+Download `Palace-macOS-ARM64.zip` from [GitHub Releases](https://github.com/mtandersson/palace-game/releases)
+on Apple Silicon with macOS 12 or later. Extract it and move `Palace.app` to
+Applications. The app is ad-hoc signed and has not been notarized by Apple.
+Gatekeeper may block the first launch.
+
+The bundled app uses Sparkle to check for and download signed updates.
+Choose **Palace → Check for Updates…** to check manually. Older standalone
+executables and local Cargo builds do not include the updater. Gameplay works
+offline. Update checks contact GitHub.
+
 ## Install on Linux
 
 With Nix flakes enabled, run Palace directly or install it in your profile
@@ -189,9 +201,12 @@ PR with the proposed Rust version and `CHANGELOG.md`. Follow the
 
 Review the version, player-facing notes and breaking changes before merging.
 Merging the release PR creates a `vX.Y.Z` tag and publishes the GitHub Release.
-The release workflow then builds and attaches Linux and macOS tar archives,
+The release workflow then builds and attaches a Linux tar archive, a macOS app ZIP,
 a Windows ZIP and the Linux Flatpak. Check the upload job before announcing
-the release.
+the release. Keep the Actions secret `SPARKLE_PRIVATE_KEY` paired with
+`packaging/macos/public-key.txt`. Replacing the key without a migration plan
+can break updates for installed copies. The upload job signs the ZIP and
+publishes `appcast.xml` after the packages.
 
 ## License
 
