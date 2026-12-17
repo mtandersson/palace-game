@@ -6,7 +6,7 @@
 @end
 
 @implementation PalaceUpdates
-+ (void)load {
++ (void)observeLaunch {
     @autoreleasepool {
         [NSNotificationCenter.defaultCenter addObserver:self
                                               selector:@selector(start:)
@@ -31,6 +31,9 @@
     check.target = controller;
     // The smoke test exits before Sparkle schedules network activity.
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--test-updater"]) {
+        fprintf(stderr, "Sparkle started=%d menu=%d automatic=%d error=%s\n",
+                started, check.target != nil, controller.updater.automaticallyChecksForUpdates,
+                error ? error.description.UTF8String : "none");
         exit(started && check.target && controller.updater.automaticallyChecksForUpdates
              ? EXIT_SUCCESS : EXIT_FAILURE);
     }
@@ -40,8 +43,9 @@
 // Hosted runners lack accelerated OpenGL. Exercise the same launch notification
 // and app menu in the packaged executable before Miniquad creates its GL view.
 __attribute__((constructor))
-static void testUpdaterWithoutGraphics(void) {
+static void setupPalaceUpdates(void) {
     @autoreleasepool {
+        [PalaceUpdates observeLaunch];
         if (![NSProcessInfo.processInfo.arguments containsObject:@"--test-updater"]) return;
         NSApplication *app = [NSApplication sharedApplication];
         NSMenu *bar = [NSMenu new];
@@ -51,6 +55,7 @@ static void testUpdaterWithoutGraphics(void) {
         app.mainMenu = bar;
         [app finishLaunching];
         // The launch observer must have run and exited with its result.
+        fprintf(stderr, "Missing application launch notification\n");
         exit(EXIT_FAILURE);
     }
 }
