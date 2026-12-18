@@ -19,7 +19,7 @@ name=$id
 runtime=org.freedesktop.Platform/$arch/25.08
 sdk=org.freedesktop.Sdk/$arch/25.08
 META
-flatpak build-finish --command=palace --socket=x11 --share=ipc --device=dri "$app"
+flatpak build-finish --command=palace --socket=x11 --share=ipc --share=network --device=dri "$app"
 flatpak build-export "$work/repo" "$app" stable
 flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
   "$work/repo" "$2" "$id" stable
