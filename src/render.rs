@@ -1,6 +1,6 @@
 //! Native paint pass. All cards, legal controls and tooltip data are
 //! projected before drawing. No access to the session, engine, or input.
-use crate::controller::new_game::{size_rect, CANCEL, DEAL, PICK_EASY, PICK_HARD, PICK_HOUSE, PICK_MEDIUM, PICK_STANDARD};
+use crate::controller::new_game::{size_rect, CANCEL, DEAL, PICK_EASY, PICK_HARD, PICK_HOUSE, PICK_MEDIUM, PICK_NEURAL, PICK_STANDARD};
 use crate::controller::view::{Frame, Marker, Ranks, Sweep, Tooltip};
 use crate::controller::{Difficulty, NewGame};
 use crate::{
@@ -259,16 +259,22 @@ fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
 
     fonts.bold.label("Opponent", 17).draw(216., 428., IVORY);
     let advanced = config.advanced_available();
-    for (level, rect) in [(Difficulty::Easy, PICK_EASY), (Difficulty::Medium, PICK_MEDIUM), (Difficulty::Hard, PICK_HARD)] {
-        button(fonts, rect, level.label(), m, advanced || level == Difficulty::Easy, config.difficulty == level);
+    for (level, rect) in [(Difficulty::Easy, PICK_EASY), (Difficulty::Medium, PICK_MEDIUM), (Difficulty::Hard, PICK_HARD), (Difficulty::Neural, PICK_NEURAL)] {
+        let enabled = match level {
+            Difficulty::Easy => true,
+            Difficulty::Neural => config.neural_available(),
+            _ => advanced,
+        };
+        button(fonts, rect, level.label(), m, enabled, config.difficulty == level);
     }
     let detail = if !advanced {
-        "Medium and Hard require House rules with 3 or 4 cards per row."
+        "Medium, Hard and Neural need House rules with 3 or 4 cards per row."
     } else {
         match config.difficulty {
             Difficulty::Easy => "The original opponent.",
             Difficulty::Medium => "Stronger opening setup and the previous Hard strategy.",
             Difficulty::Hard => "Stronger opening setup and a short search for tricky moves.",
+            Difficulty::Neural => "Trained by self-play; beats Hard 4 games in 5 at 3 cards per row.",
         }
     };
     fonts.regular.label(detail, 16).fit(390.).draw(394., 469., MINT);
@@ -291,6 +297,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
         Difficulty::Easy => "EASY OPPONENT",
         Difficulty::Medium => "MEDIUM OPPONENT",
         Difficulty::Hard => "HARD OPPONENT",
+        Difficulty::Neural => "NEURAL OPPONENT",
     };
     fonts.regular.label(opponent, 14).fit(160.).draw(184., 47., MINT);
     let house = t.house;

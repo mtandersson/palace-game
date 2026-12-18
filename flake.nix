@@ -17,6 +17,8 @@
             version = manifest.package.version;
             src = ./.;
             cargoLock.lockFile = ./Cargo.lock;
+            # Only the game: the tablebase and RL benchmark tools are for development.
+            cargoBuildFlags = [ "--bin" "palace" ];
             nativeBuildInputs = [ pkgs.makeWrapper pkgs.pkg-config ];
             buildInputs = [ pkgs.zstd ];
             postInstall = ''
@@ -39,6 +41,15 @@
           pkgs = nixpkgs.legacyPackages.${system};
           isLinux = pkgs.stdenv.hostPlatform.isLinux;
           linuxLibraries = with pkgs; [ libglvnd libx11 libxi libxkbcommon alsa-lib ];
+          rlShell = torch: extraHook: pkgs.mkShell {
+            packages = [
+              (pkgs.python3.withPackages (p: [ (torch p) ] ++ (with p; [ numpy tensorboard matplotlib ])))
+            ] ++ (with pkgs; [ cargo rustc rustfmt clippy pkg-config ffmpeg-headless ]);
+            buildInputs = [ pkgs.zstd ];
+            shellHook = ''
+              export PYTHONPATH="$PWD/rl''${PYTHONPATH:+:$PYTHONPATH}"
+            '' + extraHook;
+          };
         in
         {
           default = pkgs.mkShell {
@@ -52,6 +63,18 @@
               fi
             '';
           };
+          # Reinforcement-learning training, headless. `nix develop .#rl` uses
+          # CPU PyTorch; `.#rl-rocm` uses PyTorch built for ROCm (AMD GPUs,
+          # exposed through torch's `cuda` API). Same tools otherwise.
+          rl = rlShell (p: p.torch) "";
+        } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # ROCm PyTorch is only built for x86-64 Linux.
+          # Only the first GPU: on this machine the discrete Radeon. The CPU's
+          # integrated GPU is otherwise listed as a second device. Override
+          # HIP_VISIBLE_DEVICES before entering to choose differently.
+          rl-rocm = rlShell (p: p.torchWithRocm) ''
+            export HIP_VISIBLE_DEVICES="''${HIP_VISIBLE_DEVICES:-0}"
+          '';
         }
       );
     };

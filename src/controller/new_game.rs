@@ -5,9 +5,10 @@ use palace::{DealSize, RuleSet};
 
 pub(crate) const PICK_STANDARD: Rect = Rect::new(394., 230., 137., 44.);
 pub(crate) const PICK_HOUSE: Rect = Rect::new(545., 230., 137., 44.);
-pub(crate) const PICK_EASY: Rect = Rect::new(394., 399., 120., 44.);
-pub(crate) const PICK_MEDIUM: Rect = Rect::new(529., 399., 120., 44.);
-pub(crate) const PICK_HARD: Rect = Rect::new(664., 399., 120., 44.);
+pub(crate) const PICK_EASY: Rect = Rect::new(394., 399., 90., 44.);
+pub(crate) const PICK_MEDIUM: Rect = Rect::new(492., 399., 90., 44.);
+pub(crate) const PICK_HARD: Rect = Rect::new(590., 399., 90., 44.);
+pub(crate) const PICK_NEURAL: Rect = Rect::new(688., 399., 96., 44.);
 pub(crate) const DEAL: Rect = Rect::new(616., 536., 168., 49.);
 pub(crate) const CANCEL: Rect = Rect::new(216., 536., 129., 49.);
 
@@ -21,6 +22,8 @@ pub(crate) enum Difficulty {
     Easy,
     Medium,
     Hard,
+    /// The reinforcement-learned policy (needs exported weights).
+    Neural,
 }
 
 impl Difficulty {
@@ -29,7 +32,14 @@ impl Difficulty {
             Self::Easy => "Easy",
             Self::Medium => "Medium",
             Self::Hard => "Hard",
+            Self::Neural => "Neural",
         }
+    }
+
+    /// Exported weights for the Neural opponent were found (checked once).
+    pub(crate) fn neural_available() -> bool {
+        static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *AVAILABLE.get_or_init(palace::neural_bot::NeuralBot::available)
     }
 
     pub(crate) fn advanced_available(rules: RuleSet, house_size: DealSize) -> bool {
@@ -50,8 +60,12 @@ impl NewGame {
         Difficulty::advanced_available(self.rules, self.house_size)
     }
 
+    pub(crate) fn neural_available(self) -> bool {
+        self.advanced_available() && Difficulty::neural_available()
+    }
+
     fn check_difficulty(&mut self) {
-        if !self.advanced_available() {
+        if !self.advanced_available() || (self.difficulty == Difficulty::Neural && !self.neural_available()) {
             self.difficulty = Difficulty::Easy;
         }
     }
@@ -97,6 +111,8 @@ impl Table {
             config.difficulty = Difficulty::Medium;
         } else if clicked(PICK_HARD) && config.advanced_available() {
             config.difficulty = Difficulty::Hard;
+        } else if clicked(PICK_NEURAL) && config.neural_available() {
+            config.difficulty = Difficulty::Neural;
         } else if config.rules == RuleSet::House {
             if let Some(size) = DealSize::ALL.into_iter().find(|&n| clicked(size_rect(n))) {
                 config.house_size = size;

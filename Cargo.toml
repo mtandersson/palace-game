@@ -46,5 +46,9 @@ name = "palace-tablebase"
 path = "tools/tablebase/main.rs"
 required-features = ["observer-tables"]
 
+[[bin]]
+name = "palace-rl-bench"
+path = "tools/rl_bench.rs"
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(palace_sparkle)'] }

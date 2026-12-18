@@ -229,11 +229,17 @@ pub fn policy(name: &str, seat: usize) -> CapacityGuard {
 
 /// Use the ordinary legal single-seat setup operations on each seat. The
 /// adapter maps seat 1 to 0 temporarily and restores independent memories.
-#[cfg(test)]
 pub fn fixture(seed: u64, size: u8, names: [&str; 2]) -> (Game, [usize; 2]) {
+    fixture_with(seed, size, names, [&mut |_, _, row| row, &mut |_, _, row| row])
+}
+
+/// As `fixture`, with each seat's final face-up row chosen by its `pick`.
+pub fn fixture_with(seed: u64, size: u8, names: [&str; 2], pick: [RowChoice<'_>; 2]) -> (Game, [usize; 2]) {
     assert!(matches!(size, 3 | 4));
+    let [pick0, pick1] = pick;
+    let mut pick = [Some(pick0), Some(pick1)];
     let n = usize::from(size);
-    let mut game = Game::raw_deal(seed, RuleSet::House, DealSize::new(size).unwrap());
+    let mut game = Game::raw_deal(seed, crate::RuleSet::House, crate::DealSize::new(size).unwrap());
     let mut draws = [0, 0];
     for seat in 0..2 {
         let plan = Plan::from_name(names[seat], n);
@@ -242,7 +248,7 @@ pub fn fixture(seed: u64, size: u8, names: [&str; 2]) -> (Game, [usize; 2]) {
         }
         let memory = std::mem::take(&mut game.memory);
         game.setup_stacked = false;
-        draws[seat] = arrange_seat(&mut game, plan, n, |_, _| {});
+        draws[seat] = arrange_seat_with(&mut game, plan, n, |_, _| {}, pick[seat].take().unwrap());
         let known = game.card_knowledge(1).unwrap().known_opponent_hand;
         game.memory = memory;
         game.memory.picked_up(seat, &known);
@@ -254,7 +260,17 @@ pub fn fixture(seed: u64, size: u8, names: [&str; 2]) -> (Game, [usize; 2]) {
     (game, draws)
 }
 
-pub(super) fn arrange_seat(game: &mut Game, plan: Plan, n: usize, mut show: impl FnMut(&Game, super::HardSetupChange)) -> usize {
+/// A replacement for the plan's choice of face-up row: given the final hand
+/// and open cards (after stacking) and the plan's own row, return `n` of
+/// those cards for the face-up row.
+pub type RowChoice<'a> = &'a mut dyn FnMut(&[Card], &[Card], Vec<Card>) -> Vec<Card>;
+
+/// As `arrange_seat`, with the final face-up row chosen by `pick`. Stacking
+/// and returns follow the plan unchanged.
+pub(super) fn arrange_seat_with(
+    game: &mut Game, plan: Plan, n: usize, mut show: impl FnMut(&Game, super::HardSetupChange),
+    pick: RowChoice<'_>,
+) -> usize {
     use super::HardSetupChange::{Swap, Stack, Return, Sort};
     // One base per chosen rank. Use legal exchanges to position a double
     // even when both were dealt to the same zone. Stack each physical extra
@@ -297,9 +313,11 @@ pub(super) fn arrange_seat(game: &mut Game, plan: Plan, n: usize, mut show: impl
         show(game, Return { from: i, count });
     }
     let p = &game.players[0];
-    let row = plan.arrange(&p.hand, &p.open, n);
     let mut ordered: Vec<_> = p.hand.iter().chain(&p.open).copied().collect();
     ordered.sort_by_key(|c| reserve_value(c.rank));
+    let mut row = pick(&p.hand, &p.open, plan.arrange(&p.hand, &p.open, n));
+    assert!(row.len() == n && row.iter().all(|c| ordered.contains(c)), "a face-up row from the seat's own cards");
+    row.sort_by_key(|c| ordered.iter().position(|x| x == c));
     for j in 0..n {
         let p = &game.players[0];
         if row.contains(&p.open[j]) {

@@ -26,6 +26,7 @@ pub struct HardBot {
 enum PlayPolicy {
     Archived(CapacityGuard),
     Searched(search::Search),
+    Neural(crate::neural_bot::NeuralBot),
 }
 
 // Identical to the qualified stage-four experiment's seed for the desktop seat.
@@ -115,6 +116,23 @@ impl HardBot {
         Some(Self::deal_with_policy(seed, size, open_tablebase(), Self::search_policy()))
     }
 
+    /// The reinforcement-learned policy (built in, or `PALACE_NEURAL`) with
+    /// Hard's "deep" setup and the optional endgame table. A learned face-up
+    /// row is used only when `PALACE_NEURAL_SETUP` names a setup network.
+    pub fn deal_neural(seed: u64, size: DealSize) -> Option<(Game, Self, HardSetupTrace)> {
+        if !hard_available(RuleSet::House, size) { return None; }
+        let net = crate::neural_bot::NeuralBot::open(seed)?;
+        // Deep's face-up row unless a setup network was asked for: the learned
+        // row only helped against the network itself, not Medium or Hard.
+        let setup = crate::neural_bot::setup_path().and_then(|p| crate::neural_bot::SetupNet::load(&p));
+        let n = size.get() as usize;
+        let mut pick = |hand: &[Card], open: &[Card], deep: Vec<Card>| match &setup {
+            Some(s) => crate::rl::best_row(s, hand, open, deep, n),
+            None => deep,
+        };
+        Some(Self::deal_with_policy_row(seed, size, open_tablebase(), PlayPolicy::Neural(net), &mut pick))
+    }
+
     fn search_policy() -> PlayPolicy {
         PlayPolicy::Searched(search::Search::new(setup::policy("deep", 1), SEARCH_SEED))
     }
@@ -133,6 +151,16 @@ impl HardBot {
         tablebase: Option<PackedFile>,
         policy: PlayPolicy,
     ) -> (Game, Self, HardSetupTrace) {
+        Self::deal_with_policy_row(seed, size, tablebase, policy, &mut |_, _, row| row)
+    }
+
+    fn deal_with_policy_row(
+        seed: u64,
+        size: DealSize,
+        tablebase: Option<PackedFile>,
+        policy: PlayPolicy,
+        pick: RowChoice<'_>,
+    ) -> (Game, Self, HardSetupTrace) {
         let mut game = Game::raw_deal(seed, RuleSet::House, size);
         game.players.swap(0, 1);
         let mut trace = HardSetupTrace {
@@ -140,9 +168,9 @@ impl HardBot {
             steps: Vec::new(),
         };
         let n = size.get();
-        setup::arrange_seat(&mut game, setup::Plan::from_name("deep", n), n, |g, change| {
+        setup::arrange_seat_with(&mut game, setup::Plan::from_name("deep", n), n, |g, change| {
             trace.steps.push(HardSetupStep { change, after: HardSetupState::observe_mapped(g) });
-        });
+        }, pick);
         game.players.swap(0, 1);
         game.setup_stacked = false;
         // Restore seat-based public knowledge after running the legal setup
@@ -166,6 +194,53 @@ fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey)
     None
 }
 
+impl HardBot {
+    /// Medium (archived policy) for either seat, without the endgame table.
+    /// For headless self-play and evaluation; pair with `two_seat_deal`.
+    pub fn medium_for_seat(seat: usize) -> Self {
+        Self { policy: PlayPolicy::Archived(setup::policy("deep", seat)), tablebase: None }
+    }
+
+    /// Hard (searched policy) for either seat, without the endgame table.
+    pub fn hard_for_seat(seat: usize) -> Self {
+        let policy = PlayPolicy::Searched(search::Search::new(setup::policy("deep", seat), if seat == 1 { SEARCH_SEED } else { SEARCH_SEED ^ 0x5eed }));
+        Self { policy, tablebase: None }
+    }
+
+    /// Hard at full strength: as `hard_for_seat`, plus the packed endgame
+    /// table from `PALACE_TABLEBASE` or the default path, as in the desktop
+    /// app. `None` if the table cannot be opened.
+    /// Requires the `zstd` feature: without it the packed table opens but
+    /// no block can be decompressed, so every lookup would silently miss.
+    pub fn hard_with_tablebase_for_seat(seat: usize) -> Option<Self> {
+        if !cfg!(feature = "zstd") { return None; }
+        let tablebase = Some(PackedFile::open(&tablebase_path())?);
+        Some(Self { tablebase, ..Self::hard_for_seat(seat) })
+    }
+
+    /// Whether the endgame table used by Hard can be opened.
+    pub fn tablebase_available() -> bool {
+        cfg!(feature = "zstd") && PackedFile::open(&tablebase_path()).is_some()
+    }
+}
+
+/// A started House game where *both* seats used the archived "deep" opening
+/// arrangement through the ordinary legal setup operations, so self-play and
+/// evaluation are symmetric between seats. `None` outside 3 or 4 per row.
+pub fn two_seat_deal(seed: u64, size: DealSize) -> Option<Game> {
+    if !hard_available(RuleSet::House, size) { return None; }
+    Some(setup::fixture(seed, size.get() as u8, ["deep", "deep"]).0)
+}
+
+pub use setup::RowChoice;
+
+/// As `two_seat_deal`, with each seat's final face-up row chosen by `pick`
+/// (given hand, open cards after stacking, and the deep plan's own row).
+pub fn two_seat_deal_with(seed: u64, size: DealSize, pick: [RowChoice<'_>; 2]) -> Option<Game> {
+    if !hard_available(RuleSet::House, size) { return None; }
+    Some(setup::fixture_with(seed, size.get() as u8, ["deep", "deep"], pick).0)
+}
+
 impl Bot for HardBot {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
         if let Some(key) = ObsKey::from_observation(view) {
@@ -179,7 +254,30 @@ impl Bot for HardBot {
         match &mut self.policy {
             PlayPolicy::Archived(bot) => bot.choose(view),
             PlayPolicy::Searched(bot) => bot.choose(view),
+            PlayPolicy::Neural(bot) => bot.choose(view),
         }
+    }
+}
+
+/// Shared, thread-safe access to Hard's packed endgame table for other
+/// policies (for example a learned bot). The table is built from public
+/// information under the observer model, the same knowledge Hard uses.
+pub struct EndgameTable(std::sync::Mutex<PackedFile>);
+
+impl EndgameTable {
+    /// Open the table from `PALACE_TABLEBASE` or the default path. `None`
+    /// without the `zstd` feature, which every lookup needs.
+    pub fn open() -> Option<Self> {
+        if !cfg!(feature = "zstd") { return None; }
+        PackedFile::open(&tablebase_path()).map(|file| Self(std::sync::Mutex::new(file)))
+    }
+
+    /// For a covered position: the recommended action (if any) and the
+    /// expected result for the acting seat in [-1, 1] (draw counts as 0).
+    pub fn lookup(&self, view: &Observation) -> Option<(Option<Action>, f32)> {
+        let key = ObsKey::from_observation(view)?;
+        let hit = self.0.lock().ok()?.lookup(view, key)?;
+        Some((hit.action, f32::from(hit.points) / f32::from(POINT) - 1.0))
     }
 }
 

@@ -192,6 +192,7 @@ impl Table {
                 Difficulty::Easy => None,
                 Difficulty::Medium => HardBot::deal(deal_seed, house_deal_size),
                 Difficulty::Hard => HardBot::deal_search(deal_seed, house_deal_size),
+                Difficulty::Neural => HardBot::deal_neural(deal_seed, house_deal_size),
             }
         } else { None };
         let (game, opponent, hard, hard_setup) = match advanced_deal {

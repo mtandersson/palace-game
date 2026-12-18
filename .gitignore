@@ -2,3 +2,9 @@
 .DS_Store
 /.direnv/
 /.claude/
+# RL training: native extension build, runs and checkpoints
+/rl/palace-py/target
+/rl/palace_rl/_native.so
+/rl/runs
+__pycache__/
+/rl/palace_rl/_native.so.new

@@ -7,6 +7,8 @@
 pub mod bot;
 pub mod counting;
 pub mod hard_bot;
+pub mod rl;
+pub mod neural_bot;
 mod card;
 mod repetition;
 pub use card::{Card, CardCodeError, Rank, Suit};

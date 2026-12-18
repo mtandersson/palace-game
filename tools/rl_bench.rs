@@ -1,0 +1,123 @@
+//! Throughput and baseline benchmark for the RL environment.
+//!
+//! cargo run --release --no-default-features --bin palace-rl-bench -- [games] [threads]
+//! cargo run --release --no-default-features --bin palace-rl-bench -- duel <a> <b> <deals> <threads>
+//!   bots: random, easy, medium, hard, hard-table, neural; each deal is played twice
+//!   (hard-table needs `--features zstd` and PALACE_TABLEBASE or the default path)
+use palace::bot::Bot;
+use palace::hard_bot::{two_seat_deal, HardBot};
+use palace::rl::{Opponent, RandomBot, VecEnv, ACT_DIM, OBS_DIM, PRIV_DIM};
+use palace::{bot::HeuristicBot, DealSize};
+use std::time::Instant;
+
+/// Cards per row: `PALACE_BENCH_SIZE`, default 3.
+fn size() -> DealSize {
+    DealSize::new(std::env::var("PALACE_BENCH_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or(3)).unwrap()
+}
+
+fn make(kind: &str, seat: usize, seed: u64) -> Box<dyn Bot + Send> {
+    match kind {
+        "random" => Box::new(RandomBot(seed | 1)),
+        "easy" => Box::new(HeuristicBot::new(seed)),
+        "medium" => Box::new(HardBot::medium_for_seat(seat)),
+        "hard" => Box::new(HardBot::hard_for_seat(seat)),
+        "hard-table" => Box::new(HardBot::hard_with_tablebase_for_seat(seat).expect("endgame table")),
+        "neural" => Box::new(palace::neural_bot::NeuralBot::open(seed).expect("neural weights: built in, or PALACE_NEURAL")),
+        _ => panic!("unknown bot {kind}"),
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Tally { wins: [u64; 2], draws: u64, plies: u64, max_menu: usize, games: u64 }
+
+/// Duplicate deals: each seed is played twice with the bots' seats swapped.
+/// `wins[0]` counts bot `a`, `wins[1]` bot `b`.
+fn duel(a: &str, b: &str, seeds: u64, threads: usize) -> Tally {
+    let per = seeds.div_ceil(threads as u64);
+    let parts: Vec<Tally> = std::thread::scope(|s| {
+        (0..threads as u64).map(|t| s.spawn(move || {
+            let mut tally = Tally::default();
+            for seed in t * per..((t + 1) * per).min(seeds) {
+                for a_seat in [0, 1] {
+                    let mut g = two_seat_deal(seed, size()).unwrap();
+                    let mut bots = [make(a, a_seat, seed), make(b, 1 - a_seat, seed ^ 0x55)];
+                    if a_seat == 1 { bots.swap(0, 1); }
+                    let mut plies = 0;
+                    while !g.is_finished() && plies < palace::rl::MAX_PLIES {
+                        tally.max_menu = tally.max_menu.max(g.legal_actions().len());
+                        g.bot_turn_with(bots[g.turn].as_mut()).unwrap();
+                        plies += 1;
+                    }
+                    tally.plies += u64::from(plies);
+                    tally.games += 1;
+                    match g.winner {
+                        Some(w) => tally.wins[usize::from(w != a_seat)] += 1,
+                        None => tally.draws += 1,
+                    }
+                }
+            }
+            tally
+        })).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    parts.into_iter().fold(Tally::default(), |x, y| Tally {
+        wins: [x.wins[0] + y.wins[0], x.wins[1] + y.wins[1]],
+        draws: x.draws + y.draws, plies: x.plies + y.plies,
+        max_menu: x.max_menu.max(y.max_menu), games: x.games + y.games,
+    })
+}
+
+fn report(a: &str, b: &str, seeds: u64, threads: usize) {
+    let t = Instant::now();
+    let r = duel(a, b, seeds, threads);
+    let secs = t.elapsed().as_secs_f64();
+    let n = r.games as f64;
+    let score = (r.wins[0] as f64 + 0.5 * r.draws as f64) / n;
+    let se = (score * (1. - score) / n).sqrt();
+    println!(
+        "{a:>6} vs {b:<6} {:>7} games {:>9.0} games/s  {a} score {:.3} ±{:.3}  W/L/D {}/{}/{}  plies/game {:.1}  max menu {}",
+        r.games, n / secs, score, 1.96 * se, r.wins[0], r.wins[1], r.draws, r.plies as f64 / n, r.max_menu,
+    );
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("duel") {
+        let deals = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(500);
+        let threads = args.get(5).and_then(|s| s.parse().ok()).unwrap_or(8);
+        report(&args[2], &args[3], deals, threads);
+        return;
+    }
+    let seeds: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(20_000);
+    let threads: usize = args.get(2).and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+    println!("House, 3 per row, deep opening for both seats, {threads} threads, duplicate deals");
+    println!("dims: obs {OBS_DIM}, action {ACT_DIM}, privileged {PRIV_DIM}");
+
+    report("random", "random", seeds, threads);
+    report("easy", "easy", seeds, threads);
+    report("easy", "random", seeds, threads);
+    report("medium", "easy", seeds / 10, threads);
+    report("hard", "medium", (seeds / 200).max(16), threads);
+
+    // Environment stepping including all feature encoding (what training sees).
+    let n = 1024;
+    let mut env = VecEnv::new(n, Opponent::SelfPlay, size(), 1 << 40, threads);
+    let mut rng = 0x9e37_79b9_7f4a_7c15u64;
+    let (mut steps, mut games, mut actions) = (0u64, 0u64, 0u64);
+    let t = Instant::now();
+    while t.elapsed().as_secs_f64() < 5. {
+        let b = env.observe();
+        actions += b.offsets[n] as u64;
+        let picks: Vec<usize> = (0..n).map(|i| {
+            rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+            (rng % (b.offsets[i + 1] - b.offsets[i]) as u64) as usize
+        }).collect();
+        games += env.step(&picks).iter().filter(|r| r.done).count() as u64;
+        steps += n as u64;
+    }
+    let secs = t.elapsed().as_secs_f64();
+    println!(
+        "VecEnv self-play (random picks, n={n}): {:.0} decisions/s, {:.0} games/s, {:.1} legal actions/decision",
+        steps as f64 / secs, games as f64 / secs, actions as f64 / steps as f64,
+    );
+}

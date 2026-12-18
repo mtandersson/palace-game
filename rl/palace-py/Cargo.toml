@@ -1,0 +1,16 @@
+[package]
+name = "palace-py"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Python bindings for Palace RL training (built in `nix develop .#rl`)"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+# zstd: the endgame table is Zstd-packed; without it every lookup misses.
+palace = { path = "../..", default-features = false, features = ["zstd"] }
+pyo3 = { version = "0.27", features = ["extension-module"] }
