@@ -1,4 +1,6 @@
 //! House opponents with L13 setup and observation-only move selection.
+#[cfg(feature = "desktop")]
+pub mod download;
 pub(crate) mod search;
 mod search_memory;
 mod setup;
@@ -151,11 +153,23 @@ impl HardBot {
     }
 }
 
+fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey)
+    -> Option<crate::observation_open::packed::Recommendation>
+{
+    if let Some(table) = local {
+        return table.lookup(view, key);
+    }
+    #[cfg(feature = "desktop")]
+    if let Some(table) = download::TABLE.get() {
+        return table.try_lock().ok()?.lookup(view, key);
+    }
+    None
+}
+
 impl Bot for HardBot {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
         if let Some(key) = ObsKey::from_observation(view) {
-            if let Some(hit) = self.tablebase.as_mut()
-                .and_then(|table| table.lookup(view, key))
+            if let Some(hit) = lookup(self.tablebase.as_mut(), view, key)
                 .and_then(|hit| hit.action)
             {
                 eprintln!("House bot used tablebase move {hit:?}");
@@ -191,9 +205,13 @@ impl EndgameScore {
             }
         }
         self.tablebase.get_or_init(|| PackedFile::open(&tablebase_path()));
-        let points = self.tablebase.get_mut().and_then(Option::as_mut)
-            .and_then(|table| table.lookup(view, key))
-            .map(|hit| hit.points);
+        let local = self.tablebase.get_mut().and_then(Option::as_mut);
+        // A missing table can become available during this same turn.
+        #[cfg(feature = "desktop")]
+        if local.is_none() && download::TABLE.get().is_none() {
+            return None;
+        }
+        let points = lookup(local, view, key).map(|hit| hit.points);
         self.last = Some((key, points));
         points
     }

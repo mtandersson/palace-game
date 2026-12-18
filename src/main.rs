@@ -7,6 +7,7 @@ mod typography;
 mod window_size;
 
 use controller::{Input, Table};
+use palace::hard_bot::download::{self, Status};
 use deck::Deck;
 use macroquad::prelude::*;
 use typography::Fonts;
@@ -69,6 +70,18 @@ fn ease(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+/// A quiet corner note while the optional House move table is fetched.
+fn table_note(status: Status) -> Option<String> {
+    match status {
+        Status::Downloading(bytes) => Some(format!(
+            "Downloading House move table… {}%",
+            bytes * 100 / download::BYTES,
+        )),
+        Status::Verifying => Some("Verifying House move table…".into()),
+        Status::Checking | Status::Ready | Status::Unavailable => None,
+    }
+}
+
 #[macroquad::main(config)]
 async fn main() {
     // SAFETY: Miniquad runs the first frame on the AppKit thread after menu setup.
@@ -80,7 +93,12 @@ async fn main() {
     let deck = Deck::load();
     let felt = motion::felt();
     let mut t = Table::at_launch(get_time(), false);
+    let table_updates = download::start();
+    let mut table_status = None;
     loop {
+        while let Ok(status) = table_updates.try_recv() {
+            table_status = Some(status);
+        }
         let now = get_time();
         let aspect = screen_width().max(1.) / screen_height().max(1.);
         let virtual_w = W.max(H * aspect);
@@ -115,6 +133,9 @@ async fn main() {
         clear_background(BG);
         set_camera(&camera);
         render::draw_table(&fonts, &deck, &felt, &frame);
+        if let Some(note) = table_status.and_then(table_note) {
+            fonts.regular.label(&note, 12).draw(26., H - 6., PAPER_DIM);
+        }
         set_default_camera();
         next_frame().await;
     }

@@ -457,8 +457,12 @@ pub(crate) struct PackedFile {
 
 impl PackedFile {
     pub(crate) fn open(path: &std::path::Path) -> Option<Self> {
+        if !path.metadata().ok()?.is_file() { return None; }
+        Self::from_file(std::fs::File::open(path).ok()?)
+    }
+
+    pub(crate) fn from_file(mut file: std::fs::File) -> Option<Self> {
         use std::io::Read;
-        let mut file = std::fs::File::open(path).ok()?;
         let file_len = usize::try_from(file.metadata().ok()?.len()).ok()?;
         let mut header = [0; HDR];
         file.read_exact(&mut header).ok()?;
@@ -467,7 +471,7 @@ impl PackedFile {
         }
         let blocks = wide(&header, 24).ok()? as usize;
         let end = HDR.checked_add(blocks.checked_mul(INDEX)?)?;
-        if end > file_len {
+        if end > file_len || end > 64 * 1024 * 1024 {
             return None;
         }
         let mut bytes = header.to_vec();
@@ -484,6 +488,7 @@ impl PackedFile {
     pub(crate) fn lookup(&mut self, view: &Observation, key: ObsKey) -> Option<Recommendation> {
         use std::io::{Read, Seek, SeekFrom};
         let frame = &self.index.frames[frame_for(&self.index.frames, key)?];
+        if frame.stored > 1024 * 1024 { return None; }
         let mut stored = Vec::new();
         stored.try_reserve_exact(frame.stored).ok()?;
         stored.resize(frame.stored, 0);

@@ -16,9 +16,13 @@ observer-zstd = ["observer-tables", "zstd"]
 # Reads and writes Zstd-packed endgame tables. Optional so that the
 # rustc-only research scripts can still build the library without Cargo.
 zstd = ["dep:zstd"]
-desktop = ["dep:macroquad", "dep:x11rb", "dep:windows-sys", "dep:objc2", "dep:objc2-app-kit", "zstd"]
+desktop = ["dep:ureq", "dep:sha2", "dep:dirs", "dep:tempfile", "dep:macroquad", "dep:x11rb", "dep:windows-sys", "dep:objc2", "dep:objc2-app-kit", "zstd"]
 
 [dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+sha2 = { version = "0.10", optional = true }
+dirs = { version = "6", optional = true }
+tempfile = { version = "3", optional = true }
 zstd = { version = "0.13.3", default-features = false, optional = true }
 macroquad = { version = "=0.4.16", optional = true }
 
