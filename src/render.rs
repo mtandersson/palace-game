@@ -347,10 +347,11 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     }
     fonts.bold.label(t.heading, 27).draw(79., 348., if t.controls.mine { GOLD } else { IVORY });
     fonts.regular.label(t.stage, 17).draw(80., 375., MINT);
-    if let Some(percent) = t.endgame_equity {
-        fonts.bold.label(&format!("Your endgame equity · {percent}%"), 16)
+    if let Some(points) = t.endgame_score {
+        let score = palace::hard_bot::EndgameScore::display_points(points);
+        fonts.bold.label(&format!("Your endgame score · {score:.2} / 2"), 16)
             .fit(330.).draw(80., 399., GOLD);
-        fonts.regular.label("Estimate · draws count as half a win", 13)
+        fonts.regular.label("Scoring: 0 loss · 1 draw · 2 win", 13)
             .fit(330.).draw(80., 418., MINT);
     }
 

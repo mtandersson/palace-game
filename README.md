@@ -186,8 +186,9 @@ In a crowded hand, thin edges separate the cards and corner ranks fit the
 visible strip.
 
 When the packed table covers your current House position, card counting
-shows **Your endgame equity** below the turn status. The estimate uses the
-table's modeled play and counts a draw as half a win.
+shows **Your endgame score** below the turn status. It displays the stored
+expected points from 0 to 2 (loss = 0, draw = 1, win = 2), not a win
+probability. Nothing is calculated or displayed when the table has no match.
 
 ## Offline endgame tablebase
 

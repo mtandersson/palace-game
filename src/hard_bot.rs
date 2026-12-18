@@ -171,30 +171,31 @@ impl Bot for HardBot {
 
 /// Caches the tablebase estimate for the current public position.
 #[derive(Default)]
-pub struct EndgameEquity {
+pub struct EndgameScore {
     tablebase: std::cell::OnceCell<Option<PackedFile>>,
-    last: Option<(ObsKey, Option<u8>)>,
+    last: Option<(ObsKey, Option<u16>)>,
 }
 
-impl EndgameEquity {
-    /// Estimated win percentage with each draw counted as half a win.
+impl EndgameScore {
+    pub fn display_points(stored_points: u16) -> f32 {
+        f32::from(stored_points) / f32::from(POINT)
+    }
+
+    /// Returns the stored point value in units of POINT per point.
     /// Uses the table's modeled continuation from the acting seat.
-    pub fn percent(&mut self, view: &Observation) -> Option<u8> {
+    pub fn points(&mut self, view: &Observation) -> Option<u16> {
         let key = ObsKey::from_observation(view)?;
-        if let Some((previous, percent)) = self.last {
+        if let Some((previous, points)) = self.last {
             if previous == key {
-                return percent;
+                return points;
             }
         }
         self.tablebase.get_or_init(|| PackedFile::open(&tablebase_path()));
-        let percent = self.tablebase.get_mut().and_then(Option::as_mut)
+        let points = self.tablebase.get_mut().and_then(Option::as_mut)
             .and_then(|table| table.lookup(view, key))
-            .map(|hit| {
-                let scale = 2 * u32::from(POINT);
-                ((100 * u32::from(hit.points) + scale / 2) / scale) as u8
-            });
-        self.last = Some((key, percent));
-        percent
+            .map(|hit| hit.points);
+        self.last = Some((key, points));
+        points
     }
 }
 
@@ -217,12 +218,15 @@ mod tests {
         let codec = if cfg!(feature = "zstd") { Codec::Zstd } else { Codec::Plain };
         let (packed, _) = pack(&bytes, Mode::Recommend, codec, 1024).unwrap();
         std::fs::write(&path, packed).unwrap();
-        let mut equity = EndgameEquity {
+        let mut score = EndgameScore {
             tablebase: PackedFile::open(&path).into(),
             last: None,
         };
-        assert_eq!(equity.percent(&view), Some(50));
-        drop(equity);
+        assert_eq!(score.points(&view), Some(POINT));
+        let mut outside_table = view.clone();
+        outside_table.history.clear();
+        assert_eq!(score.points(&outside_table), None);
+        drop(score);
         let tablebase = PackedFile::open(&path).unwrap();
         let (_, mut bot, _) = HardBot::deal_with_tablebase(1, size, Some(tablebase));
         assert_eq!(bot.choose(&view).as_ref(), Some(action));

@@ -18,7 +18,7 @@ use crate::{box_rect, ease, motion, CW, PILE, STOCK};
 use macroquad::prelude::{vec2, Rect, Vec2};
 use palace::bot::{Action, BotTurnError};
 use palace::counting::CardKnowledge;
-use palace::hard_bot::{EndgameEquity, HardBot, HardSetupTrace};
+use palace::hard_bot::{EndgameScore, HardBot, HardSetupTrace};
 use palace::{Card, DealSize, Game, RuleSet, Zone};
 #[cfg(test)]
 use palace::{Rank, Suit};
@@ -166,7 +166,7 @@ pub(crate) struct Table {
     keyboard_nav: bool,
     stacking: bool,
     counting: bool,
-    endgame_equity: std::cell::RefCell<EndgameEquity>,
+    endgame_score: std::cell::RefCell<EndgameScore>,
     counting_motion: CountingFrame,
 }
 
@@ -226,7 +226,7 @@ impl Table {
             keyboard_nav: false,
             stacking: false,
             counting: false,
-            endgame_equity: Default::default(),
+            endgame_score: Default::default(),
             counting_motion: CountingFrame::default(),
         }
     }

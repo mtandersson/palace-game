@@ -15,7 +15,7 @@ pub(crate) struct Frame<'a> {
     pub house: bool,
     pub can_set_rules: bool,
     pub counting: bool,
-    pub endgame_equity: Option<u8>,
+    pub endgame_score: Option<u16>,
     pub help: bool,
     pub active: Option<usize>,
     pub hand_sizes: [usize; 2],
@@ -334,12 +334,12 @@ impl Table {
         if let Some(staged) = &mut pending {
             if let Some(active) = &mut drag_view { staged.cards.append(&mut active.cards); }
         }
-        let endgame_equity = if knowledge.is_some() && active && t.game.turn == 0
+        let endgame_score = if knowledge.is_some() && active && t.game.turn == 0
             && house && matches!(deal_size, 3 | 4) && t.new_game.is_none()
             && t.game.stock.is_empty() && t.game.pile.is_empty()
             && (46..=50).contains(&t.game.discarded_count())
         {
-            t.endgame_equity.borrow_mut().percent(&t.game.observation())
+            t.endgame_score.borrow_mut().points(&t.game.observation())
         } else {
             None
         };
@@ -350,7 +350,7 @@ impl Table {
             house,
             can_set_rules: t.can_change_rules(),
             counting: t.counting,
-            endgame_equity,
+            endgame_score,
             help: t.help,
             active: active.then_some(t.game.turn),
             hand_sizes: [t.visible_hand(0), prep.as_ref().map_or_else(|| t.visible_hand(1), |p| p.opponent_hand)],
