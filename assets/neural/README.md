@@ -4,15 +4,17 @@
 embeds it with `include_bytes!` (see `src/neural_bot.rs`), so packaged builds
 need no extra files.
 
-- **Checkpoint:** ladder champion 16 (`rl/runs/ladder-016.pt`, from run ppo-19),
-  the last champion before the ladder stalled (two later runs failed the gate).
+- **Checkpoint:** ladder champion 18 (`rl/runs/ladder-018.pt`, from run ppo-23),
+  trained on a mix of 3 and 4 cards per row. It is the last champion before
+  the ladder stalled (two later runs failed the gate).
 - **Format:** `PALNET2`: the `PALNET1` layout with f16 tensors, written by
   `python rl/export.py --half`. It is 2.8 MB, half the size of the f32 export.
-  On the same 4,000 games against Medium it scored 83.3% and the f32 export
-  83.2%; only 3 or 4 of those games ended differently.
-- **Strength:** 81.2% ± 2.4% against Hard with the endgame table (1,000
-  duplicate deals) and 83.3% against Medium. With 4 cards per row, which it
-  was not trained on, 75.0% against Medium. The setup is Hard's deep plan.
+  For champion 16, on the same 4,000 games against Medium, the f16 export
+  scored 83.3% and the f32 export 83.2%.
+- **Strength:** against Hard with the endgame table (1,000 games each),
+  79.8% ± 2.5% with 3 cards per row and 77.9% ± 2.6% with 4. On the fixed
+  Medium panel, 83.9% with 3 and 81.7% with 4 (champion 16: 82.2% and
+  75.8%). The setup is Hard's deep plan.
   `RL_LOG.md` has every run and check.
 
 The network's inputs are tied to the encoders in `src/rl.rs` (`OBS_DIM`,
