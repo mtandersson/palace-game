@@ -216,7 +216,11 @@ not consult the table.
 
 [Release Please](https://github.com/googleapis/release-please-action) runs on
 pushes to `main` in `mtandersson/palace-game`. It opens or updates a release
-PR with the proposed Rust version and `CHANGELOG.md`. Follow the
+PR with the proposed Rust version and `CHANGELOG.md`. It acts as a GitHub App
+so that CI runs on the release PR without manual approval. The App needs
+read and write access to Contents, Issues and Pull requests on this
+repository. Keep its ID in the Actions variable `RELEASE_APP_ID` and its
+private key in the Actions secret `RELEASE_APP_PRIVATE_KEY`. Follow the
 [commit conventions](AGENTS.md) to keep the notes relevant to players.
 
 Review the version, player-facing notes and breaking changes before merging.
