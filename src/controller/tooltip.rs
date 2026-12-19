@@ -1,4 +1,8 @@
-//! Pure count/odds projection. No game, deck, pointer or renderer access.
+//! Pure count/odds and move-history projection. No game, deck, pointer or
+//! renderer access.
+use palace::bot::{PublicEvent, RevealSource, VisibleZone};
+#[cfg(test)]
+use palace::bot::ClearReason;
 use palace::{Card, Rank};
 use palace::counting::{CardKnowledge, CardOdds, Concealed};
 
@@ -16,6 +20,69 @@ pub(crate) struct Tooltip {
     pub heading: String,
     pub explanation: &'static str,
     pub ranks: Ranks,
+}
+
+/// A short name for a public play: one card in full, a group by count and
+/// rank, a straight by its ends (suits never matter for either).
+pub(super) fn play_summary(cards: &[Card]) -> String {
+    let word = |n: usize| ["", "one", "two", "three", "four", "five", "six", "seven", "eight"]
+        .get(n).copied().unwrap_or("many");
+    match cards {
+        [] => "nothing".into(),
+        [card] => card.to_string(),
+        [first, rest @ ..] if rest.iter().all(|c| c.rank == first.rank) =>
+            format!("{} {}s", word(cards.len()), first.rank),
+        _ => {
+            let low = cards.iter().map(|c| c.rank).min().expect("nonempty");
+            let high = cards.iter().map(|c| c.rank).max().expect("nonempty");
+            format!("the straight {low}\u{2013}{high}")
+        }
+    }
+}
+
+/// One move's cards still in the pile, as shown when hovering over it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct PileGroup {
+    /// "You", "Computer", or "Earlier" for cards older than the history.
+    pub who: &'static str,
+    /// Where the cards came from when that is not the hand.
+    pub note: &'static str,
+    /// Bottom to top, exactly as they lie in the pile.
+    pub cards: Vec<Card>,
+}
+
+/// The current pile split into the moves that built it, top move first.
+/// The cards come from the pile itself; the public history only decides
+/// where one move ends and who made it.
+pub(super) fn pile_groups<'a>(
+    pile: &[Card],
+    events: impl DoubleEndedIterator<Item = &'a PublicEvent>,
+) -> Vec<PileGroup> {
+    let who = |seat: usize| if seat == 0 { "You" } else { "Computer" };
+    let mut moves = Vec::new();
+    for event in events.rev() {
+        let (seat, note, count) = match event {
+            PublicEvent::Cleared { .. } | PublicEvent::PickedUp { .. } => break,
+            PublicEvent::Played { seat, from, cards } =>
+                (*seat, if *from == VisibleZone::Open { "from the table" } else { "" }, cards.len()),
+            PublicEvent::Revealed { seat, from, accepted: true, .. } =>
+                (*seat, if *from == RevealSource::Stock { "from the stock" } else { "hidden card" }, 1),
+            PublicEvent::Revealed { .. } | PublicEvent::Passed { .. } => continue,
+        };
+        moves.push((who(seat), note, count));
+    }
+    let mut groups = Vec::new();
+    let mut top = pile.len();
+    for (who, note, count) in moves {
+        let Some(bottom) = top.checked_sub(count) else {
+            // History and pile disagree: show the pile as it is.
+            return vec![PileGroup { who: "Earlier", note: "", cards: pile.to_vec() }];
+        };
+        groups.push(PileGroup { who, note, cards: pile[bottom..top].to_vec() });
+        top = bottom;
+    }
+    if top > 0 { groups.push(PileGroup { who: "Earlier", note: "", cards: pile[..top].to_vec() }); }
+    groups
 }
 
 fn count_tooltip_ranks(cards: &[Card]) -> [usize; Rank::COUNT] {
@@ -70,6 +137,49 @@ impl Tooltip {
             }
         };
         Some(Self { heading: heading.into(), explanation, ranks: Ranks::Counts(count_tooltip_ranks(cards)) })
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+
+    #[test]
+    fn summarizes_singles_groups_and_straights() {
+        assert_eq!(play_summary(&[c(9, 2)]), c(9, 2).to_string());
+        assert_eq!(play_summary(&[c(7, 0), c(7, 3)]), "two 7s");
+        assert_eq!(play_summary(&[c(2, 0), c(3, 1), c(4, 2), c(9, 1), c(5, 0), c(6, 1), c(7, 2), c(8, 3)]), "the straight 2\u{2013}9");
+    }
+
+    #[test]
+    fn splits_the_current_pile_into_moves_top_first() {
+        let (q, nine, two) = (c(12, 1), c(9, 0), c(2, 3));
+        let straight = [c(3, 0), c(4, 1), c(5, 2)];
+        let events = [
+            PublicEvent::Played { seat: 1, from: VisibleZone::Hand, cards: vec![c(10, 0)] },
+            PublicEvent::Cleared { seat: 1, reason: ClearReason::Ten, count: 4 },
+            PublicEvent::Played { seat: 1, from: VisibleZone::Hand, cards: vec![q] },
+            PublicEvent::Revealed { seat: 0, from: RevealSource::Stock, card: two, accepted: true },
+            PublicEvent::Passed { seat: 1 },
+            PublicEvent::Played { seat: 1, from: VisibleZone::Open, cards: straight.to_vec() },
+        ];
+        let pile = [q, two, straight[0], straight[1], straight[2]];
+        let groups = pile_groups(&pile, events.iter());
+        assert_eq!(groups, [
+            PileGroup { who: "Computer", note: "from the table", cards: straight.to_vec() },
+            PileGroup { who: "You", note: "from the stock", cards: vec![two] },
+            PileGroup { who: "Computer", note: "", cards: vec![q] },
+        ]);
+        // Cards older than the remembered history are still shown.
+        let deeper = [nine, q, two, straight[0], straight[1], straight[2]];
+        assert_eq!(pile_groups(&deeper, events.iter()).last().unwrap(),
+            &PileGroup { who: "Earlier", note: "", cards: vec![nine] });
+        // A failed reveal and pickup leave nothing to show.
+        let picked = [PublicEvent::Revealed { seat: 1, from: RevealSource::Blind, card: nine, accepted: false },
+            PublicEvent::PickedUp { seat: 1, cards: vec![nine] }];
+        assert!(pile_groups(&[], picked.iter()).is_empty());
     }
 }
 

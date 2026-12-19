@@ -185,7 +185,9 @@ Turn on **Card counting** to see the opponent's known cards with their full
 rank and suit. The known cards are grouped first, not shown in the opponent's
 private order. Unknown cards stay face down, even when a rank is likely.
 Hover over a concealed card or the stock for estimated chances by rank, or
-over the pile or cleared counter for counts by rank. When a blind stock draw
+over the pile or cleared counter for counts by rank. Hovering over the pile
+also lists every card in it, one row per move. Without card counting it
+shows only the latest move. When a blind stock draw
 is legal, the stock tooltip also estimates the chance of playing that card
 without picking up the pile. It uses only information available to you.
 In a crowded hand, thin edges separate the cards and corner ranks fit the
