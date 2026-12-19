@@ -89,7 +89,7 @@ fn public_position(view: &Observation) -> Option<Game> {
         discarded: knowledge.cleared.clone(),
         memory: Default::default(),
         setup_stacked: false,
-        setup_extras: Vec::new(),
+        empty_slots: 0, setup_extras: Vec::new(),
         observer_setup: None,
         rng: 0,
         forced_lead: None,

@@ -199,7 +199,7 @@ fn worlds(k:ObsKey, mut f: impl FnMut(Game)) {
                     Player{hand:opp.to_vec(),open:open_opp.clone(),hidden:hidden[h0..].to_vec()}],
                 stock:Vec::new(), pile:Vec::new(), turn:0,winner:None,setup:false,last_card:None,
                 rules:RuleSet::House,deal_size:DealSize::STANDARD,discarded:discarded.clone(),
-                memory:Default::default(),setup_stacked:false,setup_extras:Vec::new(),observer_setup:None,
+                memory:Default::default(),setup_stacked:false,empty_slots: 0, setup_extras:Vec::new(),observer_setup:None,
                 rng:0,forced_lead:None,stock_relead:false,history:VecDeque::new(),repetitions:Default::default(),
             };
             g.memory.picked_up(1,&known);

@@ -89,7 +89,7 @@ fn public_worlds(view: &Observation) -> Option<Vec<Game>> {
             players, stock: Vec::new(), pile: view.pile.clone(),
             turn: view.seat, winner: None, setup: false, last_card: None, rules: RuleSet::House,
             deal_size: DealSize::STANDARD, discarded: k.cleared.clone(), memory: Default::default(),
-            setup_stacked: false, setup_extras: Vec::new(), observer_setup: None, rng: 0,
+            setup_stacked: false, empty_slots: 0, setup_extras: Vec::new(), observer_setup: None, rng: 0,
             forced_lead: None, stock_relead: false, history: Default::default(), repetitions: Default::default(),
         });
     });

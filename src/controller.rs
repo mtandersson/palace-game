@@ -151,8 +151,8 @@ pub(crate) struct Table {
     outcome: outcome::Outcome,
     flight: Option<Flight>,
     setup_swap: Option<SetupSwap>,
+    auto_draw_run: Option<(palace::AutoDraw, usize)>,
     grab: Option<setup_drag::Grab>,
-    pending_base: Option<setup_drag::BasePlacement>,
     play_grab: Option<play_drag::Grab>,
     setup_returns: Vec<Flight>,
     setup_open_moves: Vec<Flight>,
@@ -201,7 +201,10 @@ impl Table {
         };
         let summary = || bot_setup::summary(&game, hard_setup.as_ref());
         let message = reduced_motion.then(summary).flatten()
-            .unwrap_or_else(|| "Drag a hand card onto one of your face-up cards to swap.".into());
+            .unwrap_or_else(|| match rules {
+                RuleSet::House => "Drag cards to arrange them or use Auto draw.".into(),
+                RuleSet::Standard => "Drag a hand card onto one of your face-up cards to swap.".into(),
+            });
         Self {
             game,
             house_deal_size,
@@ -213,8 +216,8 @@ impl Table {
             outcome: outcome::Outcome::default(),
             flight: None,
             setup_swap: None,
+            auto_draw_run: None,
             grab: None,
-            pending_base: None,
             play_grab: None,
             setup_returns: Vec::new(),
             setup_open_moves: Vec::new(),
@@ -249,7 +252,7 @@ impl Table {
 
     fn can_change_rules(&self) -> bool {
         self.new_game.is_none() && self.opponent == Difficulty::Easy
-            && self.pending_base.is_none() && self.game.can_set_rules()
+            && self.auto_draw_run.is_none() && self.game.can_set_rules()
     }
 
     fn choose_rules(&mut self, rules: RuleSet, now: f64) {
@@ -299,21 +302,26 @@ impl Table {
         const BOARD_WIDTH: f32 = 610.;
         if self.game.setup && self.game.rules() == RuleSet::House && who == 0 {
             let extras = (0..player.open.len()).filter(|&i| self.game.is_setup_extra(i)).count();
-            if extras != 0 {
-                // Pack the bases and their extra layers together, fitting
-                // the row without moving a hidden card into another pile.
-                let bases = player.open.len() - extras;
-                let natural_span = bases.saturating_sub(1) as f32 * 74. + extras as f32 * 25.;
-                let scale = ((BOARD_WIDTH - CW) / natural_span).min(1.);
-                let mut x = 500. - (CW + natural_span * scale) / 2.;
-                let mut points = Vec::new();
-                for index in 0..player.open.len() {
-                    let extra = self.game.is_setup_extra(index);
-                    if index > 0 { x += scale * if extra { 25. } else { 74. }; }
-                    if !hidden || !extra { points.push(vec2(x, if hidden { 435. } else { 444. })); }
+            let n = self.game.deal_size().get();
+            let span = (n - 1) as f32 * 74. + extras as f32 * 25.;
+            let scale = ((BOARD_WIDTH - CW) / span.max(1.)).min(1.);
+            let mut x = 500. - (CW + span * scale) / 2.;
+            let mut points = Vec::new();
+            let mut i = 0;
+            for slot in 0..n {
+                if hidden { points.push(vec2(x, 435.)); }
+                if !self.game.setup_empty(slot) {
+                    if !hidden { points.push(vec2(x, 444.)); }
+                    i += 1;
+                    while self.game.is_setup_extra(i) {
+                        x += scale * 25.;
+                        if !hidden { points.push(vec2(x, 444.)); }
+                        i += 1;
+                    }
                 }
-                return points;
+                x += scale * 74.;
             }
+            return points;
         }
         let len = if hidden { player.hidden.len() } else { player.open.len() };
         row(len, 500., match (who, hidden) {
@@ -453,6 +461,9 @@ impl Table {
         }
         // Start on a rendered frame rather than skipping a draw on a slow machine.
         if let Some((_, next)) = self.refills.front_mut() { next.began = now; }
+        if self.auto_draw_run.is_some() && !self.in_motion(now) {
+            self.advance_auto_draw(now);
+        }
     }
 
     fn before_counting_motion(&self) -> CountingFrame {
@@ -489,7 +500,7 @@ impl Table {
     }
 
     fn start(&mut self, now: f64) {
-        if !self.game.setup || self.in_motion(now) || self.pending_base.is_some() { return; }
+        if !self.game.setup_ready() || self.in_motion(now) { return; }
         self.grab = None;
         let old_hand = self.game.players[0].hand.len();
         let open = self.game.players[0].open.clone();
@@ -589,7 +600,9 @@ impl Table {
             if let (Some(a), Some(b)) = (from, to) { self.animate(a, b, value, false, now, counting); }
             self.selected.clear();
             self.queue_refills(0, old_stock);
-            self.message = if self.game.rules() == RuleSet::House {
+            self.message = if !self.game.setup_ready() {
+                "Fill all empty slots to start."
+            } else if self.game.rules() == RuleSet::House {
                 "Stack again or start. Extras return to your hand at the start."
             } else { "Card stacked. Swapping is now finished." }.into();
         } else {

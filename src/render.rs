@@ -6,7 +6,7 @@ use crate::controller::{Difficulty, NewGame};
 use crate::{
     box_rect, ease, motion, Deck, Fonts, BELT, BG, CH, CLEARED, CLOSE, COUNTING,
     CW, FELT, GOLD, H, HELP, HOUSE, INK, IVORY, LINE, MINT, PAPER_DIM, PILE, PLAY,
-    RESTART, STANDARD, STOCK, TAKE, W,
+    AUTO_DRAW, RESTART, STANDARD, STOCK, TAKE, W,
 };
 use macroquad::prelude::*;
 use palace::{Card, DealSize, Rank, RuleSet, Suit};
@@ -371,8 +371,12 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     if let Some(take) = t.controls.take {
         button(fonts, TAKE, take.label, m, take.enabled, false);
     }
-    fonts.regular.label(t.message, 18).fit(570.).draw(44., 682., IVORY);
-    fonts.regular.label(t.hint, 14).fit(570.).draw(44., 704., MINT);
+    let width = if let Some(draw) = t.controls.standard_draw {
+        button(fonts, AUTO_DRAW, draw.label, m, draw.enabled, false);
+        430.
+    } else { 570. };
+    fonts.regular.label(t.message, 18).fit(width).draw(44., 682., IVORY);
+    fonts.regular.label(t.hint, 14).fit(width).draw(44., 704., MINT);
 
     if let Some((seat, progress)) = t.outcome { draw_outcome(seat, progress); }
     if let Some(drag) = &t.drag {
@@ -393,8 +397,8 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
             .fit(566.).draw(216., 188., IVORY);
         for (i, line) in [
             "The first player to get rid of every card wins.",
-            if house { "Drag a hand card onto your pile, or click both cards. Match to stack; otherwise replace." }
-                else { "Drag a hand card to your face-up cards to swap, or click both." },
+            if house { "Auto draw collects pairs. Drag cards to stack or replace. Fill every slot to start." }
+                else { "Auto draw swaps then stacks permanently. Or choose swap and stack manually." },
             "Click a card or drag it to the play pile. Right-click or Shift-click to mark cards.",
             "Click the last matching card or press Enter to play a group.",
             "Match or beat the pile’s top rank. Aces rank highest.",

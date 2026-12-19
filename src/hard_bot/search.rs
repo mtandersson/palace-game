@@ -369,7 +369,7 @@ impl<'a> Worlds<'a> {
             discarded: k.cleared.clone(),
             memory,
             setup_stacked: false,
-            setup_extras: Vec::new(),
+            empty_slots: 0, setup_extras: Vec::new(),
             observer_setup: None,
             rng,
             forced_lead: None,

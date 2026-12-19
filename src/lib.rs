@@ -127,6 +127,7 @@ pub struct Game {
     // The cards live in that zone only; rank alone cannot distinguish
     // additions from two equal base cards dealt into different slots.
     setup_extras: Vec<Card>,
+    empty_slots: u8,
     observer_setup: Option<PublicBotSetup>,
     rng: u64,
     forced_lead: Option<Rank>,
@@ -164,6 +165,45 @@ fn reserve_value(rank: Rank) -> ReserveValue {
 
 fn plays_on(rank: Rank, top: Option<Rank>) -> bool {
     matches!(rank, Rank::Two | Rank::Ten) || top.is_none_or(|top| top == Rank::Two || rank >= top)
+}
+
+/// One manual setup operation. Indices refer to the current deal only.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SetupStep {
+    Fill { hand: usize, slot: usize },
+    Swap { hand: usize, open: usize },
+    Stack { hand: usize, seat: usize, open: usize },
+    Return { open: usize },
+}
+
+/// Once returns begin, never stack a returned card again in the same run.
+#[derive(Default)]
+pub struct AutoDraw {
+    returning: bool,
+}
+
+impl AutoDraw {
+    pub fn next_step(&mut self, game: &Game) -> Option<SetupStep> {
+        if !game.setup { return None; }
+        if game.rules == RuleSet::Standard { return game.standard_draw_step(); }
+        let p = &game.players[0];
+        if !self.returning && !game.stock.is_empty() {
+            if let Some(slot) = (0..game.deal_size.get()).find(|&i| game.setup_empty(i)) {
+                // Prefer cards already returned to hand over exposing a new one.
+                if let Some(hand) = p.hand.len().checked_sub(1) {
+                    return Some(SetupStep::Fill { hand, slot });
+                }
+            } else if let Some(step) = hard_bot::setup::next_stack(game) {
+                return Some(step);
+            }
+        }
+        self.returning = true;
+        // Lift extras first, then bases right to left. A repeated run
+        // restores the same bases from the end of the hand.
+        let open = (0..p.open.len()).rev().find(|&i| game.is_setup_extra(i))
+            .or_else(|| p.open.len().checked_sub(1))?;
+        Some(SetupStep::Return { open })
+    }
 }
 
 impl Game {
@@ -219,7 +259,7 @@ impl Game {
         for p in &mut players { p.hand.extend((0..n).map(|_| stock.pop().unwrap())); }
         Self { players, stock, pile: Vec::new(), turn: 0, winner: None, setup: true,
             rules, deal_size, last_card: None, discarded: Vec::new(), memory: Default::default(),
-            setup_stacked: false, setup_extras: Vec::new(), observer_setup: None, rng, forced_lead: None,
+            setup_stacked: false, empty_slots: 0, setup_extras: Vec::new(), observer_setup: None, rng, forced_lead: None,
             stock_relead: false, history: VecDeque::with_capacity(HISTORY_LIMIT), repetitions: Default::default() }
     }
 
@@ -253,7 +293,7 @@ impl Game {
     }
 
     pub fn can_set_rules(&self) -> bool {
-        self.setup && !self.setup_stacked && self.winner.is_none()
+        self.setup && self.empty_slots == 0 && !self.setup_stacked && self.winner.is_none()
     }
 
     /// The two presets stack differently. Do not mix them in one deal.
@@ -430,8 +470,127 @@ impl Game {
         true
     }
 
+    pub fn setup_empty(&self, slot: usize) -> bool {
+        slot < self.deal_size.get() && self.empty_slots & (1 << slot) != 0
+    }
+
+    pub fn setup_ready(&self) -> bool {
+        self.setup && self.empty_slots == 0
+    }
+
+    // Only the occupied piles are stored in open. Preserve holes independently
+    // of card indices, including when removing the base of a stack.
+    pub fn setup_slot(&self, index: usize) -> Option<usize> {
+        let base = self.setup_pile_range(index)?.start;
+        let ordinal = (0..base).filter(|&i| !self.is_setup_extra(i)).count();
+        (0..self.deal_size.get()).filter(|&i| !self.setup_empty(i)).nth(ordinal)
+    }
+
+    fn slot_end(&self, slot: usize) -> usize {
+        (0..self.players[0].open.len()).find(|&i| self.setup_slot(i) > Some(slot))
+            .unwrap_or(self.players[0].open.len())
+    }
+
+    pub fn fill_setup_slot(&mut self, hand: usize, slot: usize) -> bool {
+        if !self.setup || !self.setup_empty(slot) || hand >= self.players[0].hand.len() {
+            return false;
+        }
+        let at = self.slot_end(slot);
+        let card = self.players[0].hand.remove(hand);
+        self.players[0].open.insert(at, card);
+        self.empty_slots &= !(1 << slot);
+        self.memory.played(0, &[card]);
+        if self.setup_ready() { self.refill(0); }
+        true
+    }
+
+    /// Move one exposed card to a physical slot, or back to hand.
+    pub fn move_setup_card(&mut self, index: usize, target: Option<usize>) -> bool {
+        let Some(source) = self.setup_slot(index) else { return false; };
+        if target.is_some_and(|t| t == source || t >= self.deal_size.get()) { return false; }
+        let pile = self.setup_pile_range(index).unwrap();
+        let card = self.players[0].open[index];
+        if pile.len() == 1 {
+            self.empty_slots |= 1 << source;
+        } else {
+            let promoted = self.players[0].open[if index == pile.start { index + 1 } else { index }];
+            self.setup_extras.retain(|&c| c != promoted);
+        }
+        self.players[0].open.remove(index);
+        let Some(slot) = target else {
+            self.return_public_setup_cards(vec![card]);
+            return true;
+        };
+        let mut at = self.slot_end(slot);
+        if self.setup_empty(slot) {
+            self.empty_slots &= !(1 << slot);
+        } else if self.players[0].open[at - 1].rank == card.rank {
+            self.setup_extras.push(card);
+            self.setup_stacked = true;
+        } else {
+            let old = self.setup_pile_range(at - 1).unwrap();
+            at = old.start;
+            let returned = self.players[0].open.drain(old).collect();
+            self.return_public_setup_cards(returned);
+        }
+        self.players[0].open.insert(at, card);
+        true
+    }
+
+    /// Before Standard's first permanent stack, compare the 20 ways to
+    /// divide the six movable cards. Prefer fewer swaps on equal draw counts.
+    fn prepare_standard_draw(&self) -> Option<SetupStep> {
+        let p = &self.players[0];
+        if self.setup_stacked || p.open.len() != 3 || p.hand.len() != 3 { return None; }
+        let pool: Vec<_> = p.open.iter().chain(&p.hand).copied().collect();
+        let other = &self.players[1].open;
+        let mut best = (0, 0);
+        let mut chosen = 0b111;
+        for mask in (0u8..64).filter(|m| m.count_ones() == 3) {
+            let on_table = |i: usize| mask & (1 << i) != 0;
+            let matches = (0..6).filter(|&i| !on_table(i) && (
+                other.iter().any(|c| c.rank == pool[i].rank) ||
+                (0..6).any(|j| on_table(j) && pool[j].rank == pool[i].rank)
+            )).count();
+            let score = (matches.min(self.stock.len()), (mask & 7).count_ones());
+            if score > best {
+                best = score;
+                chosen = mask;
+            }
+        }
+        let open = (0..3).find(|i| chosen & (1 << i) == 0)?;
+        let hand = (0..3).find(|i| chosen & (8 << i) != 0)?;
+        Some(SetupStep::Swap { hand, open })
+    }
+
+    fn standard_draw_step(&self) -> Option<SetupStep> {
+        if let Some(step) = self.prepare_standard_draw() { return Some(step); }
+        (0..2).find_map(|seat| {
+            (0..self.players[0].hand.len()).find_map(|hand| {
+                (0..self.players[seat].open.len()).find(|&o| self.can_stack_open(hand, seat, o))
+                    .map(|open| SetupStep::Stack { hand, seat, open })
+            })
+        })
+    }
+
+    pub fn auto_draw_setup(&mut self) -> Option<usize> {
+        if !self.setup { return None; }
+        let before = self.stock.len();
+        let mut run = AutoDraw::default();
+        while let Some(step) = run.next_step(self) {
+            let applied = match step {
+                SetupStep::Fill { hand, slot } => self.fill_setup_slot(hand, slot),
+                SetupStep::Swap { hand, open } => self.swap_open(hand, open),
+                SetupStep::Stack { hand, seat, open } => self.stack_open(hand, seat, open),
+                SetupStep::Return { open } => self.move_setup_card(open, None),
+            };
+            assert!(applied);
+        }
+        Some(before - self.stock.len())
+    }
+
     pub fn start(&mut self) {
-        if !self.setup { return; }
+        if !self.setup_ready() { return; }
         // Return only additions, not equal-rank base cards. This public
         // transfer does not draw from stock or count as a play/pickup turn.
         if !self.setup_extras.is_empty() {
@@ -833,6 +992,56 @@ mod tests {
             assert_eq!(g.stock.len(), 51 - 6 * n);
             assert_eq!(g.card_knowledge(1).unwrap().known_opponent_hand, [face]);
             assert_complete_deck(&g);
+        }
+    }
+
+    #[test]
+    fn standard_auto_draw_keeps_permanent_stacks_and_respects_locked_swaps() {
+        let mut both = false;
+        for seed in 0..200 {
+            let mut g = Game::new(seed);
+            let stock = g.stock.len();
+            let draws = g.auto_draw_setup().unwrap();
+            assert_eq!(g.stock.len() + draws, stock);
+            assert_eq!(g.players[0].hand.len(), 3);
+            assert_eq!(g.players[0].open.len() + g.players[1].open.len(), 6 + draws);
+            both |= g.players.iter().all(|p| p.open.len() > 3);
+            if draws > 0 { assert!(!g.can_swap_open(0)); }
+            let rows = g.players.clone().map(|p| p.open);
+            assert_eq!(g.auto_draw_setup(), Some(0));
+            g.start();
+            assert_eq!(g.players.clone().map(|p| p.open), rows);
+            assert!(g.auto_draw_setup().is_none());
+            assert_complete_deck(&g);
+        }
+        assert!(both);
+    }
+
+    #[test]
+    fn auto_draw_conserves_cards_and_requires_all_slots() {
+        for n in 1..=8 {
+            for seed in 0..100 {
+                let mut g = Game::with_rules(seed, RuleSet::House, DealSize::new(n).unwrap());
+                let stock = g.stock.len();
+                let open = g.players[0].open.clone();
+                let drawn = g.auto_draw_setup().unwrap();
+                assert_eq!(stock - drawn, g.stock.len());
+                assert_eq!(g.players[0].hand.len(), 2 * n as usize + drawn);
+                assert!(g.players[0].open.is_empty());
+                assert_eq!(g.auto_draw_setup(), Some(0));
+                let known = g.card_knowledge(1).unwrap().known_opponent_hand;
+                assert!(open.iter().all(|c| known.contains(c)));
+                for slot in (0..n as usize).rev() {
+                    g.start();
+                    assert!(g.setup);
+                    assert!(g.fill_setup_slot(0, slot));
+                    assert!(!g.fill_setup_slot(0, slot));
+                }
+                g.start();
+                assert!(!g.setup);
+                assert_eq!(g.stock.len(), stock - drawn);
+                assert_complete_deck(&g);
+            }
         }
     }
 

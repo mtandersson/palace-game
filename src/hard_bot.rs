@@ -3,7 +3,7 @@
 pub mod download;
 pub(crate) mod search;
 mod search_memory;
-mod setup;
+pub(crate) mod setup;
 #[cfg(test)]
 mod archive_fixture;
 
