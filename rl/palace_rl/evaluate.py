@@ -37,12 +37,14 @@ class EvalResult:
 @torch.no_grad()
 def evaluate(model: PalaceNet, opponent: str, games: int = 2000, device="cpu",
              envs: int = 512, greedy: bool = True, seed: int = EVAL_SEED,
-             tablebase: bool = False, guard: bool = True, setup: str = None) -> EvalResult:
+             tablebase: bool = False, guard: bool = True, setup: str = None,
+             cards_per_row: int = 3) -> EvalResult:
     """Each deal is played twice with seats swapped; counts the first
     ``games`` finished games. With ``tablebase`` the network plays the
     endgame table's move wherever the table covers the position."""
     model.eval()
-    env = VecEnv(min(envs, games), opponent, seed=seed, duplicate=True, tablebase=tablebase)
+    env = VecEnv(min(envs, games), opponent, seed=seed, duplicate=True, tablebase=tablebase,
+                 cards_per_row=cards_per_row)
     if setup:  # the network's seat picks its face-up row with this setup net
         env.set_setup("net", setup)
     res = EvalResult(opponent, 0, 0, 0, 0)
@@ -78,7 +80,7 @@ def evaluate(model: PalaceNet, opponent: str, games: int = 2000, device="cpu",
 @torch.no_grad()
 def evaluate_models(model: PalaceNet, opponent: PalaceNet, games: int = 2000, device="cpu",
                     envs: int = 512, label: str = "model", seed: int = EVAL_SEED,
-                    guard: bool = True) -> EvalResult:
+                    guard: bool = True, cards_per_row: int = 3) -> EvalResult:
     """``model`` against another network on duplicate deals, both greedy
     (with the repetition guard unless ``guard`` is False)."""
     import numpy as np
@@ -86,7 +88,7 @@ def evaluate_models(model: PalaceNet, opponent: PalaceNet, games: int = 2000, de
     from .model import act, select
     model.eval()
     opponent.eval()
-    env = VecEnv(min(envs, games), "self", seed=seed, duplicate=True)
+    env = VecEnv(min(envs, games), "self", seed=seed, duplicate=True, cards_per_row=cards_per_row)
     res = EvalResult(label, 0, 0, 0, 0)
     rep = RepetitionGuard(env.n)
     while res.games < games:

@@ -637,3 +637,111 @@ Rust duel against Medium on the same deals:
 - **Decision:** ship champion 16. It is the best against Hard (81.2%, champion
   14: 79.0%), beat 14 directly in the ladder, and passed the panel. f16 plays
   the same as f32.
+
+## Mixed 3/4 cards per row (from champion 16)
+
+Champion 16 was trained on 3 cards per row only: 83% against Medium there,
+75% with 4. The user's playtest agreed (good at 3, weaker at 4).
+
+- **Change:** `train_ppo.py --four-frac F` splits every environment group
+  (self-play, past pool, Medium, Easy) between 3 and 4 cards per row and
+  also reports 4-per-row Medium in evaluations. `gate.py --four-frac F`
+  plays that share of the gate deals with 4 per row. `panel.py` gains a
+  fixed Medium-at-4-per-row column, so a loss at 3 per row still shows up.
+  The same network keeps learning: its inputs already carry the deal size.
+- **Panel baseline:**
+  `rl/runs/ladder-016.pt: medium 82.2% ±1.2%  medium-4row 75.8%  ladder-000 78.9%  ladder-003 66.3%  ladder-006 61.0%`
+- **Fix:** the trainer's best-medium record no longer accepts a score from
+  fewer games than the one it replaces. A 2-update smoke run had replaced it
+  with a 200-game score, so it was restored to ppo-21 update 390 (84.0%).
+- **Plan:** ladder loop from ppo-22 with `FOUR=0.5 WARMUP=10` (critic
+  warm-up for the new 4-per-row positions). It stops after 2 failed gates or
+  a panel regression.
+
+## ppo-22 (ladder loop): from the current champion
+
+- **Settings:** as ppo-8, seed 22, plus the last three champions kept in the past pool; 4 cards per row in a 0.5 share of games and gate deals; critic warm-up 10.
+- **Gate** (4,000 fresh deals per opponent, guard on):
+```
+rl/runs/ppo-22-final.pt vs ladder-016  54.6% ± 1.5%  W/L/D 2019/1650/331
+rl/runs/ppo-22-final.pt vs ladder-015  55.3% ± 1.5%  W/L/D 2094/1667/239
+rl/runs/ppo-22-final.pt vs ladder-014  56.2% ± 1.5%  W/L/D 2102/1602/296
+PROMOTED: new champion
+```
+- **Stall check:** `rl/runs/ppo-22-final.pt: self-play 3000 games, truncated (draw) 0.0%, median plies 150, p95 283`
+- **Fixed panel** (Medium on fixed deals at 3 and 4 per row, champions 0/3/6):
+```
+rl/runs/ppo-22-final.pt: medium 82.1% ±1.2%  medium-4row 80.2%  ladder-000 79.3%  ladder-003 68.3%  ladder-006 59.7%
+panel ok: no column dropped beyond the margin
+```
+- **Decision:** **Promoted** to champion 17.
+
+## ppo-23 (ladder loop): from the current champion
+
+- **Settings:** as ppo-8, seed 23, plus the last three champions kept in the past pool; 4 cards per row in a 0.5 share of games and gate deals; critic warm-up 10.
+- **Gate** (4,000 fresh deals per opponent, guard on):
+```
+rl/runs/ppo-23-final.pt vs ladder-017  52.2% ± 1.5%  W/L/D 1927/1748/325
+rl/runs/ppo-23-final.pt vs ladder-016  55.7% ± 1.5%  W/L/D 2092/1637/271
+rl/runs/ppo-23-final.pt vs ladder-015  56.9% ± 1.5%  W/L/D 2148/1595/257
+PROMOTED: new champion
+```
+- **Stall check:** `rl/runs/ppo-23-final.pt: self-play 3000 games, truncated (draw) 0.0%, median plies 160, p95 296`
+- **Fixed panel** (Medium on fixed deals at 3 and 4 per row, champions 0/3/6):
+```
+rl/runs/ppo-23-final.pt: medium 83.9% ±1.1%  medium-4row 81.7%  ladder-000 79.5%  ladder-003 70.2%  ladder-006 62.0%
+panel ok: no column dropped beyond the margin
+```
+- **Decision:** **Promoted** to champion 18.
+
+## ppo-24 (ladder loop): from the current champion
+
+- **Settings:** as ppo-8, seed 24, plus the last three champions kept in the past pool; 4 cards per row in a 0.5 share of games and gate deals; critic warm-up 10.
+- **Gate** (4,000 fresh deals per opponent, guard on):
+```
+rl/runs/ppo-24-final.pt vs ladder-018  49.8% ± 1.5%  W/L/D 1824/1842/334
+rl/runs/ppo-24-final.pt vs ladder-017  52.1% ± 1.5%  W/L/D 1913/1745/342
+rl/runs/ppo-24-final.pt vs ladder-016  56.2% ± 1.5%  W/L/D 2105/1610/285
+not promoted (beats champion: False, holds against earlier: True)
+```
+- **Stall check:** `rl/runs/ppo-24-final.pt: self-play 3000 games, truncated (draw) 0.1%, median plies 167, p95 328`
+- **Decision:** Not promoted (failed gates in a row: 1).
+
+## ppo-25 (ladder loop): from the current champion
+
+- **Settings:** as ppo-8, seed 25, plus the last three champions kept in the past pool; 4 cards per row in a 0.5 share of games and gate deals; critic warm-up 10.
+- **Gate** (4,000 fresh deals per opponent, guard on):
+```
+rl/runs/ppo-25-final.pt vs ladder-018  51.0% ± 1.5%  W/L/D 1895/1818/287
+rl/runs/ppo-25-final.pt vs ladder-017  52.6% ± 1.5%  W/L/D 1960/1750/290
+rl/runs/ppo-25-final.pt vs ladder-016  56.6% ± 1.5%  W/L/D 2129/1602/269
+not promoted (beats champion: False, holds against earlier: True)
+```
+- **Stall check:** `rl/runs/ppo-25-final.pt: self-play 3006 games, truncated (draw) 0.1%, median plies 157, p95 299`
+- **Decision:** Not promoted (failed gates in a row: 2).
+
+## Ladder loop stopped: two failed gates in a row, or a panel regression
+
+## Hard check: champion 18 (after the mixed 3/4-per-row ladder)
+
+Idle machine, 8 parallel games, `hard-table`, 500 duplicate deals (1,000 games) per size,
+f16 export of `rl/runs/ladder-018.pt`:
+```
+3 per row: neural score 0.798 ±0.025  W/L/D 766/169/65
+4 per row: neural score 0.779 ±0.026  W/L/D 748/189/63
+```
+- Against Hard at 3 per row it matches champion 16 (81.2% ± 2.4), so the mixed
+  training cost nothing there. Against Medium at 4 per row it gained about 6
+  points (panel 81.7% vs 75.8%).
+- **Pickup habit** (new counter in `palace-rl-bench duel`): the policy takes the
+  pile voluntarily about 9 times per game while the stock lasts (about 26 cards),
+  where Medium and Hard never do. Hard is then forced to take about 40 cards
+  per game. It is a learned strategy, not a rule change; whether the bot depends
+  on it is untested.
+  Recounted after a review: a pickup now counts as voluntary whenever another
+  action was legal, a gamble included. The picture holds: against Medium at
+  3 per row the bot picks up voluntarily 9.0 times per game while the stock
+  lasts and Medium 0.0 times; against Hard (400 games) 9.3 and 0.0. With the
+  stock empty Hard picks up voluntarily 0.8 times per game, Medium about 0.
+- **Decision:** champion 18 is the candidate to replace champion 16 in
+  `assets/neural/palace.palnet`.

@@ -17,7 +17,7 @@ import shutil
 import time
 from pathlib import Path
 
-from palace_rl.evaluate import EVAL_SEED, evaluate_models
+from palace_rl.evaluate import EVAL_SEED, EvalResult, evaluate_models
 from palace_rl.model import load, pick_device
 
 RUNS = Path(__file__).parent / "runs"
@@ -32,6 +32,8 @@ def main():
     ap.add_argument("--games", type=int, default=4000)
     ap.add_argument("--history", type=int, default=2, help="earlier champions the challenger must not lose to")
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--four-frac", type=float, default=0.0,
+                    help="share of the deals played with 4 cards per row (rest: 3)")
     args = ap.parse_args()
 
     if args.init:
@@ -54,8 +56,15 @@ def main():
     champs = ladder["champions"]
     results = []
     for k, champ in enumerate(reversed(champs[-(args.history + 1):])):
-        r = evaluate_models(challenger, load(champ["file"], device), args.games, device,
-                            label=Path(champ["file"]).stem, seed=seed + k * (1 << 20))
+        opponent, label = load(champ["file"], device), Path(champ["file"]).stem
+        r = EvalResult(label, 0, 0, 0, 0)
+        four = round(args.games * args.four_frac)
+        for size, games, off in ((3, args.games - four, 0), (4, four, 1 << 19)):
+            if games:
+                part = evaluate_models(challenger, opponent, games, device, label=label,
+                                       seed=seed + k * (1 << 20) + off, cards_per_row=size)
+                r.games, r.wins, r.losses, r.draws = (r.games + part.games, r.wins + part.wins,
+                                                      r.losses + part.losses, r.draws + part.draws)
         results.append(r)
         print(f"{args.challenger} {r}")
     beats_champion = results[0].score > 0.5 + results[0].ci95

@@ -52,18 +52,23 @@ class Collector:
         self.opponent = copy.deepcopy(model).eval()
         self.stream = torch.cuda.Stream() if device.type == "cuda" else None
         base = args.seed << 44
-        n_self = args.self_envs + args.past_envs
-        groups = [("self", VecEnv(n_self, "self", seed=base)),
-                  ("medium", VecEnv(args.medium_envs, "medium", seed=base + (1 << 40))),
-                  ("easy", VecEnv(args.easy_envs, "easy", seed=base + (2 << 40)))]
-        self.groups = [(name, env) for name, env in groups if env.n]
+        # Each group is split between 3 and 4 cards per row by --four-frac.
+        # Records: (name, kind, env, vs_past mask); "4" marks the 4-per-row half.
+        self.groups = []
+        for size, frac, tag, off in ((3, 1 - args.four_frac, "", 0), (4, args.four_frac, "4", 3)):
+            n_self, n_past = round(args.self_envs * frac), round(args.past_envs * frac)
+            vs_past = np.zeros(n_self + n_past, bool)
+            vs_past[n_self:] = True
+            for kind, n, k in (("self", n_self + n_past, 0), ("medium", round(args.medium_envs * frac), 1),
+                               ("easy", round(args.easy_envs * frac), 2)):
+                if n:
+                    env = VecEnv(n, kind, seed=base + ((off + k) << 40), cards_per_row=size)
+                    self.groups.append((kind + tag, kind, env, vs_past if kind == "self" else None))
         if args.table_cutoff:
-            for _, env in self.groups:
+            for _, _, env, _ in self.groups:
                 env.set_table_cutoff(True)
-        self.vs_past = np.zeros(n_self, bool)
-        self.vs_past[args.self_envs:] = True
         self.first_id, total = {}, 0
-        for name, env in self.groups:
+        for name, _, env, _ in self.groups:
             self.first_id[name] = total
             total += env.n
         self.episode = np.zeros(total, np.int64)
@@ -89,11 +94,11 @@ class Collector:
         results = {}  # (env, episode) -> (final value for seat 0, stalled at ply limit)
         stats = defaultdict(lambda: [0.0, 0, 0])  # score sum, games, draws per group
         for t in range(self.steps):
-            for name, env in self.groups:
+            for name, kind, env, vs_past in self.groups:
                 b = env.observe()
                 ids = self.first_id[name] + np.arange(env.n)
-                if name == "self":
-                    learner = ~(self.vs_past & (b.seats != b.homes))
+                if kind == "self":
+                    learner = ~(vs_past & (b.seats != b.homes))
                 else:
                     learner = np.ones(env.n, bool)
                 pick = np.zeros(env.n, np.int64)
@@ -124,10 +129,10 @@ class Collector:
                     stalled = bool(res.truncated[j]) and not res.cut[j]
                     results[(gid, self.episode[gid])] = (v0, stalled)
                     self.episode[gid] += 1
-                    if name == "self" and not self.vs_past[j]:
+                    if kind == "self" and not vs_past[j]:
                         continue  # self vs self is always 50%: not informative
-                    group = "past" if name == "self" else name
-                    me = homes[j] if name == "self" else res.seat[j]
+                    group = name.replace("self", "past")
+                    me = homes[j] if kind == "self" else res.seat[j]
                     mine = v0 if me == 0 else -v0
                     stats[group][0] += (mine + 1) / 2
                     stats[group][1] += 1
@@ -203,7 +208,8 @@ def record_best(path: Path, score: float, ci: float, games: int, run: str, updat
     rl/runs/best.pt is the ladder champion, written by gate.py."""
     meta = RUNS / f"best-medium{suffix}.json"
     best = json.loads(meta.read_text()) if meta.exists() else {"score_medium": -1}
-    if score <= best["score_medium"]:
+    # A score from fewer games is noisier: it may not replace a better-measured one.
+    if score <= best["score_medium"] or games < best.get("games", 0):
         return False
     shutil.copyfile(path, RUNS / f"best-medium{suffix}.pt")
     meta.write_text(json.dumps({"checkpoint": str(path), "run": run, "update": update, "score_medium": score,
@@ -248,6 +254,8 @@ def main():
     ap.add_argument("--device", default="auto")
     ap.add_argument("--torch-threads", type=int, default=4)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--four-frac", type=float, default=0.0,
+                    help="share of every environment group dealt 4 cards per row (rest: 3)")
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
@@ -371,7 +379,7 @@ def main():
                 f"critic {row.get('critic_loss', 0):.3f} ev {explained:.2f}")
         if train_policy:
             line += f"  kl {row['kl']:.4f} ent {row['entropy']:.3f} clip {row['clipfrac']:.2f}"
-        line += "  train: " + " ".join(f"{k} {row[f'train_score_{k}']:.1%}" for k in ("medium", "easy", "past")
+        line += "  train: " + " ".join(f"{k} {row[f'train_score_{k}']:.1%}" for k in ("medium", "easy", "past", "medium4", "easy4", "past4")
                                        if f"train_score_{k}" in row)
 
         checkpoint = run / f"epoch{update:03d}.pt"
@@ -386,6 +394,11 @@ def main():
                 writer.add_scalar(f"eval/score_vs_{opp}", r.score, update)
                 writer.add_scalar(f"eval/draws_vs_{opp}", r.draws / r.games, update)
                 line += f"\n             {r}"
+            if args.four_frac:
+                r = evaluate(model, "medium", args.eval_games, device, tablebase=args.eval_tablebase, cards_per_row=4)
+                row["score_medium4"] = r.score
+                writer.add_scalar("eval/score_vs_medium_4row", r.score, update)
+                line += f"\n             {r}  (4 per row)"
             r = evaluate_models(model, initial, args.eval_games, device, label="start")
             row["score_self"] = r.score
             writer.add_scalar("eval/score_vs_start", r.score, update)

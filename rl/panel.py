@@ -1,6 +1,6 @@
 """Overfitting check: a checkpoint against a fixed panel that never moves
-with the ladder: Medium on the same 4,000 deals every time, plus early
-champions. Self-play can learn to beat only its recent predecessors; a drop
+with the ladder: Medium on the same 4,000 deals every time (3 and 4 cards
+per row), plus early champions. Self-play can learn to beat only its recent predecessors; a drop
 against this panel beyond the margin is the warning sign.
 
 Usage: python rl/panel.py [--check] CHECKPOINT [CHECKPOINT ...]
@@ -30,6 +30,9 @@ for path in paths:
     r = evaluate(m, "medium", 4000, dev, seed=PANEL_SEED)
     row["medium"] = [r.score, r.ci95]
     parts = [f"medium {r.score:.1%} ±{r.ci95:.1%}"]
+    r = evaluate(m, "medium", 4000, dev, seed=PANEL_SEED, cards_per_row=4)
+    row["medium4"] = [r.score, r.ci95]
+    parts.append(f"medium-4row {r.score:.1%}")
     for k, name in enumerate(OLD):
         r = evaluate_models(m, load(RUNS / f"{name}.pt", dev), 4000, dev, label=name, seed=PANEL_SEED + (k + 1) * (1 << 24))
         row[name] = [r.score, r.ci95]
@@ -41,7 +44,7 @@ for path in paths:
 if check and paths:
     last = row
     worst = []
-    for col in ["medium"] + OLD:
+    for col in ["medium", "medium4"] + OLD:
         prev = [h[col] for h in history if col in h and h["checkpoint"] != last["checkpoint"]
                 and Path(h["checkpoint"]).name != f"{col}.pt"]
         if not prev:
