@@ -363,7 +363,7 @@ fn worlds(key: ObsKey, mut f: impl FnMut(Game)) {
                 discarded: discarded.clone(),
                 memory: Default::default(),
                 setup_stacked: false,
-                setup_extras: Vec::new(),
+                empty_slots: 0, setup_extras: Vec::new(),
                 observer_setup: None,
                 rng: 0,
                 forced_lead: None,

@@ -265,46 +265,48 @@ pub fn fixture_with(seed: u64, size: u8, names: [&str; 2], pick: [RowChoice<'_>;
 /// those cards for the face-up row.
 pub type RowChoice<'a> = &'a mut dyn FnMut(&[Card], &[Card], Vec<Card>) -> Vec<Card>;
 
-/// As `arrange_seat`, with the final face-up row chosen by `pick`. Stacking
-/// and returns follow the plan unchanged.
-pub(super) fn arrange_seat_with(
-    game: &mut Game, plan: Plan, n: usize, mut show: impl FnMut(&Game, super::HardSetupChange),
-    pick: RowChoice<'_>,
-) -> usize {
-    use super::HardSetupChange::{Swap, Stack, Return, Sort};
-    // One base per chosen rank. Use legal exchanges to position a double
-    // even when both were dealt to the same zone. Stack each physical extra
-    // once; all extras remain down until the drawing stage is over.
+/// Shared by the bot and the player's animated setup. Decide from the
+/// current hand and row only, including the last refill once it has landed.
+pub(crate) fn next_stack(game: &Game) -> Option<crate::SetupStep> {
+    use crate::SetupStep::{Stack, Swap};
+    let p = &game.players[0];
+    if game.stock.is_empty() || p.hand.is_empty() { return None; }
+    for (hand, card) in p.hand.iter().enumerate() {
+        if let Some(open) = p.open.iter().position(|o| o.rank == card.rank) {
+            return Some(Stack { hand, seat: 0, open });
+        }
+    }
+    if let Some(hand) = p.hand.iter().enumerate()
+        .position(|(i, c)| p.hand[..i].iter().any(|o| o.rank == c.rank)) {
+        let open = (0..p.open.len()).find(|&j| game.can_swap_open(j))?;
+        return Some(Swap { hand, open });
+    }
+    // Keep the bot's existing tie-break. A manual stack can also leave
+    // the only swappable base to the left of its matching pile.
+    let open = (0..p.open.len()).find(|&j| {
+        game.can_swap_open(j) && p.open[..j].iter().any(|o| o.rank == p.open[j].rank)
+    }).or_else(|| (0..p.open.len()).find(|&j| {
+        game.can_swap_open(j) && p.open[j + 1..].iter().any(|o| o.rank == p.open[j].rank)
+    }))?;
+    Some(Swap { hand: 0, open })
+}
+
+fn stack_and_return(game: &mut Game, limit: usize,
+    mut show: impl FnMut(&Game, super::HardSetupChange)) -> usize {
+    use super::HardSetupChange::{Swap, Stack, Return};
     let mut draws = 0;
-    while draws < plan.stack_limit && !game.stock.is_empty() {
-        let p = &game.players[0];
-        let matching = p
-            .hand
-            .iter()
-            .enumerate()
-            .find_map(|(i, c)| p.open.iter().position(|o| o.rank == c.rank).map(|j| (i, j)));
-        if let Some((i, j)) = matching {
-            assert!(game.stack_open(i, 0, j));
-            show(game, Stack { inserted: j + 1 });
-            draws += 1;
-        } else if let Some(i) = p
-            .hand
-            .iter()
-            .enumerate()
-            .position(|(i, c)| p.hand[..i].iter().any(|o| o.rank == c.rank))
-        {
-            let Some(j) = (0..p.open.len()).find(|&j| game.can_swap_open(j)) else {
-                break;
-            };
-            assert!(game.swap_open(i, j));
-            show(game, Swap { at: j });
-        } else if let Some(j) = (0..p.open.len()).find(|&j| {
-            game.can_swap_open(j) && p.open[..j].iter().any(|o| o.rank == p.open[j].rank)
-        }) {
-            assert!(game.swap_open(0, j));
-            show(game, Swap { at: j });
-        } else {
-            break;
+    while draws < limit {
+        match next_stack(game) {
+            Some(crate::SetupStep::Stack { hand, seat, open }) => {
+                assert!(game.stack_open(hand, seat, open));
+                show(game, Stack { inserted: open + 1 });
+                draws += 1;
+            }
+            Some(crate::SetupStep::Swap { hand, open }) => {
+                assert!(game.swap_open(hand, open));
+                show(game, Swap { at: open });
+            }
+            _ => break,
         }
     }
     while let Some(i) = (0..game.players[0].open.len()).find(|&i| game.can_return_setup_extra(i)) {
@@ -312,6 +314,17 @@ pub(super) fn arrange_seat_with(
         assert!(game.return_setup_extra(i));
         show(game, Return { from: i, count });
     }
+    draws
+}
+
+/// As `arrange_seat`, with the final face-up row chosen by `pick`. Stacking
+/// and returns follow the plan unchanged.
+pub(super) fn arrange_seat_with(
+    game: &mut Game, plan: Plan, n: usize, mut show: impl FnMut(&Game, super::HardSetupChange),
+    pick: RowChoice<'_>,
+) -> usize {
+    use super::HardSetupChange::{Swap, Sort};
+    let draws = stack_and_return(game, plan.stack_limit, &mut show);
     let p = &game.players[0];
     let mut ordered: Vec<_> = p.hand.iter().chain(&p.open).copied().collect();
     ordered.sort_by_key(|c| reserve_value(c.rank));
@@ -341,6 +354,36 @@ pub(super) fn arrange_seat_with(
 mod tests {
     use super::*;
     use crate::{bot::Bot, Rank};
+    #[test]
+    fn auto_draw_finds_the_lone_seven_on_either_side_of_a_manual_stack() {
+        for target in [0, 1] {
+            let mut game = Game::with_rules(603, RuleSet::House, DealSize::new(2).unwrap());
+            assert!(game.stack_open(0, 0, target));
+            assert_eq!(game.auto_draw_setup(), Some(1));
+            assert!(game.players[0].open.is_empty());
+            assert_eq!(game.players[0].hand.len(), 6);
+        }
+    }
+
+    #[test]
+    fn auto_draw_matches_deep_before_reserve_selection() {
+        let mut chained = false;
+        for n in [3, 4] {
+            for seed in 0..100 {
+                let mut human = Game::with_rules(seed, RuleSet::House, DealSize::new(n).unwrap());
+                let mut bot = human.clone();
+                let draws = arrange_seat_with(&mut bot, Plan::from_name("deep", n as usize),
+                    n as usize, |_, _| {}, &mut |_, _, row| row);
+                chained |= draws > 1;
+                assert_eq!(human.auto_draw_setup(), Some(draws));
+                assert_eq!(human.stock, bot.stock);
+                let p = &bot.players[0];
+                assert!(p.hand.iter().chain(&p.open).all(|c| human.players[0].hand.contains(c)));
+            }
+        }
+        assert!(chained);
+    }
+
     #[test]
     fn legacy_membership_and_opening_memory() {
         for n in [3, 4] {

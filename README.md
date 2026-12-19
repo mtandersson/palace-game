@@ -130,24 +130,27 @@ onto a face-up card. Valid targets light up while dragging. Drop elsewhere,
 press Esc or right-click to cancel. You can also click the hand card,
 then the face-up card.
 
-- **House:** drag or click onto your own piles. There is no mode switch. A matching
-  card stacks and automatically refills your hand to the chosen size while stock remains.
-  A different rank replaces the pile and returns every old face-up card to
-  your hand without drawing. Grab any exposed extra to move it and the cards
-  above it back to your hand or to another matching pile. This does not draw
-  either. A lone face-up base can move to a matching pile only when you fill
-  its old slot with a hand card. Click the replacement or drag it to the old
-  slot to complete both changes together; Esc cancels without drawing.
-  After completing the move, the stock refills your hand to the chosen size.
-  **Start game** keeps the current base of each pile and returns all extra
-  cards into your hand, even above the refill target, without another draw.
-  Returned cards are public knowledge. The lowest opening rank is determined
-  after the returns.
-- **Standard:** use **Mode: swap** or **Mode: stack**. After swapping, you
-  may stack permanently on either player's matching face-up cards. The first
-  stack ends swapping.
+- **House:** choose **Auto draw** at any point during setup to use the advanced
+  computer's matching and refill strategy. All your face-up cards then
+  return to your hand. You choose the final row. Drag a hand card to an
+  empty slot or click the card and then the slot.
+  Drag any single exposed card to your hand or another slot. A matching
+  rank stacks. A different rank sends the entire destination pile back to
+  your hand. Moving the last card leaves a slot empty. Fill every slot
+  before starting. Stacking from hand refills as stock allows. Filling
+  the last vacancy also refills a short hand.
+  **Start game** returns extras to your hand before choosing the opener.
+  Returned cards remain public knowledge.
+- **Standard:** **Auto draw** uses swaps before the first stack to maximize
+  current matches, then stacks on either side while possible. These stacks
+  are permanent. For manual placement use **Mode: swap** or **Mode: stack**.
+  The first stack ends swapping.
 
-The computer arranges its reserves during setup and does not opt into stacking.
+Auto draw shows the same movements as manual placement. Press **M** to
+skip the remaining animations. In House, drop a card on a visible card
+back to fill that slot without revealing the hidden card.
+
+Easy exchanges cards without stacking. Medium and Hard can also stack during setup.
 You see the original face-up cards, then each exchange. Incoming cards turn
 face up on landing. A card you saw go back into the computer's hand stays
 known until played. Reduced motion skips the flights and lists those cards

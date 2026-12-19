@@ -111,8 +111,6 @@ impl Table {
         let mine = controls.mine;
         let mut cards = Vec::new();
         let drag = t.drag();
-        let mut pending = t.pending_base_preview();
-        let pending_from = t.pending_base_from();
         let playing_drag = t.play_drag();
         let dragging = drag.is_some() || playing_drag.is_some();
         let current_zone = t.game.zone();
@@ -152,7 +150,6 @@ impl Table {
                 for (slot, &i) in order.iter().enumerate() {
                     let swap = t.setup_swap.as_ref();
                     if i >= shown || swap.is_some_and(|s| s.hides(who, zone, i))
-                        || (who == 0 && zone == Zone::Open && pending_from == Some(i))
                         || drag.is_some_and(|g| g.hides(who, zone, i))
                         || playing_drag.is_some_and(|g| g.hides(who, zone, i)) { continue; }
                     if zone == Zone::Open && t.game.setup
@@ -172,8 +169,8 @@ impl Table {
                     };
                     let selectable = unlocked && !dragging && swap.is_none() && (who == 0 || (t.game.setup && t.stacking && z == 1)) && mine
                         && (if t.game.setup {
-                            z == 2 || (z == 1 && pending_from.is_none() &&
-                                ((who == 0 && (t.game.can_return_setup_extra(i) || t.can_grab_setup_base(i)))
+                            z == 2 || (z == 1 &&
+                                ((who == 0 && t.game.setup_slot(i).is_some())
                                     || t.selected.first().is_some_and(|&hand| t.allows_hand_drop(hand, who, i))))
                         } else { match (&zone, &current_zone) {
                             (Zone::Hidden, Zone::Hidden) => true,
@@ -305,18 +302,16 @@ impl Table {
         let input = mine && unlocked && !dragging;
         let shown = if prep.is_some() {
             if dealing { "Dealing cards…" } else { "The computer is arranging its face-up cards." }
-        } else if pending_from.is_some() { t.message.as_str() }
+        }
         else if let Some(grab) = drag { grab.hint(t) }
         else if let Some(g) = playing_drag { g.hint() }
         else if t.flight.as_ref().is_some_and(|f| f.is_revealing(now)) {
             "Revealing a card…"
         } else { t.message.as_str() };
-        let hint = if pending_from.is_some() {
-            "Fill the old slot to finish the move   ·   Esc or right-click to cancel"
-        } else if dragging {
+        let hint = if dragging {
             "Release over a highlighted target   ·   Esc or right-click to cancel"
         } else if t.game.setup && house {
-            "Drag or click to stack or replace   ·   Drag extras to move them"
+            "Drag any card to move it   ·   Fill all empty slots before starting"
         } else if t.game.setup {
             "Drag or click to swap or stack   ·   Switch mode on the right   ·   Enter: start"
         } else if input && !t.game.setup && !hidden_turn && t.has_play() {
@@ -330,10 +325,7 @@ impl Table {
                 "Click a match or drag a marked card to play the group   ·   Enter: play marked"
             }
         } else { "Enter: play   ·   P: pick up   ·   H: rules   ·   M: reduce motion" };
-        let mut drag_view = drag.map(|grab| grab.preview(t, m)).or_else(|| playing_drag.map(|grab| grab.preview(m)));
-        if let Some(staged) = &mut pending {
-            if let Some(active) = &mut drag_view { staged.cards.append(&mut active.cards); }
-        }
+        let drag_view = drag.map(|grab| grab.preview(t, m)).or_else(|| playing_drag.map(|grab| grab.preview(m)));
         let endgame_score = if knowledge.is_some() && active && t.game.turn == 0
             && house && matches!(deal_size, 3 | 4) && t.new_game.is_none()
             && t.game.stock.is_empty() && t.game.pile.is_empty()
@@ -367,7 +359,7 @@ impl Table {
             sweep,
             pickup,
             outcome: if t.help { None } else { t.outcome.progress(now) },
-            drag: pending.or(drag_view),
+            drag: drag_view,
             tooltip,
         }
     }
