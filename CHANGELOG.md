@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/mtandersson/palace-game/compare/v0.2.0...v0.3.0) (2026-12-19)
+
+
+### New features
+
+* **counting:** show face-down odds on your own cards only when needed ([8863e92](https://github.com/mtandersson/palace-game/commit/8863e92d5df7618eaa1f78a7b003d2368043242b))
+* show the computer's whole move and the pile by move ([0057393](https://github.com/mtandersson/palace-game/commit/00573931e883dea5f94b97deba397d37e8aab24d))
+
 ## [0.2.0](https://github.com/mtandersson/palace-game/compare/v0.1.0...v0.2.0) (2026-12-19)
 
 
