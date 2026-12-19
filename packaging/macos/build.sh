@@ -22,6 +22,30 @@ python3 packaging/macos/plist.py "$contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" dist/Palace-macOS-ARM64.zip
+# The DMG is for first installs; Sparkle keeps updating from the signed ZIP.
+mkdir "$sdk/dmg"
+ditto "$app" "$sdk/dmg/Palace.app"
+ln -s /Applications "$sdk/dmg/Applications"
+for attempt in 1 2 3; do
+    hdiutil create -volname Palace -srcfolder "$sdk/dmg" -fs HFS+ -format UDZO \
+        -ov dist/Palace-macOS-ARM64.dmg && break
+    [[ $attempt == 3 ]] && exit 1
+    sleep 5
+done
+hdiutil verify dist/Palace-macOS-ARM64.dmg
+mkdir "$sdk/mnt"
+detach() {
+    hdiutil detach "$sdk/mnt" || { sleep 5; hdiutil detach -force "$sdk/mnt"; }
+}
+hdiutil attach -readonly -nobrowse -mountpoint "$sdk/mnt" dist/Palace-macOS-ARM64.dmg
+trap 'detach >/dev/null 2>&1; rm -rf "$sdk"' EXIT
+codesign --verify --deep --strict "$sdk/mnt/Palace.app"
+if [[ ! -L "$sdk/mnt/Applications" ]]; then
+    echo "The DMG has no Applications shortcut" >&2
+    exit 1
+fi
+detach
+trap 'rm -rf "$sdk"' EXIT
 ditto -x -k dist/Palace-macOS-ARM64.zip "$sdk/test"
 python3 - "$sdk/test/Palace.app/Contents/MacOS/Palace" <<'PY'
 import subprocess, sys

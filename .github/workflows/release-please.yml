@@ -56,5 +56,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release.outputs.tag }}
         run: |
-          gh release upload "$TAG" dist/*.tar.gz dist/*.zip dist/*.flatpak dist/*.AppImage --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" dist/*.tar.gz dist/*.zip dist/*.dmg dist/*.flatpak dist/*.AppImage --repo "$GITHUB_REPOSITORY"
           gh release upload "$TAG" dist/appcast.xml --repo "$GITHUB_REPOSITORY"
