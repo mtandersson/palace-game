@@ -1,20 +1,20 @@
 //! Desktop session and action sequencing. The rule engine owns legality.
 //! Only step and the public frame projection cross the desktop boundary.
+mod bot_setup;
+mod hard_prep;
+pub(crate) mod new_game;
 #[path = "outcome.rs"]
 mod outcome;
 #[path = "setup_drag.rs"]
 mod setup_drag;
-mod bot_setup;
-mod hard_prep;
-pub(crate) mod new_game;
 pub(crate) use new_game::{Difficulty, NewGame};
 mod input;
 mod play_drag;
 mod tooltip;
 pub(crate) mod view;
 
-pub(crate) use input::Input;
 use crate::{box_rect, ease, motion, CW, PILE, STOCK};
+pub(crate) use input::Input;
 use macroquad::prelude::{vec2, Rect, Vec2};
 use palace::bot::{Action, BotTurnError};
 use palace::counting::CardKnowledge;
@@ -26,18 +26,14 @@ use std::collections::VecDeque;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn seed() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(2026, |d| d.as_nanos() as u64)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(2026, |d| d.as_nanos() as u64)
 }
 
 /// Hand and face-up rows share this spacing, so equal-length rows share columns.
 const HAND_STEP: f32 = 74.;
 
 fn row(len: usize, center: f32, y: f32, max_width: f32, normal_step: f32) -> Vec<Vec2> {
-    let step = if len > 1 {
-        normal_step.min((max_width - CW) / (len - 1) as f32)
-    } else { 0. };
+    let step = if len > 1 { normal_step.min((max_width - CW) / (len - 1) as f32) } else { 0. };
     let left = center - (CW + len.saturating_sub(1) as f32 * step) / 2.;
     (0..len).map(|i| vec2(left + i as f32 * step, y)).collect()
 }
@@ -83,7 +79,6 @@ impl Flight {
     fn is_revealing(&self, now: f64) -> bool {
         self.flip && self.progress(now) < self.reveal_portion * 0.5
     }
-
 }
 
 #[derive(Default)]
@@ -127,8 +122,7 @@ impl SetupSwap {
     }
 
     fn hides(&self, who: usize, zone: Zone, index: usize) -> bool {
-        who == 0 && ((zone == Zone::Hand && index == self.hand)
-            || (zone == Zone::Open && index == self.open))
+        who == 0 && ((zone == Zone::Hand && index == self.hand) || (zone == Zone::Open && index == self.open))
     }
 
     fn hand_at(&self, index: usize, now: f64) -> Vec2 {
@@ -194,8 +188,12 @@ impl Table {
     }
 
     fn from_seed_with_opponent(
-        now: f64, reduced_motion: bool, rules: RuleSet, house_deal_size: DealSize,
-        deal_seed: u64, difficulty: Difficulty,
+        now: f64,
+        reduced_motion: bool,
+        rules: RuleSet,
+        house_deal_size: DealSize,
+        deal_seed: u64,
+        difficulty: Difficulty,
     ) -> Self {
         let advanced_deal = if Difficulty::advanced_available(rules, house_deal_size) {
             match difficulty {
@@ -204,21 +202,25 @@ impl Table {
                 Difficulty::Hard => HardBot::deal_search(deal_seed, house_deal_size),
                 Difficulty::Neural => HardBot::deal_neural(deal_seed, house_deal_size),
             }
-        } else { None };
+        } else {
+            None
+        };
         let (game, opponent, hard, hard_setup) = match advanced_deal {
             Some((game, bot, trace)) => (game, difficulty, Some(bot), Some(trace)),
             None => (Game::with_observed_setup(deal_seed, rules, house_deal_size), Difficulty::Easy, None, None),
         };
         let summary = || bot_setup::summary(&game, hard_setup.as_ref());
-        let message = reduced_motion.then(summary).flatten()
-            .unwrap_or_else(|| match rules {
-                RuleSet::House => "Drag cards to arrange them or use Auto draw.".into(),
-                RuleSet::Standard => "Drag a hand card onto one of your face-up cards to swap.".into(),
-            });
+        let message = reduced_motion.then(summary).flatten().unwrap_or_else(|| match rules {
+            RuleSet::House => "Drag cards to arrange them or use Auto draw.".into(),
+            RuleSet::Standard => "Drag a hand card onto one of your face-up cards to swap.".into(),
+        });
         Self {
             game,
             house_deal_size,
-            opponent, new_game: None, hard, hard_setup,
+            opponent,
+            new_game: None,
+            hard,
+            hard_setup,
             selected: Vec::new(),
             message,
             help: false,
@@ -261,12 +263,13 @@ impl Table {
     }
 
     fn can_change_rules(&self) -> bool {
-        self.new_game.is_none() && self.opponent == Difficulty::Easy
-            && self.auto_draw_run.is_none() && self.game.can_set_rules()
+        self.new_game.is_none() && self.opponent == Difficulty::Easy && self.auto_draw_run.is_none() && self.game.can_set_rules()
     }
 
     fn choose_rules(&mut self, rules: RuleSet, now: f64) {
-        if !self.can_change_rules() { return; }
+        if !self.can_change_rules() {
+            return;
+        }
         if rules.deal_size(self.house_deal_size) != self.game.deal_size() {
             self.redeal_as(now, rules);
             return;
@@ -275,7 +278,8 @@ impl Table {
             self.message = match rules {
                 RuleSet::Standard => "Take the pile or try the stock only when blocked.",
                 RuleSet::House => "Drag a hand card onto a pile, or click both. Match to stack; otherwise replace.",
-            }.into();
+            }
+            .into();
         }
     }
 
@@ -303,7 +307,9 @@ impl Table {
         let order = self.display_order(who, Zone::Hand);
         let slots = row(order.len(), 500., if who == 0 { 552. } else { 107. }, 718., HAND_STEP);
         let mut points = vec![Vec2::ZERO; order.len()];
-        for (i, p) in order.into_iter().zip(slots) { points[i] = p; }
+        for (i, p) in order.into_iter().zip(slots) {
+            points[i] = p;
+        }
         points
     }
 
@@ -319,13 +325,19 @@ impl Table {
             let mut points = Vec::new();
             let mut i = 0;
             for slot in 0..n {
-                if hidden { points.push(vec2(x, 435.)); }
+                if hidden {
+                    points.push(vec2(x, 435.));
+                }
                 if !self.game.setup_empty(slot) {
-                    if !hidden { points.push(vec2(x, 444.)); }
+                    if !hidden {
+                        points.push(vec2(x, 444.));
+                    }
                     i += 1;
                     while self.game.is_setup_extra(i) {
                         x += scale * 25.;
-                        if !hidden { points.push(vec2(x, 444.)); }
+                        if !hidden {
+                            points.push(vec2(x, 444.));
+                        }
                         i += 1;
                     }
                 }
@@ -334,9 +346,18 @@ impl Table {
             return points;
         }
         let len = if hidden { player.hidden.len() } else { player.open.len() };
-        row(len, 500., match (who, hidden) {
-            (0, false) => 444., (0, true) => 435., (_, false) => 214., (_, true) => 205.,
-        }, BOARD_WIDTH, 74.)
+        row(
+            len,
+            500.,
+            match (who, hidden) {
+                (0, false) => 444.,
+                (0, true) => 435.,
+                (_, false) => 214.,
+                (_, true) => 205.,
+            },
+            BOARD_WIDTH,
+            74.,
+        )
     }
 
     fn zone_row(&self, who: usize, zone: Zone) -> Vec<Vec2> {
@@ -348,13 +369,20 @@ impl Table {
     }
 
     fn in_motion(&self, now: f64) -> bool {
-        !self.reduced_motion && (now < self.bot_prep_end() || self.flight.is_some()
-            || self.setup_swap.is_some() || !self.setup_returns.is_empty() || !self.setup_open_moves.is_empty()
-            || self.pile_clear.is_some() || !self.refills.is_empty())
+        !self.reduced_motion
+            && (now < self.bot_prep_end()
+                || self.flight.is_some()
+                || self.setup_swap.is_some()
+                || !self.setup_returns.is_empty()
+                || !self.setup_open_moves.is_empty()
+                || self.pile_clear.is_some()
+                || !self.refills.is_empty())
     }
 
     fn queue_pile_clear(&mut self, old_discarded: usize, top: Option<Card>) {
-        if self.reduced_motion { return; }
+        if self.reduced_motion {
+            return;
+        }
         // Discard growth distinguishes actual burns from pickups, failed
         // reveals and house-rule variants without duplicating legal rules.
         let count = self.game.discarded_count() - old_discarded;
@@ -382,38 +410,58 @@ impl Table {
     }
 
     fn queue_refills(&mut self, seat: usize, old_stock: usize) {
-        if self.reduced_motion { return; }
+        if self.reduced_motion {
+            return;
+        }
         // Game::refill appends cards to the hand in draw order. Do not use
         // the number played: a large hand or a short stock draws fewer.
         let count = old_stock - self.game.stock.len();
-        if count == 0 { return; }
+        if count == 0 {
+            return;
+        }
         let hand = &self.game.players[seat].hand;
         let points = self.hand_row(seat);
         for i in hand.len() - count..hand.len() {
-            self.refills.push_back((seat, Flight {
-                from: STOCK, to: points[i], face: (seat == 0).then(|| hand[i]),
-                began: 0., duration: 0.32, flip: seat == 0, prior_pile: None, leading: Vec::new(), pickup: None, reveal_portion: 1.,
-            }));
+            self.refills.push_back((
+                seat,
+                Flight {
+                    from: STOCK,
+                    to: points[i],
+                    face: (seat == 0).then(|| hand[i]),
+                    began: 0.,
+                    duration: 0.32,
+                    flip: seat == 0,
+                    prior_pile: None,
+                    leading: Vec::new(),
+                    pickup: None,
+                    reveal_portion: 1.,
+                },
+            ));
         }
     }
 
     fn hand_after_refill_mask(&self, seat: usize) -> usize {
-        self.game.players[seat].hand.len() -
-            self.refills.iter().filter(|(who, _)| *who == seat).count()
+        self.game.players[seat].hand.len() - self.refills.iter().filter(|(who, _)| *who == seat).count()
     }
 
-    fn flipping(&self) -> bool { self.flight.as_ref().is_some_and(|f| f.flip) }
+    fn flipping(&self) -> bool {
+        self.flight.as_ref().is_some_and(|f| f.flip)
+    }
 
     fn visible_hand(&self, seat: usize) -> usize {
         let arrived = self.hand_after_refill_mask(seat);
-        if seat == 0 && !self.setup_returns.is_empty() { return arrived - self.setup_returns.len(); }
+        if seat == 0 && !self.setup_returns.is_empty() {
+            return arrived - self.setup_returns.len();
+        }
         if seat == 1 && self.flight.is_some() {
             // A pickup or failed flip must not enlarge the opponent fan
             // before the cards visibly arrive.
             arrived.min(self.counting_motion.opponent_hand_size)
         } else if seat == 0 && self.flipping() {
             arrived.min(self.counting_motion.human_hand_size)
-        } else { arrived }
+        } else {
+            arrived
+        }
     }
 
     fn visible_opponent_row(&self) -> Vec<Vec2> {
@@ -422,12 +470,15 @@ impl Table {
             // Unanimated arrivals must not push the existing cards outward
             // either. Ordinary staged refills keep their final target slots.
             row(count, 500., 107., 718., HAND_STEP)
-        } else { self.hand_row(1) }
+        } else {
+            self.hand_row(1)
+        }
     }
 
     fn moving_refill(&self) -> Option<&Flight> {
         (self.setup_open_moves.is_empty() && self.flight.is_none() && self.pile_clear.is_none())
-            .then(|| self.refills.front().map(|(_, f)| f)).flatten()
+            .then(|| self.refills.front().map(|(_, f)| f))
+            .flatten()
     }
 
     fn visible_stock(&self) -> usize {
@@ -437,32 +488,46 @@ impl Table {
 
     fn advance_motion(&mut self, now: f64) {
         let setup_moves_finished = if let Some(first) = self.setup_open_moves.first() {
-            if now < first.began + first.duration { return; }
+            if now < first.began + first.duration {
+                return;
+            }
             self.setup_open_moves.clear();
             true
-        } else { false };
+        } else {
+            false
+        };
         if let Some(first) = self.setup_returns.first() {
-            if now < first.began + first.duration { return; }
+            if now < first.began + first.duration {
+                return;
+            }
             self.setup_returns.clear();
             self.bot_ready = self.bot_ready.max(now + 0.14);
         }
         if let Some(swap) = &self.setup_swap {
-            if now < swap.began + SetupSwap::DURATION { return; }
+            if now < swap.began + SetupSwap::DURATION {
+                return;
+            }
             self.setup_swap = None;
         }
         if let Some(f) = &self.flight {
-            if now < f.began + f.duration { return; }
+            if now < f.began + f.duration {
+                return;
+            }
             self.flight = None;
             if let Some(clear) = &mut self.pile_clear {
                 clear.began = now;
                 return;
             }
         } else if let Some(clear) = &self.pile_clear {
-            if now < clear.began + PileClear::DURATION { return; }
+            if now < clear.began + PileClear::DURATION {
+                return;
+            }
             self.pile_clear = None;
         } else if !setup_moves_finished {
             if let Some((_, f)) = self.refills.front() {
-                if now < f.began + f.duration { return; }
+                if now < f.began + f.duration {
+                    return;
+                }
                 self.refills.pop_front();
                 if self.refills.is_empty() {
                     self.bot_ready = self.bot_ready.max(now + 0.14);
@@ -470,7 +535,9 @@ impl Table {
             }
         }
         // Start on a rendered frame rather than skipping a draw on a slow machine.
-        if let Some((_, next)) = self.refills.front_mut() { next.began = now; }
+        if let Some((_, next)) = self.refills.front_mut() {
+            next.began = now;
+        }
         if self.auto_draw_run.is_some() && !self.in_motion(now) {
             self.advance_auto_draw(now);
         }
@@ -480,7 +547,9 @@ impl Table {
         CountingFrame {
             // Snapshot even when toggled off: the player may enable counting
             // while the animation is already in progress.
-            known_hand: if self.reduced_motion { Vec::new() } else {
+            known_hand: if self.reduced_motion {
+                Vec::new()
+            } else {
                 self.game.card_knowledge(0).map_or_else(Vec::new, |view| view.known_opponent_hand)
             },
             human_hand_size: self.game.players[0].hand.len(),
@@ -489,9 +558,13 @@ impl Table {
     }
 
     fn presented_opponent_hand<'a>(&'a self, now: f64, live: Option<&'a CardKnowledge>) -> &'a [Card] {
-        if !self.counting || self.help { &[] }
-        else if self.in_motion(now) { &self.counting_motion.known_hand }
-        else { live.map_or(&[], |view| view.known_opponent_hand.as_slice()) }
+        if !self.counting || self.help {
+            &[]
+        } else if self.in_motion(now) {
+            &self.counting_motion.known_hand
+        } else {
+            live.map_or(&[], |view| view.known_opponent_hand.as_slice())
+        }
     }
 
     fn animate(&mut self, from: Vec2, to: Vec2, face: Option<Card>, flip: bool, now: f64, mut before: CountingFrame) {
@@ -505,12 +578,25 @@ impl Table {
                 }
             }
             self.counting_motion = before;
-            self.flight = Some(Flight { from, to, face, began: now, duration: 0.29, flip, prior_pile: None, leading: Vec::new(), pickup: None, reveal_portion: 1. });
+            self.flight = Some(Flight {
+                from,
+                to,
+                face,
+                began: now,
+                duration: 0.29,
+                flip,
+                prior_pile: None,
+                leading: Vec::new(),
+                pickup: None,
+                reveal_portion: 1.,
+            });
         }
     }
 
     fn start(&mut self, now: f64) {
-        if !self.game.setup_ready() || self.in_motion(now) { return; }
+        if !self.game.setup_ready() || self.in_motion(now) {
+            return;
+        }
         self.grab = None;
         let old_hand = self.game.players[0].hand.len();
         let open = self.game.players[0].open.clone();
@@ -526,15 +612,22 @@ impl Table {
             for (index, &card) in hand.iter().enumerate().skip(old_hand) {
                 if let Some(slot) = open.iter().position(|&face| face == card) {
                     self.setup_returns.push(Flight {
-                        from: origins[slot], to: points[index], face: Some(card),
-                        began: now, duration: 0.42, flip: false, prior_pile: None, leading: Vec::new(), pickup: None, reveal_portion: 1.,
+                        from: origins[slot],
+                        to: points[index],
+                        face: Some(card),
+                        began: now,
+                        duration: 0.42,
+                        flip: false,
+                        prior_pile: None,
+                        leading: Vec::new(),
+                        pickup: None,
+                        reveal_portion: 1.,
                     });
                 }
             }
         }
-        self.message = if hand.len() > old_hand {
-            "Stacked extras back in hand. One face-up card per pile."
-        } else { "The game has begun." }.into();
+        self.message =
+            if hand.len() > old_hand { "Stacked extras back in hand. One face-up card per pile." } else { "The game has begun." }.into();
     }
 
     fn choose(&mut self, index: usize) {
@@ -542,7 +635,9 @@ impl Table {
             self.selected = if self.selected.as_slice() == [index] { vec![] } else { vec![index] };
             return;
         }
-        if !self.game.can_play(index) && !self.game.can_mark_run(&[index]) { return; }
+        if !self.game.can_play(index) && !self.game.can_mark_run(&[index]) {
+            return;
+        }
         if let Some(position) = self.selected.iter().position(|&n| n == index) {
             self.selected.remove(position);
             return;
@@ -554,7 +649,9 @@ impl Table {
             Zone::Hidden => return,
         };
         let same = self.selected.iter().all(|&n| cards.get(n).map(|c| c.rank) == cards.get(index).map(|c| c.rank));
-        if !same && self.game.rules() == RuleSet::Standard { self.selected.clear(); }
+        if !same && self.game.rules() == RuleSet::Standard {
+            self.selected.clear();
+        }
         self.selected.push(index);
         if !same && self.game.rules() == RuleSet::House && !self.game.can_mark_run(&self.selected) {
             self.selected.pop();
@@ -563,24 +660,31 @@ impl Table {
     }
 
     fn swap(&mut self, open: usize, now: f64) {
-        if self.in_motion(now) { return; }
+        if self.in_motion(now) {
+            return;
+        }
         let Some(&hand) = self.selected.first() else {
             self.message = "Select a card from your hand first.".into();
             return;
         };
         let player = &self.game.players[0];
-        let (Some(&outgoing), Some(&incoming)) = (player.hand.get(hand), player.open.get(open)) else { return; };
-        let pending = (!self.reduced_motion).then(|| (
-            self.hand_row(0),
-            self.board_row(0, false)[open],
-            self.before_counting_motion(),
-        ));
+        let (Some(&outgoing), Some(&incoming)) = (player.hand.get(hand), player.open.get(open)) else {
+            return;
+        };
+        let pending = (!self.reduced_motion).then(|| (self.hand_row(0), self.board_row(0, false)[open], self.before_counting_motion()));
         if self.game.swap_open(hand, open) {
             if let Some((old_hand, open_at, counting)) = pending {
                 self.counting_motion = counting;
                 self.setup_swap = Some(SetupSwap {
-                    began: now, hand, open, outgoing, incoming, old_hand,
-                    new_hand: self.hand_row(0), open_at, released_at: None,
+                    began: now,
+                    hand,
+                    open,
+                    outgoing,
+                    incoming,
+                    old_hand,
+                    new_hand: self.hand_row(0),
+                    open_at,
+                    released_at: None,
                 });
             }
             self.selected.clear();
@@ -591,12 +695,13 @@ impl Table {
     }
 
     fn can_change_mode(&self) -> bool {
-        self.game.rules() == RuleSet::Standard
-            && (0..self.game.players[0].open.len()).any(|i| self.game.can_swap_open(i))
+        self.game.rules() == RuleSet::Standard && (0..self.game.players[0].open.len()).any(|i| self.game.can_swap_open(i))
     }
 
     fn stack(&mut self, who: usize, open: usize, now: f64) {
-        if self.in_motion(now) { return; }
+        if self.in_motion(now) {
+            return;
+        }
         let Some(&hand) = self.selected.first() else {
             self.message = "Select a hand card, then a matching face-up card.".into();
             return;
@@ -607,18 +712,26 @@ impl Table {
         let counting = self.before_counting_motion();
         if self.game.stack_open(hand, who, open) {
             let to = self.board_row(who, false).get(open + 1).copied();
-            if let (Some(a), Some(b)) = (from, to) { self.animate(a, b, value, false, now, counting); }
+            if let (Some(a), Some(b)) = (from, to) {
+                self.animate(a, b, value, false, now, counting);
+            }
             self.selected.clear();
             self.queue_refills(0, old_stock);
             self.message = if !self.game.setup_ready() {
                 "Fill all empty slots to start."
             } else if self.game.rules() == RuleSet::House {
                 "Stack again or start. Extras return to your hand at the start."
-            } else { "Card stacked. Swapping is now finished." }.into();
+            } else {
+                "Card stacked. Swapping is now finished."
+            }
+            .into();
         } else {
             self.message = if self.game.rules() == RuleSet::House {
                 "Choose one of your own face-up cards with the same rank."
-            } else { "The ranks must match to stack a card." }.into();
+            } else {
+                "The ranks must match to stack a card."
+            }
+            .into();
         }
     }
 
@@ -639,19 +752,24 @@ impl Table {
     fn own_card_at(&self, zone: Zone, m: Vec2) -> Option<usize> {
         let mut points = self.zone_row(0, zone);
         for &i in &self.selected {
-            if let Some(p) = points.get_mut(i) { p.y -= 8.; }
+            if let Some(p) = points.get_mut(i) {
+                p.y -= 8.;
+            }
         }
         // In a crowded hand the rightmost visible card is painted last.
-        self.display_order(0, zone).into_iter().rev()
-            .find(|&i| box_rect(points[i]).contains(m))
+        self.display_order(0, zone).into_iter().rev().find(|&i| box_rect(points[i]).contains(m))
     }
 
     // Resolve the frontmost target exactly once, in the same order as clicks.
     // In particular, never highlight a legal card under a blocked one.
     fn hovered_card(&self, m: Vec2, now: f64) -> Option<(usize, Zone, usize)> {
-        if self.help || self.in_motion(now) || self.game.is_finished() { return None; }
+        if self.help || self.in_motion(now) || self.game.is_finished() {
+            return None;
+        }
         if !self.game.setup {
-            if self.game.turn != 0 { return None; }
+            if self.game.turn != 0 {
+                return None;
+            }
             let zone = self.game.zone();
             return self.own_card_at(zone, m).map(|i| (0, zone, i));
         }
@@ -669,8 +787,9 @@ impl Table {
     }
 
     fn click_in_play(&mut self, m: Vec2, mark: bool, now: f64) {
-        if self.help || self.game.setup || self.game.turn != 0
-            || self.game.is_finished() || self.in_motion(now) { return; }
+        if self.help || self.game.setup || self.game.turn != 0 || self.game.is_finished() || self.in_motion(now) {
+            return;
+        }
         if box_rect(STOCK).contains(m) {
             if !mark && self.can_gamble() {
                 // A direct stock click explicitly requests a draw, not a marked play.
@@ -681,11 +800,17 @@ impl Table {
         }
 
         let zone = self.game.zone();
-        let Some(i) = self.own_card_at(zone, m) else { return; };
+        let Some(i) = self.own_card_at(zone, m) else {
+            return;
+        };
         // In particular, never turn a click on a blocked card into a stock draw.
-        if !self.game.can_play(i) && !self.game.can_mark_run(&[i]) { return; }
+        if !self.game.can_play(i) && !self.game.can_mark_run(&[i]) {
+            return;
+        }
         if zone == Zone::Hidden {
-            if !mark { self.play(Some(i), now); }
+            if !mark {
+                self.play(Some(i), now);
+            }
         } else if mark {
             self.choose(i);
         } else {
@@ -694,7 +819,9 @@ impl Table {
             let fresh = !self.selected.contains(&i);
             if fresh {
                 self.choose(i);
-                if !self.selected.contains(&i) { return; }
+                if !self.selected.contains(&i) {
+                    return;
+                }
             }
             self.play_from(None, fresh.then_some(i), now);
         }
@@ -705,7 +832,10 @@ impl Table {
     }
 
     fn play_from(&mut self, hidden_index: Option<usize>, fresh: Option<usize>, now: f64) {
-        if self.game.setup { self.start(now); return; }
+        if self.game.setup {
+            self.start(now);
+            return;
+        }
         if self.game.pass() {
             self.message = "No legal finish and no pile. You passed.".into();
             self.bot_ready = now + 0.64;
@@ -719,7 +849,9 @@ impl Table {
         let from = if gambling {
             STOCK
         } else {
-            let origin = if hidden { index } else if let Some(i) = self.game.selected_top(&self.selected) {
+            let origin = if hidden {
+                index
+            } else if let Some(i) = self.game.selected_top(&self.selected) {
                 i
             } else {
                 if self.game.can_mark_run(&self.selected) {
@@ -730,38 +862,54 @@ impl Table {
                 }
                 return;
             };
-            let Some(point) = self.zone_row(0, self.game.zone()).get(origin).copied() else { return; };
+            let Some(point) = self.zone_row(0, self.game.zone()).get(origin).copied() else {
+                return;
+            };
             // Only already marked cards were lifted in the previous frame.
-            if hidden || fresh == Some(origin) { point } else { point - vec2(0., 8.) }
+            if hidden || fresh == Some(origin) {
+                point
+            } else {
+                point - vec2(0., 8.)
+            }
         };
         let starts = if self.selected.len() > 1 && !self.reduced_motion {
             let points = self.zone_row(0, self.game.zone());
             let player = &self.game.players[0];
             let faces = if self.game.zone() == Zone::Open { &player.open } else { &player.hand };
-            self.selected.iter().map(|&i| {
-                let lift = if fresh == Some(i) { 0. } else { 8. };
-                (faces[i], points[i] - vec2(0., lift))
-            }).collect::<Vec<_>>()
-        } else { Vec::new() };
+            self.selected
+                .iter()
+                .map(|&i| {
+                    let lift = if fresh == Some(i) { 0. } else { 8. };
+                    (faces[i], points[i] - vec2(0., lift))
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let old_stock = self.game.stock.len();
         let before = self.game.pile.len();
         let old_discarded = self.game.discarded_count();
         let old_top = self.game.pile.last().copied();
         let counting = self.before_counting_motion();
-        let played = if hidden { self.game.play(&[index]) } else if gambling { self.game.gamble() }
-            else { self.game.play(&self.selected) };
+        let played = if hidden {
+            self.game.play(&[index])
+        } else if gambling {
+            self.game.gamble()
+        } else {
+            self.game.play(&self.selected)
+        };
         if played {
             let value = self.game.last_card;
-            let taken = (hidden || gambling) && self.game.pile.is_empty() && self.game.turn != 0
-                && self.game.players[0].hand.len() >= before + 1;
+            let taken =
+                (hidden || gambling) && self.game.pile.is_empty() && self.game.turn != 0 && self.game.players[0].hand.len() >= before + 1;
             self.animate(from, PILE, value, hidden || gambling, now, counting);
-            if !gambling { self.queue_refills(0, old_stock); }
+            if !gambling {
+                self.queue_refills(0, old_stock);
+            }
             self.queue_pile_clear(old_discarded, value);
             if let Some(f) = &mut self.flight {
                 f.prior_pile = Some((before, old_top));
-                f.leading = motion::group(self.game.last_public_play(), |face| {
-                    starts.iter().find(|(c, _)| *c == face).map(|&(_, at)| at)
-                });
+                f.leading = motion::group(self.game.last_public_play(), |face| starts.iter().find(|(c, _)| *c == face).map(|&(_, at)| at));
             }
             self.message = match value {
                 Some(c) if taken => format!("You revealed {} and picked up the pile.", compact_card(c)),
@@ -797,8 +945,9 @@ impl Table {
     }
 
     fn update_bot(&mut self, now: f64) {
-        if self.help || self.game.setup || self.game.is_finished() || self.game.turn != 1
-            || self.in_motion(now) || now < self.bot_ready { return; }
+        if self.help || self.game.setup || self.game.is_finished() || self.game.turn != 1 || self.in_motion(now) || now < self.bot_ready {
+            return;
+        }
         if let Some(mut bot) = self.hard.take() {
             self.apply_bot_turn(now, |game| game.bot_turn_with(&mut bot));
             self.hard = Some(bot);
@@ -807,11 +956,7 @@ impl Table {
         }
     }
 
-    fn apply_bot_turn(
-        &mut self,
-        now: f64,
-        apply: impl FnOnce(&mut Game) -> Result<Action, BotTurnError>,
-    ) {
+    fn apply_bot_turn(&mut self, now: f64, apply: impl FnOnce(&mut Game) -> Result<Action, BotTurnError>) {
         let zone = self.game.zone();
         let points = self.zone_row(1, zone);
         let open = (zone == Zone::Open).then(|| self.game.players[1].open.clone());
@@ -839,8 +984,9 @@ impl Table {
                 // House allows taking the pile at will. Say so without
                 // revealing whether the computer had a playable card.
                 self.message = match pickup {
-                    Some((count, _)) if self.game.rules() == RuleSet::House =>
-                        format!("The computer chose to pick up the pile ({count} cards). House rules allow it any time."),
+                    Some((count, _)) if self.game.rules() == RuleSet::House => {
+                        format!("The computer chose to pick up the pile ({count} cards). House rules allow it any time.")
+                    }
                     Some((count, _)) => format!("The computer picked up the pile ({count} cards)."),
                     None => "The computer picked up the pile.".into(),
                 };
@@ -856,9 +1002,10 @@ impl Table {
                         cards.iter().position(|&c| c == face)?
                     } else if self.counting && zone == Zone::Hand && !blind {
                         // All unknowns emerge from the same anonymous back.
-                        counting.known_hand.iter().position(|&c| c == face)
-                            .unwrap_or(counting.known_hand.len())
-                    } else { return Some(from); };
+                        counting.known_hand.iter().position(|&c| c == face).unwrap_or(counting.known_hand.len())
+                    } else {
+                        return Some(from);
+                    };
                     points.get(slot).copied()
                 };
                 let origin = value.and_then(public_origin).unwrap_or(from);
@@ -867,12 +1014,16 @@ impl Table {
                     leading = motion::group(self.game.last_public_play(), public_origin);
                 }
                 self.animate(origin, PILE, value, blind, now, counting);
-                if !blind { self.queue_refills(1, old_stock); }
+                if !blind {
+                    self.queue_refills(1, old_stock);
+                }
                 self.queue_pile_clear(old_discarded, value);
                 if let Some(f) = &mut self.flight {
                     f.prior_pile = Some((old_pile, old_top));
                     f.leading = leading;
-                    if blind { f.reveal_portion = motion::Pickup::REVEAL_PORTION; }
+                    if blind {
+                        f.reveal_portion = motion::Pickup::REVEAL_PORTION;
+                    }
                 }
                 if let Some((count, top)) = pickup {
                     self.animate_bot_pickup(count, top, true);
@@ -881,10 +1032,12 @@ impl Table {
                 let on = |top: Option<Card>| top.map(|t| format!(" on {}", compact_card(t))).unwrap_or_default();
                 let played = self.game.last_public_play();
                 self.message = match value {
-                    Some(c) if pickup.is_some() => format!(
-                        "The computer {source}: {}{}. It failed, so it picked up the pile.", compact_card(c), on(old_top)),
-                    Some(c) if blind && self.game.pile.is_empty() => format!(
-                        "The computer {source}: {}{} and cleared the pile.", compact_card(c), on(old_top)),
+                    Some(c) if pickup.is_some() => {
+                        format!("The computer {source}: {}{}. It failed, so it picked up the pile.", compact_card(c), on(old_top))
+                    }
+                    Some(c) if blind && self.game.pile.is_empty() => {
+                        format!("The computer {source}: {}{} and cleared the pile.", compact_card(c), on(old_top))
+                    }
                     Some(c) if blind => format!("The computer {source}: {}{}.", compact_card(c), on(old_top)),
                     Some(c) => {
                         let cards = if played.is_empty() { std::slice::from_ref(&c) } else { played };
@@ -901,12 +1054,13 @@ impl Table {
     }
 }
 
-
 #[cfg(test)]
 mod setup_swap_tests {
     use super::*;
 
-    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
 
     fn table(reduced_motion: bool) -> Table {
         let mut t = Table::new(0., reduced_motion);
@@ -1023,7 +1177,9 @@ mod setup_swap_tests {
 #[cfg(test)]
 mod counting_motion_tests {
     use super::*;
-    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
 
     fn table(counting: bool) -> Table {
         let mut t = Table::new(0., false);
@@ -1078,8 +1234,8 @@ mod counting_motion_tests {
         let (_, pickup) = flight.pickup_at(1.22).unwrap();
         assert_eq!((pickup.count, pickup.top), (2, c(6, 2)));
         assert_eq!(t.displayed_pile_at(1.22), (0, None));
-        assert!(presented(&t, 1.08).is_empty());  // Still opted out.
-        t.counting = true;                       // While the card is airborne.
+        assert!(presented(&t, 1.08).is_empty()); // Still opted out.
+        t.counting = true; // While the card is airborne.
         assert_eq!(presented(&t, 1.08), [c(7, 1), c(12, 2)]);
         assert_eq!(t.visible_hand(1), 3);
         assert_eq!(t.visible_opponent_row(), before);
@@ -1166,7 +1322,9 @@ mod counting_motion_tests {
 mod refill_tests {
     use super::*;
 
-    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
 
     fn table(seat: usize, reduced_motion: bool) -> Table {
         let mut t = Table::new(0., reduced_motion);
@@ -1320,7 +1478,11 @@ mod refill_tests {
         for seat in 0..2 {
             let mut t = table(seat, false);
             t.game.pile.push(c(12, 1));
-            if seat == 0 { t.play(None, 1.); } else { t.update_bot(1.); }
+            if seat == 0 {
+                t.play(None, 1.);
+            } else {
+                t.update_bot(1.);
+            }
             assert_eq!(t.game.stock.len(), 1);
             assert!(t.refills.is_empty());
             assert_eq!(t.flight.as_ref().unwrap().from, STOCK);
@@ -1356,8 +1518,10 @@ mod quick_play_tests {
         t.game.setup = false;
         t.game.stock.clear();
         t.game.players[0].hand = vec![
-            Card::new(Rank::Six, Suit::Spades), Card::new(Rank::Eight, Suit::Spades),
-            Card::new(Rank::Six, Suit::Hearts), Card::new(Rank::Six, Suit::Clubs),
+            Card::new(Rank::Six, Suit::Spades),
+            Card::new(Rank::Eight, Suit::Spades),
+            Card::new(Rank::Six, Suit::Hearts),
+            Card::new(Rank::Six, Suit::Clubs),
         ];
         t
     }
@@ -1445,9 +1609,7 @@ mod quick_play_tests {
         let mut t = table();
         t.reduced_motion = false;
         t.game.turn = 1;
-        let hand = vec![
-            Card::new(Rank::Eight, Suit::Hearts), Card::new(Rank::Four, Suit::Spades), Card::new(Rank::Four, Suit::Clubs),
-        ];
+        let hand = vec![Card::new(Rank::Eight, Suit::Hearts), Card::new(Rank::Four, Suit::Spades), Card::new(Rank::Four, Suit::Clubs)];
         t.game.players[1].hand = hand.clone();
         let anonymous = t.hand_row(1)[0];
         t.update_bot(1.);
@@ -1590,9 +1752,8 @@ mod quick_play_tests {
     fn house_run_can_be_marked_out_of_order_against_an_ace_and_flies_from_its_high_card() {
         let mut t = house_table();
         t.game.pile = vec![Card::new(Rank::Ace, Suit::Diamonds)];
-        t.game.players[0].hand = vec![
-            Card::new(Rank::Three, Suit::Spades), Card::new(Rank::Four, Suit::Clubs), Card::new(Rank::Two, Suit::Diamonds),
-        ];
+        t.game.players[0].hand =
+            vec![Card::new(Rank::Three, Suit::Spades), Card::new(Rank::Four, Suit::Clubs), Card::new(Rank::Two, Suit::Diamonds)];
         t.reduced_motion = false;
         let high = t.hand_row(0)[1] - vec2(0., 8.);
         click(&mut t, 1, true);
@@ -1607,10 +1768,10 @@ mod quick_play_tests {
         assert_eq!(flight.from, high);
         assert_eq!(flight.face, Some(Card::new(Rank::Four, Suit::Clubs)));
         let starts = row(3, 500., 552., 718., HAND_STEP);
-        assert_eq!(flight.leading, [
-            (starts[0], Card::new(Rank::Two, Suit::Diamonds)),
-            (starts[1] - vec2(0., 8.), Card::new(Rank::Three, Suit::Spades)),
-        ]);
+        assert_eq!(
+            flight.leading,
+            [(starts[0], Card::new(Rank::Two, Suit::Diamonds)), (starts[1] - vec2(0., 8.), Card::new(Rank::Three, Suit::Spades)),]
+        );
         assert_eq!(flight.duration, 0.29);
         assert_eq!(t.refills.len(), 1);
     }
@@ -1639,12 +1800,13 @@ mod quick_play_tests {
     }
 }
 
-
 #[cfg(test)]
 mod stock_relead_ui_tests {
     use super::*;
 
-    fn card(rank: u8) -> Card { Card::try_from((rank, 0)).unwrap() }
+    fn card(rank: u8) -> Card {
+        Card::try_from((rank, 0)).unwrap()
+    }
 
     #[test]
     fn stock_click_can_lead_after_the_opponent_picks_up() {
@@ -1711,7 +1873,9 @@ mod stock_relead_ui_tests {
 mod bot_message_tests {
     use super::*;
 
-    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
 
     #[test]
     fn names_every_card_of_a_group_or_straight_and_what_it_beat() {

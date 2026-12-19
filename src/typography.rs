@@ -38,16 +38,7 @@ impl Face {
         let zoom = (screen_width() / super::W).min(screen_height() / super::H);
         let (font_size, font_scale) = raster(size, zoom, screen_dpi_scale());
         let width = measure_text(s, Some(&self.0), font_size, font_scale).width;
-        Label {
-            s,
-            width,
-            params: TextParams {
-                font: Some(&self.0),
-                font_size,
-                font_scale,
-                ..Default::default()
-            },
-        }
+        Label { s, width, params: TextParams { font: Some(&self.0), font_size, font_scale, ..Default::default() } }
     }
 }
 

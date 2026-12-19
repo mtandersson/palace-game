@@ -1,6 +1,4 @@
-use palace::observation_open::{
-    generate_layer, rank_groups, validate_layer_rows, Stats, MAGIC, ROW_LEN,
-};
+use palace::observation_open::{generate_layer, rank_groups, validate_layer_rows, Stats, MAGIC, ROW_LEN};
 use std::error::Error;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -25,43 +23,14 @@ struct Layer {
     rows: usize,
 }
 const LAYERS: [Layer; 4] = [
-    Layer {
-        id: "five-start3-open",
-        live: 5,
-        starting: 3,
-        open: true,
-        rows: 224_405,
-    },
-    Layer {
-        id: "six-start3-open",
-        live: 6,
-        starting: 3,
-        open: true,
-        rows: 8_540_475,
-    },
-    Layer {
-        id: "six-start4-open",
-        live: 6,
-        starting: 4,
-        open: true,
-        rows: 854_183,
-    },
-    Layer {
-        id: "six-start34-closed",
-        live: 6,
-        starting: 4,
-        open: false,
-        rows: 38_075_418,
-    },
+    Layer { id: "five-start3-open", live: 5, starting: 3, open: true, rows: 224_405 },
+    Layer { id: "six-start3-open", live: 6, starting: 3, open: true, rows: 8_540_475 },
+    Layer { id: "six-start4-open", live: 6, starting: 4, open: true, rows: 854_183 },
+    Layer { id: "six-start34-closed", live: 6, starting: 4, open: false, rows: 38_075_418 },
 ];
 
 fn hash(parts: &[&[u8]]) -> u64 {
-    parts
-        .iter()
-        .flat_map(|p| p.iter())
-        .fold(0xcbf29ce484222325, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
-        })
+    parts.iter().flat_map(|p| p.iter()).fold(0xcbf29ce484222325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3))
 }
 
 fn fingerprint() -> u64 {
@@ -93,24 +62,11 @@ fn io_other(err: impl std::fmt::Display) -> io::Error {
 }
 
 fn shard_id(fingerprint: u64, layer: Layer, idx: usize, groups: &[u32]) -> u64 {
-    let groups = groups
-        .iter()
-        .flat_map(|g| g.to_le_bytes())
-        .collect::<Vec<_>>();
-    hash(&[
-        &fingerprint.to_le_bytes(),
-        layer.id.as_bytes(),
-        &(idx as u64).to_le_bytes(),
-        &groups,
-    ])
+    let groups = groups.iter().flat_map(|g| g.to_le_bytes()).collect::<Vec<_>>();
+    hash(&[&fingerprint.to_le_bytes(), layer.id.as_bytes(), &(idx as u64).to_le_bytes(), &groups])
 }
 
-fn decode<'a>(
-    layer: Layer,
-    id: u64,
-    groups: &[u32],
-    bytes: &'a [u8],
-) -> io::Result<([usize; FIELDS], &'a [u8])> {
+fn decode<'a>(layer: Layer, id: u64, groups: &[u32], bytes: &'a [u8]) -> io::Result<([usize; FIELDS], &'a [u8])> {
     let bad = || invalid("shard header, checksum, ordering, or row domain does not match");
     if bytes.len() < HEADER || &bytes[..8] != SHARD_MAGIC {
         return Err(bad());
@@ -125,18 +81,13 @@ fn decode<'a>(
         *dst = usize::try_from(num(16 + i * 8)).map_err(|_| bad())?;
     }
     if fields[0].checked_mul(ROW_LEN) != Some(body.len())
-        || fields[7..11]
-            .iter()
-            .copied()
-            .try_fold(0usize, usize::checked_add)
-            != Some(fields[0])
+        || fields[7..11].iter().copied().try_fold(0usize, usize::checked_add) != Some(fields[0])
         || fields[4] != if layer.open { fields[0] } else { 0 }
         || fields[5] > fields[0]
         || fields[6] > fields[4]
         || fields[6] > fields[5]
         || fields[11] > fields[0]
-        || validate_layer_rows(body, groups, layer.live, layer.starting, layer.open)
-            != Some(fields[0])
+        || validate_layer_rows(body, groups, layer.live, layer.starting, layer.open) != Some(fields[0])
     {
         return Err(bad());
     }
@@ -156,10 +107,7 @@ fn checkpoint_bytes(id: u64, stats: &Stats, body: &[u8]) -> Vec<u8> {
 }
 
 /// Crash-safe publication; a leftover temp file is never treated as complete.
-fn publish(
-    path: &Path,
-    write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
-) -> io::Result<()> {
+fn publish(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>) -> io::Result<()> {
     let temp = path.with_extension("tmp");
     let mut file = BufWriter::new(File::create(&temp)?);
     write(&mut file)?;
@@ -177,12 +125,8 @@ struct Shard<'a> {
 }
 impl Shard<'_> {
     fn decode<'a>(&self, layer: Layer, bytes: &'a [u8]) -> io::Result<([usize; FIELDS], &'a [u8])> {
-        decode(layer, self.id, self.groups, bytes).map_err(|err| {
-            invalid(format!(
-                "{}: {err}; move the invalid shard aside to regenerate it",
-                self.path.display(),
-            ))
-        })
+        decode(layer, self.id, self.groups, bytes)
+            .map_err(|err| invalid(format!("{}: {err}; move the invalid shard aside to regenerate it", self.path.display(),)))
     }
 
     fn generate(&self, layer: Layer) -> io::Result<usize> {
@@ -225,9 +169,7 @@ fn workers(layer: Layer, shards: &[&Shard<'_>], jobs: usize) -> io::Result<()> {
             .collect();
         let mut result = Ok(());
         for handle in handles {
-            let item = handle
-                .join()
-                .unwrap_or_else(|_| Err(io_other("table generator worker panicked")));
+            let item = handle.join().unwrap_or_else(|_| Err(io_other("table generator worker panicked")));
             if result.is_ok() {
                 result = item;
             }
@@ -236,20 +178,10 @@ fn workers(layer: Layer, shards: &[&Shard<'_>], jobs: usize) -> io::Result<()> {
     })
 }
 
-fn validate_complete(
-    path: &Path,
-    header: &[u8],
-    layer: Layer,
-    shards: &[Shard<'_>],
-) -> io::Result<()> {
+fn validate_complete(path: &Path, header: &[u8], layer: Layer, shards: &[Shard<'_>]) -> io::Result<()> {
     let mut input = BufReader::new(File::open(path)?);
     let mut buf = vec![0; header.len()];
-    let mismatch = || {
-        invalid(format!(
-            "{} differs from verified shards; move it aside to reassemble",
-            path.display()
-        ))
-    };
+    let mismatch = || invalid(format!("{} differs from verified shards; move it aside to reassemble", path.display()));
     input.read_exact(&mut buf)?;
     if buf != header {
         return Err(mismatch());
@@ -270,27 +202,12 @@ fn validate_complete(
     Ok(())
 }
 
-fn generate_one(
-    out: &Path,
-    layer: Layer,
-    fingerprint: u64,
-    jobs: usize,
-    smoke: bool,
-) -> Result<PathBuf> {
+fn generate_one(out: &Path, layer: Layer, fingerprint: u64, jobs: usize, smoke: bool) -> Result<PathBuf> {
     // Normal operation uses all groups of exactly that live size; different
     // lengths never leak into a layer. Smoke takes exactly the same 17 evenly
     // spaced groups used by the archived open-reserve cross-checks.
-    let all: Vec<_> = rank_groups(layer.live)
-        .into_iter()
-        .filter(|&v| v >= 1 << (4 * (layer.live - 1)))
-        .collect();
-    let groups = if smoke {
-        (0..SMOKE_GROUPS)
-            .map(|i| all[(i * all.len() + all.len() / 2) / SMOKE_GROUPS])
-            .collect()
-    } else {
-        all
-    };
+    let all: Vec<_> = rank_groups(layer.live).into_iter().filter(|&v| v >= 1 << (4 * (layer.live - 1))).collect();
+    let groups = if smoke { (0..SMOKE_GROUPS).map(|i| all[(i * all.len() + all.len() / 2) / SMOKE_GROUPS]).collect() } else { all };
     let folder = out.join(".big-checkpoints").join(layer.id);
     fs::create_dir_all(&folder)?;
     let manifest = folder.join("model");
@@ -298,19 +215,14 @@ fn generate_one(
     match fs::read_to_string(&manifest) {
         Ok(previous) if previous == binding => {}
         Ok(_) => {
-            return Err(invalid(format!(
-                "{} belongs to another generator model; use a different output directory",
-                folder.display(),
-            ))
-            .into())
+            return Err(
+                invalid(format!("{} belongs to another generator model; use a different output directory", folder.display(),)).into()
+            )
         }
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             for entry in fs::read_dir(&folder)? {
                 if entry?.path().extension().is_some_and(|ext| ext == "pors") {
-                    return Err(invalid(
-                        "unbound checkpoint directory; use a different output directory",
-                    )
-                    .into());
+                    return Err(invalid("unbound checkpoint directory; use a different output directory").into());
                 }
             }
             publish(&manifest, |f| f.write_all(binding.as_bytes()))?;
@@ -318,19 +230,11 @@ fn generate_one(
         Err(err) => return Err(err.into()),
     }
 
-    let chunk_size = if smoke {
-        SMOKE_GROUPS_PER_SHARD
-    } else {
-        GROUPS_PER_SHARD
-    };
+    let chunk_size = if smoke { SMOKE_GROUPS_PER_SHARD } else { GROUPS_PER_SHARD };
     let shards: Vec<_> = groups
         .chunks(chunk_size)
         .enumerate()
-        .map(|(i, groups)| Shard {
-            id: shard_id(fingerprint, layer, i, groups),
-            groups,
-            path: folder.join(format!("part-{i:04}.pors")),
-        })
+        .map(|(i, groups)| Shard { id: shard_id(fingerprint, layer, i, groups), groups, path: folder.join(format!("part-{i:04}.pors")) })
         .collect();
     let mut missing = Vec::new();
     for shard in &shards {
@@ -367,11 +271,7 @@ fn generate_one(
         totals.add_boundary_fields(fields);
     }
     if totals.keys == 0 || !smoke && totals.keys != layer.rows {
-        return Err(invalid(format!(
-            "{} unexpected total: {} rows",
-            layer.id, totals.keys
-        ))
-        .into());
+        return Err(invalid(format!("{} unexpected total: {} rows", layer.id, totals.keys)).into());
     }
     let mut header = MAGIC.to_vec();
     header.extend(u32::try_from(totals.keys)?.to_le_bytes());
@@ -388,12 +288,7 @@ fn generate_one(
             Ok(())
         })?;
     }
-    eprintln!(
-        "{}: {} rows, {} bytes",
-        layer.id,
-        totals.keys,
-        output.metadata()?.len()
-    );
+    eprintln!("{}: {} rows, {} bytes", layer.id, totals.keys, output.metadata()?.len());
     Ok(output)
 }
 
@@ -405,26 +300,12 @@ pub fn generate(out: &Path, jobs: usize, smoke: bool) -> Result<Vec<PathBuf>> {
     if jobs == 0 {
         return Err(invalid("--jobs must be positive").into());
     }
-    let out = if smoke {
-        out.join("big-smoke")
-    } else {
-        out.to_path_buf()
-    };
+    let out = if smoke { out.join("big-smoke") } else { out.to_path_buf() };
     fs::create_dir_all(&out)?;
-    let guard = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(out.join(".big-generator.lock"))?;
-    guard
-        .try_lock()
-        .map_err(|err| io_other(format!("cannot lock {}: {err}", out.display())))?;
+    let guard = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(out.join(".big-generator.lock"))?;
+    guard.try_lock().map_err(|err| io_other(format!("cannot lock {}: {err}", out.display())))?;
     let fingerprint = fingerprint();
-    let result = LAYERS
-        .into_iter()
-        .map(|layer| generate_one(&out, layer, fingerprint, jobs, smoke))
-        .collect();
+    let result = LAYERS.into_iter().map(|layer| generate_one(&out, layer, fingerprint, jobs, smoke)).collect();
     drop(guard);
     result
 }

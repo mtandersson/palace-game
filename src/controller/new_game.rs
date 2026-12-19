@@ -80,12 +80,7 @@ impl Table {
     }
 
     pub(super) fn open_new_game(&mut self, can_cancel: bool) {
-        let mut config = NewGame {
-            rules: self.game.rules(),
-            house_size: self.house_deal_size,
-            difficulty: self.opponent,
-            can_cancel,
-        };
+        let mut config = NewGame { rules: self.game.rules(), house_size: self.house_deal_size, difficulty: self.opponent, can_cancel };
         config.check_difficulty();
         self.new_game = Some(config);
         // A gesture begun before opening the menu cannot continue beneath it.
@@ -121,14 +116,8 @@ impl Table {
         config.check_difficulty();
 
         if keys.confirm || clicked(DEAL) {
-            let mut next = Self::from_seed_with_opponent(
-                now,
-                self.reduced_motion,
-                config.rules,
-                config.house_size,
-                seed(),
-                config.difficulty,
-            );
+            let mut next =
+                Self::from_seed_with_opponent(now, self.reduced_motion, config.rules, config.house_size, seed(), config.difficulty);
             next.counting = self.counting;
             *self = next;
         } else {
@@ -144,11 +133,7 @@ mod tests {
     use macroquad::prelude::{vec2, Vec2};
 
     fn click(t: &mut Table, rect: Rect, at: f64) {
-        t.step(Input {
-            pointer: vec2(rect.x + 5., rect.y + 5.),
-            click: true,
-            ..Input::default()
-        }, at);
+        t.step(Input { pointer: vec2(rect.x + 5., rect.y + 5.), click: true, ..Input::default() }, at);
     }
 
     #[test]

@@ -8,8 +8,8 @@
 use crate::bot::{Action, Bot, HeuristicBot, Observation, Phase, VisibleZone};
 use crate::hard_bot::{two_seat_deal, two_seat_deal_with, EndgameTable, HardBot, RowChoice};
 use crate::neural_bot::SetupNet;
-use std::sync::Arc;
 use crate::{Card, DealSize, Game, Rank, Zone};
+use std::sync::Arc;
 
 const R: usize = Rank::COUNT;
 /// Largest House deal the encodings are scaled for (blind slots, counts).
@@ -23,7 +23,9 @@ pub const ACT_DIM: usize = 6 + R + R + 3 + MAX_ROW;
 pub const PRIV_DIM: usize = 7 * R + 2;
 
 fn add_counts(out: &mut [f32], cards: &[Card]) {
-    for c in cards { out[c.rank.index()] += 0.25; }
+    for c in cards {
+        out[c.rank.index()] += 0.25;
+    }
 }
 
 fn rank_counts(cards: &[Card]) -> [f32; R] {
@@ -53,10 +55,8 @@ pub fn encode_observation(view: &Observation, out: &mut [f32]) {
     let me = view.seat;
     let opp = 1 - me;
     let k = &view.card_knowledge;
-    let groups: [&[Card]; 7] = [
-        &view.own_hand, &view.players[me].open, &view.players[opp].open, &view.pile,
-        &k.cleared, &k.known_opponent_hand, &k.unknown,
-    ];
+    let groups: [&[Card]; 7] =
+        [&view.own_hand, &view.players[me].open, &view.players[opp].open, &view.pile, &k.cleared, &k.known_opponent_hand, &k.unknown];
     for (i, cards) in groups.into_iter().enumerate() {
         add_counts(&mut out[i * R..(i + 1) * R], cards);
     }
@@ -79,7 +79,11 @@ pub fn encode_observation(view: &Observation, out: &mut [f32]) {
     out[o + 6] = k.unknown_opponent_hand as f32 / 20.;
     o += 7;
     if let Phase::Play(zone) = view.phase {
-        out[o + match zone { Zone::Hand => 0, Zone::Open => 1, Zone::Hidden => 2 }] = 1.;
+        out[o + match zone {
+            Zone::Hand => 0,
+            Zone::Open => 1,
+            Zone::Hidden => 2,
+        }] = 1.;
     }
     o += 3;
     out[o] = f32::from(u8::from(view.rules == crate::RuleSet::House));
@@ -177,9 +181,9 @@ impl Opponent {
             Self::Heuristic => Some(Box::new(HeuristicBot::new(seed))),
             Self::Medium => Some(Box::new(HardBot::medium_for_seat(seat))),
             Self::Hard => Some(Box::new(HardBot::hard_for_seat(seat))),
-            Self::HardTable => Some(Box::new(
-                HardBot::hard_with_tablebase_for_seat(seat).expect("hard-table needs the packed endgame table"),
-            )),
+            Self::HardTable => {
+                Some(Box::new(HardBot::hard_with_tablebase_for_seat(seat).expect("hard-table needs the packed endgame table")))
+            }
         }
     }
 }
@@ -189,7 +193,9 @@ pub struct RandomBot(pub u64);
 
 impl Bot for RandomBot {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
-        if view.legal_actions.is_empty() { return None; }
+        if view.legal_actions.is_empty() {
+            return None;
+        }
         // xorshift64; the state is never zero.
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
@@ -244,9 +250,14 @@ pub fn setup_candidates(hand: &[Card], open: &[Card], n: usize) -> Vec<Vec<Card>
     let mut out: Vec<Vec<Card>> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     fn visit(pool: &[Card], n: usize, prefix: &mut Vec<Card>, f: &mut impl FnMut(&[Card])) {
-        if prefix.len() == n { f(prefix); return; }
+        if prefix.len() == n {
+            f(prefix);
+            return;
+        }
         for i in 0..pool.len() {
-            if pool.len() - i < n - prefix.len() { break; }
+            if pool.len() - i < n - prefix.len() {
+                break;
+            }
             prefix.push(pool[i]);
             visit(&pool[i + 1..], n, prefix, f);
             prefix.pop();
@@ -254,7 +265,9 @@ pub fn setup_candidates(hand: &[Card], open: &[Card], n: usize) -> Vec<Vec<Card>
     }
     visit(&pool, n, &mut Vec::with_capacity(n), &mut |row| {
         let ranks: Vec<u8> = row.iter().map(|c| u8::from(c.rank)).collect();
-        if seen.insert(ranks) { out.push(row.to_vec()); }
+        if seen.insert(ranks) {
+            out.push(row.to_vec());
+        }
     });
     out
 }
@@ -285,15 +298,23 @@ impl SetupMode {
             }
             Self::Explore(net, p) => {
                 let roll = (splitmix(rng ^ 0xe5) >> 40) as f32 / (1u64 << 24) as f32;
-                if roll < *p { Self::Random.choose(hand, open, deep, n, rng) }
-                else { Self::Net(net.clone()).choose(hand, open, deep, n, rng) }
+                if roll < *p {
+                    Self::Random.choose(hand, open, deep, n, rng)
+                } else {
+                    Self::Net(net.clone()).choose(hand, open, deep, n, rng)
+                }
             }
             Self::Net(net) => {
                 let mut x = [0f32; SETUP_DIM];
-                setup_candidates(hand, open, n).into_iter().map(|row| {
-                    encode_setup(hand, open, &row, n, &mut x);
-                    (net.value(&x), row)
-                }).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, row)| row).unwrap_or(deep)
+                setup_candidates(hand, open, n)
+                    .into_iter()
+                    .map(|row| {
+                        encode_setup(hand, open, &row, n, &mut x);
+                        (net.value(&x), row)
+                    })
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(_, row)| row)
+                    .unwrap_or(deep)
             }
         }
     }
@@ -343,8 +364,22 @@ impl EnvSlot {
         let game = two_seat_deal(seed, size).expect("RL environment needs House with 3 or 4 per row");
         let view = game.observation();
         let mut slot = Self {
-            game, learner: 0, opponent: None, kind, size, next_seed: seed, seed_stride, plies: 0, view, duplicate,
-            home: 0, cutoff: None, setup: SetupMode::Deep, other_setup: SetupMode::Deep, setup_feat: [0.; SETUP_DIM], last_setup: [0.; SETUP_DIM],
+            game,
+            learner: 0,
+            opponent: None,
+            kind,
+            size,
+            next_seed: seed,
+            seed_stride,
+            plies: 0,
+            view,
+            duplicate,
+            home: 0,
+            cutoff: None,
+            setup: SetupMode::Deep,
+            other_setup: SetupMode::Deep,
+            setup_feat: [0.; SETUP_DIM],
+            last_setup: [0.; SETUP_DIM],
         };
         slot.reset();
         slot
@@ -379,9 +414,15 @@ impl EnvSlot {
     /// Returns a finished game's result without resetting.
     fn advance(&mut self) -> Option<StepResult> {
         loop {
-            if let Some(result) = self.finished() { return Some(result); }
-            if let Some(result) = self.table_cut() { return Some(result); }
-            if self.kind == Opponent::SelfPlay { self.learner = self.game.turn; }
+            if let Some(result) = self.finished() {
+                return Some(result);
+            }
+            if let Some(result) = self.table_cut() {
+                return Some(result);
+            }
+            if self.kind == Opponent::SelfPlay {
+                self.learner = self.game.turn;
+            }
             if self.game.turn == self.learner {
                 self.view = self.game.observation();
                 return None;
@@ -395,12 +436,19 @@ impl EnvSlot {
     /// The table only covers an empty stock and a just-cleared pile.
     fn table_cut(&self) -> Option<StepResult> {
         let table = self.cutoff.as_ref()?;
-        if !self.game.stock.is_empty() || !self.game.pile.is_empty() { return None; }
+        if !self.game.stock.is_empty() || !self.game.pile.is_empty() {
+            return None;
+        }
         let view = self.game.observation();
         let (_, value) = table.lookup(&view)?;
         Some(StepResult {
-            done: true, winner: None, truncated: false, learner_seat: self.learner,
-            cut: true, cut_seat: view.seat, cut_value: value,
+            done: true,
+            winner: None,
+            truncated: false,
+            learner_seat: self.learner,
+            cut: true,
+            cut_seat: view.seat,
+            cut_value: value,
         })
     }
 
@@ -416,12 +464,18 @@ impl EnvSlot {
     }
 
     /// The learner's current view (always a live decision).
-    pub fn view(&self) -> &Observation { &self.view }
+    pub fn view(&self) -> &Observation {
+        &self.view
+    }
 
-    pub fn learner(&self) -> usize { self.learner }
+    pub fn learner(&self) -> usize {
+        self.learner
+    }
 
     /// The learner's assigned seat in the current game (see `home`).
-    pub fn home(&self) -> usize { self.home }
+    pub fn home(&self) -> usize {
+        self.home
+    }
 
     /// Apply the learner's choice (an index into `view().legal_actions`),
     /// run the opponent, and auto-reset a finished game.
@@ -475,12 +529,18 @@ pub struct Batch {
 }
 
 impl Batch {
-    pub fn new() -> Self { Self { offsets: vec![0], ..Default::default() } }
+    pub fn new() -> Self {
+        Self { offsets: vec![0], ..Default::default() }
+    }
 
     /// Number of decisions.
-    pub fn len(&self) -> usize { self.seats.len() }
+    pub fn len(&self) -> usize {
+        self.seats.len()
+    }
 
-    pub fn is_empty(&self) -> bool { self.seats.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.seats.is_empty()
+    }
 
     /// Append one decision: `view` must be `game.observation()`.
     pub fn push(&mut self, game: &Game, view: &Observation) {
@@ -532,44 +592,56 @@ pub fn collect_expert(expert: Opponent, size: DealSize, games: usize, seed: u64,
     let threads = threads.max(1);
     let per = games.div_ceil(threads);
     let parts: Vec<ExpertData> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..threads).map(|t| s.spawn(move || {
-            let mut data = ExpertData { batch: Batch::new(), ..Default::default() };
-            let mut rng = RandomBot(seed ^ 0x9e37_79b9_7f4a_7c15 ^ (t as u64 + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9) | 1);
-            let mut feats = vec![0.; ACT_DIM];
-            for g in (t * per)..((t + 1) * per).min(games) {
-                let deal = seed.wrapping_add(g as u64);
-                let mut game = two_seat_deal(deal, size).expect("expert data needs House with 3 or 4 per row");
-                let mut bots = [expert.bot(0, deal).unwrap(), expert.bot(1, deal ^ 0x55).unwrap()];
-                let first = data.labels.len();
-                let mut plies = 0;
-                while !game.is_finished() && plies < MAX_PLIES {
-                    let view = game.observation();
-                    let proposed = bots[view.seat].choose(&view).expect("expert decides");
-                    let label = view.legal_actions.iter().position(|a| *a == proposed).unwrap_or_else(|| {
-                        let mut target = vec![0.; ACT_DIM];
-                        encode_action(&view, &proposed, &mut target);
-                        view.legal_actions.iter().position(|a| {
-                            encode_action(&view, a, &mut feats);
-                            feats == target
-                        }).expect("expert move has a menu equivalent")
-                    });
-                    data.batch.push(&game, &view);
-                    data.labels.push(label);
-                    rng.0 ^= rng.0 << 13; rng.0 ^= rng.0 >> 7; rng.0 ^= rng.0 << 17;
-                    let played = if ((rng.0 >> 11) as f64 / (1u64 << 53) as f64) < explore {
-                        rng.choose(&view).unwrap()
-                    } else { proposed };
-                    assert!(game.apply_action(&played), "legal");
-                    plies += 1;
-                }
-                let winner = if game.is_finished() { game.winner } else { None };
-                for &seat in &data.batch.seats[first..] {
-                    data.outcome.push(match winner { Some(w) if w == seat => 1., Some(_) => -1., None => 0. });
-                }
-                data.games += 1;
-            }
-            data
-        })).collect();
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                s.spawn(move || {
+                    let mut data = ExpertData { batch: Batch::new(), ..Default::default() };
+                    let mut rng = RandomBot(seed ^ 0x9e37_79b9_7f4a_7c15 ^ (t as u64 + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9) | 1);
+                    let mut feats = vec![0.; ACT_DIM];
+                    for g in (t * per)..((t + 1) * per).min(games) {
+                        let deal = seed.wrapping_add(g as u64);
+                        let mut game = two_seat_deal(deal, size).expect("expert data needs House with 3 or 4 per row");
+                        let mut bots = [expert.bot(0, deal).unwrap(), expert.bot(1, deal ^ 0x55).unwrap()];
+                        let first = data.labels.len();
+                        let mut plies = 0;
+                        while !game.is_finished() && plies < MAX_PLIES {
+                            let view = game.observation();
+                            let proposed = bots[view.seat].choose(&view).expect("expert decides");
+                            let label = view.legal_actions.iter().position(|a| *a == proposed).unwrap_or_else(|| {
+                                let mut target = vec![0.; ACT_DIM];
+                                encode_action(&view, &proposed, &mut target);
+                                view.legal_actions
+                                    .iter()
+                                    .position(|a| {
+                                        encode_action(&view, a, &mut feats);
+                                        feats == target
+                                    })
+                                    .expect("expert move has a menu equivalent")
+                            });
+                            data.batch.push(&game, &view);
+                            data.labels.push(label);
+                            rng.0 ^= rng.0 << 13;
+                            rng.0 ^= rng.0 >> 7;
+                            rng.0 ^= rng.0 << 17;
+                            let played =
+                                if ((rng.0 >> 11) as f64 / (1u64 << 53) as f64) < explore { rng.choose(&view).unwrap() } else { proposed };
+                            assert!(game.apply_action(&played), "legal");
+                            plies += 1;
+                        }
+                        let winner = if game.is_finished() { game.winner } else { None };
+                        for &seat in &data.batch.seats[first..] {
+                            data.outcome.push(match winner {
+                                Some(w) if w == seat => 1.,
+                                Some(_) => -1.,
+                                None => 0.,
+                            });
+                        }
+                        data.games += 1;
+                    }
+                    data
+                })
+            })
+            .collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
     let mut all = ExpertData { batch: Batch::new(), ..Default::default() };
@@ -592,9 +664,7 @@ impl VecEnv {
     /// As `new`; with `duplicate`, consecutive seeds `2k` and `2k + 1` deal
     /// the same cards with the learner in opposite seats, for evaluation.
     pub fn with_duplicate(n: usize, kind: Opponent, size: DealSize, seed: u64, threads: usize, duplicate: bool) -> Self {
-        let slots = (0..n)
-            .map(|i| EnvSlot::new(kind, size, seed.wrapping_add(i as u64), n as u64, duplicate))
-            .collect();
+        let slots = (0..n).map(|i| EnvSlot::new(kind, size, seed.wrapping_add(i as u64), n as u64, duplicate)).collect();
         Self { slots, threads: threads.max(1), table: None }
     }
 
@@ -607,8 +677,12 @@ impl VecEnv {
                 Some(t) => Some(t),
                 None => return false,
             }
-        } else { None };
-        for slot in &mut self.slots { slot.cutoff = table.clone(); }
+        } else {
+            None
+        };
+        for slot in &mut self.slots {
+            slot.cutoff = table.clone();
+        }
         true
     }
 
@@ -641,9 +715,13 @@ impl VecEnv {
         self.slots.iter().flat_map(|s| s.last_setup).collect()
     }
 
-    pub fn len(&self) -> usize { self.slots.len() }
+    pub fn len(&self) -> usize {
+        self.slots.len()
+    }
 
-    pub fn is_empty(&self) -> bool { self.slots.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
 
     pub fn observe(&self) -> Batch {
         let mut b = Batch::new();
@@ -653,8 +731,8 @@ impl VecEnv {
             b.homes.push(slot.home());
             if let Some(table) = &self.table {
                 let hit = table.lookup(view);
-                let choice = hit.as_ref().and_then(|(action, _)| action.as_ref())
-                    .and_then(|a| view.legal_actions.iter().position(|x| x == a));
+                let choice =
+                    hit.as_ref().and_then(|(action, _)| action.as_ref()).and_then(|a| view.legal_actions.iter().position(|x| x == a));
                 b.table_choice.push(choice.map_or(-1, |i| i as i64));
                 b.table_value.push(hit.map_or(f32::NAN, |(_, v)| v));
             }
@@ -668,10 +746,7 @@ impl VecEnv {
         let mut results = vec![StepResult::default(); self.slots.len()];
         let chunk = self.slots.len().div_ceil(self.threads).max(1);
         std::thread::scope(|scope| {
-            for ((slots, picks), out) in self.slots.chunks_mut(chunk)
-                .zip(choices.chunks(chunk))
-                .zip(results.chunks_mut(chunk))
-            {
+            for ((slots, picks), out) in self.slots.chunks_mut(chunk).zip(choices.chunks(chunk)).zip(results.chunks_mut(chunk)) {
                 scope.spawn(move || {
                     for ((slot, &pick), r) in slots.iter_mut().zip(picks).zip(out) {
                         *r = slot.step(pick);
@@ -687,7 +762,9 @@ impl VecEnv {
 mod tests {
     use super::*;
 
-    fn size() -> DealSize { DealSize::new(3).unwrap() }
+    fn size() -> DealSize {
+        DealSize::new(3).unwrap()
+    }
 
     #[test]
     fn encodings_have_declared_widths_and_finite_values() {
@@ -697,7 +774,9 @@ mod tests {
             assert_eq!(b.obs.len(), 8 * OBS_DIM);
             assert_eq!(b.actions.len(), b.offsets[8] * ACT_DIM);
             assert!(b.obs.iter().chain(&b.actions).chain(&b.privileged).all(|x| x.is_finite()));
-            for i in 0..8 { assert!(b.offsets[i + 1] > b.offsets[i], "every decision has a move"); }
+            for i in 0..8 {
+                assert!(b.offsets[i + 1] > b.offsets[i], "every decision has a move");
+            }
             let picks: Vec<usize> = (0..8).map(|i| (b.offsets[i + 1] - b.offsets[i]) - 1).collect();
             env.step(&picks);
         }
@@ -714,8 +793,7 @@ mod tests {
             let view = game.observation();
             let mut before = vec![0.; OBS_DIM];
             encode_observation(&view, &mut before);
-            let unknown_in_hand = game.players[opp].hand.iter()
-                .position(|c| !view.card_knowledge.known_opponent_hand.contains(c));
+            let unknown_in_hand = game.players[opp].hand.iter().position(|c| !view.card_knowledge.known_opponent_hand.contains(c));
             let (Some(h), false) = (unknown_in_hand, game.stock.is_empty()) else { continue };
             let s = game.stock.len() - 1;
             std::mem::swap(&mut game.players[opp].hand[h], &mut game.stock[s]);
@@ -734,7 +812,9 @@ mod tests {
         assert_eq!((d.labels.len(), d.outcome.len(), d.batch.offsets.len()), (n, n, n + 1));
         assert_eq!(d.batch.obs.len(), n * OBS_DIM);
         assert_eq!(d.batch.actions.len(), d.batch.offsets[n] * ACT_DIM);
-        for i in 0..n { assert!(d.labels[i] < d.batch.offsets[i + 1] - d.batch.offsets[i]); }
+        for i in 0..n {
+            assert!(d.labels[i] < d.batch.offsets[i + 1] - d.batch.offsets[i]);
+        }
         assert!(d.outcome.iter().any(|&o| o > 0.) && d.outcome.iter().any(|&o| o < 0.));
     }
 
@@ -753,10 +833,14 @@ mod tests {
         let mut finished = 0;
         let mut rng = RandomBot(99);
         while finished < 40 {
-            let picks: Vec<usize> = env.slots.iter().map(|s| {
-                let a = rng.choose(s.view()).unwrap();
-                s.view().legal_actions.iter().position(|x| *x == a).unwrap()
-            }).collect();
+            let picks: Vec<usize> = env
+                .slots
+                .iter()
+                .map(|s| {
+                    let a = rng.choose(s.view()).unwrap();
+                    s.view().legal_actions.iter().position(|x| *x == a).unwrap()
+                })
+                .collect();
             finished += env.step(&picks).iter().filter(|r| r.done).count();
         }
     }
@@ -790,7 +874,11 @@ mod setup_tests {
             let mut seen = None;
             let mut pick = |hand: &[Card], open: &[Card], row: Vec<Card>| {
                 let c = setup_candidates(hand, open, 3);
-                let ranks = |r: &[Card]| { let mut v: Vec<u8> = r.iter().map(|c| u8::from(c.rank)).collect(); v.sort(); v };
+                let ranks = |r: &[Card]| {
+                    let mut v: Vec<u8> = r.iter().map(|c| u8::from(c.rank)).collect();
+                    v.sort();
+                    v
+                };
                 assert!(c.iter().any(|x| ranks(x) == ranks(&row)), "deep's row is a candidate");
                 let set: std::collections::HashSet<_> = c.iter().map(|x| ranks(x)).collect();
                 assert_eq!(set.len(), c.len());
@@ -818,7 +906,9 @@ mod setup_tests {
                     assert!((row - 3.).abs() < 1e-4, "a recorded row has 3 cards");
                 }
             }
-            if done > 50 { break; }
+            if done > 50 {
+                break;
+            }
         }
         assert!(done > 50);
     }
@@ -853,9 +943,15 @@ mod table_diagnostics {
                         None => "none",
                     };
                     *last_events.entry(kind).or_insert(0) += 1;
-                    if kind == "cleared by mover" { just_cleared += 1; }
-                    if crate::observation_open::ObsKey::from_observation(&v).is_some() { keyed += 1; }
-                    if table.lookup(&v).is_some() { hits += 1; }
+                    if kind == "cleared by mover" {
+                        just_cleared += 1;
+                    }
+                    if crate::observation_open::ObsKey::from_observation(&v).is_some() {
+                        keyed += 1;
+                    }
+                    if table.lookup(&v).is_some() {
+                        hits += 1;
+                    }
                 }
                 g.bot_turn_with(&mut bots[v.seat]).unwrap();
             }

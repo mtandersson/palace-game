@@ -1,13 +1,18 @@
 //! Pure count/odds and move-history projection. No game, deck, pointer or
 //! renderer access.
-use palace::bot::{PublicEvent, RevealSource, VisibleZone};
 #[cfg(test)]
 use palace::bot::ClearReason;
-use palace::{Card, Rank};
+use palace::bot::{PublicEvent, RevealSource, VisibleZone};
 use palace::counting::{CardKnowledge, CardOdds, Concealed};
+use palace::{Card, Rank};
 
 #[derive(Clone, Copy)]
-pub(super) enum CountHover { Unknown(Concealed), KnownHand, Pile, Cleared }
+pub(super) enum CountHover {
+    Unknown(Concealed),
+    KnownHand,
+    Pile,
+    Cleared,
+}
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Ranks {
@@ -25,13 +30,11 @@ pub(crate) struct Tooltip {
 /// A short name for a public play: one card in full, a group by count and
 /// rank, a straight by its ends (suits never matter for either).
 pub(super) fn play_summary(cards: &[Card]) -> String {
-    let word = |n: usize| ["", "one", "two", "three", "four", "five", "six", "seven", "eight"]
-        .get(n).copied().unwrap_or("many");
+    let word = |n: usize| ["", "one", "two", "three", "four", "five", "six", "seven", "eight"].get(n).copied().unwrap_or("many");
     match cards {
         [] => "nothing".into(),
         [card] => card.to_string(),
-        [first, rest @ ..] if rest.iter().all(|c| c.rank == first.rank) =>
-            format!("{} {}s", word(cards.len()), first.rank),
+        [first, rest @ ..] if rest.iter().all(|c| c.rank == first.rank) => format!("{} {}s", word(cards.len()), first.rank),
         _ => {
             let low = cards.iter().map(|c| c.rank).min().expect("nonempty");
             let high = cards.iter().map(|c| c.rank).max().expect("nonempty");
@@ -54,19 +57,18 @@ pub(crate) struct PileGroup {
 /// The current pile split into the moves that built it, top move first.
 /// The cards come from the pile itself; the public history only decides
 /// where one move ends and who made it.
-pub(super) fn pile_groups<'a>(
-    pile: &[Card],
-    events: impl DoubleEndedIterator<Item = &'a PublicEvent>,
-) -> Vec<PileGroup> {
+pub(super) fn pile_groups<'a>(pile: &[Card], events: impl DoubleEndedIterator<Item = &'a PublicEvent>) -> Vec<PileGroup> {
     let who = |seat: usize| if seat == 0 { "You" } else { "Computer" };
     let mut moves = Vec::new();
     for event in events.rev() {
         let (seat, note, count) = match event {
             PublicEvent::Cleared { .. } | PublicEvent::PickedUp { .. } => break,
-            PublicEvent::Played { seat, from, cards } =>
-                (*seat, if *from == VisibleZone::Open { "from the table" } else { "" }, cards.len()),
-            PublicEvent::Revealed { seat, from, accepted: true, .. } =>
-                (*seat, if *from == RevealSource::Stock { "from the stock" } else { "hidden card" }, 1),
+            PublicEvent::Played { seat, from, cards } => {
+                (*seat, if *from == VisibleZone::Open { "from the table" } else { "" }, cards.len())
+            }
+            PublicEvent::Revealed { seat, from, accepted: true, .. } => {
+                (*seat, if *from == RevealSource::Stock { "from the stock" } else { "hidden card" }, 1)
+            }
             PublicEvent::Revealed { .. } | PublicEvent::Passed { .. } => continue,
         };
         moves.push((who(seat), note, count));
@@ -81,20 +83,26 @@ pub(super) fn pile_groups<'a>(
         groups.push(PileGroup { who, note, cards: pile[bottom..top].to_vec() });
         top = bottom;
     }
-    if top > 0 { groups.push(PileGroup { who: "Earlier", note: "", cards: pile[..top].to_vec() }); }
+    if top > 0 {
+        groups.push(PileGroup { who: "Earlier", note: "", cards: pile[..top].to_vec() });
+    }
     groups
 }
 
 fn count_tooltip_ranks(cards: &[Card]) -> [usize; Rank::COUNT] {
     let mut ranks = [0; Rank::COUNT];
-    for card in cards { ranks[card.rank.index()] += 1; }
+    for card in cards {
+        ranks[card.rank.index()] += 1;
+    }
     ranks
 }
 
 fn estimate_tooltip_ranks(odds: &[CardOdds]) -> Option<[f64; Rank::COUNT]> {
     let mut ranks = [0.; Rank::COUNT];
     for odd in odds {
-        if !(0.0..=1.0).contains(&odd.probability) { return None; }
+        if !(0.0..=1.0).contains(&odd.probability) {
+            return None;
+        }
         ranks[odd.card.rank.index()] += odd.probability;
     }
     // A missing distribution is not an estimate of zero.
@@ -104,21 +112,17 @@ fn estimate_tooltip_ranks(odds: &[CardOdds]) -> Option<[f64; Rank::COUNT]> {
 fn stock_heading(outcomes: Option<[bool; Rank::COUNT]>, ranks: &[f64; Rank::COUNT]) -> Option<String> {
     let playable = outcomes?;
     // Empty odds mean the estimate is unavailable, not a 0% chance.
-    if !ranks.iter().any(|&p| p > 0.) { return None; }
-    let chance: f64 = ranks.iter().zip(playable)
-        .filter_map(|(&p, accepted)| accepted.then_some(p)).sum();
+    if !ranks.iter().any(|&p| p > 0.) {
+        return None;
+    }
+    let chance: f64 = ranks.iter().zip(playable).filter_map(|(&p, accepted)| accepted.then_some(p)).sum();
     Some(format!("Chance to play this draw: {:.1}%", chance * 100.))
 }
 
 impl Tooltip {
-    pub(super) fn project(
-        hover: CountHover,
-        k: &CardKnowledge,
-        outcomes: Option<[bool; Rank::COUNT]>,
-    ) -> Option<Self> {
+    pub(super) fn project(hover: CountHover, k: &CardKnowledge, outcomes: Option<[bool; Rank::COUNT]>) -> Option<Self> {
         let (heading, cards, explanation) = match hover {
-            CountHover::KnownHand => ("Known in their hand", &k.known_opponent_hand,
-                "Known cards, not their hand positions."),
+            CountHover::KnownHand => ("Known in their hand", &k.known_opponent_hand, "Known cards, not their hand positions."),
             CountHover::Pile => ("Current pile", &k.pile, "All ranks in the current pile."),
             CountHover::Cleared => ("Cleared cards", &k.cleared, "These ranks have been cleared."),
             CountHover::Unknown(zone) => {
@@ -126,14 +130,9 @@ impl Tooltip {
                 let heading = match zone {
                     Concealed::OpponentHand => "Unknown card in their hand".into(),
                     Concealed::Board => "Face-down table card".into(),
-                    Concealed::Stock => stock_heading(outcomes, &ranks)
-                        .unwrap_or_else(|| "Next stock card".into()),
+                    Concealed::Stock => stock_heading(outcomes, &ranks).unwrap_or_else(|| "Next stock card".into()),
                 };
-                return Some(Self {
-                    heading,
-                    explanation: "Estimate based on the unseen cards.",
-                    ranks: Ranks::Chances(ranks),
-                });
+                return Some(Self { heading, explanation: "Estimate based on the unseen cards.", ranks: Ranks::Chances(ranks) });
             }
         };
         Some(Self { heading: heading.into(), explanation, ranks: Ranks::Counts(count_tooltip_ranks(cards)) })
@@ -144,7 +143,9 @@ impl Tooltip {
 mod history_tests {
     use super::*;
 
-    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
 
     #[test]
     fn summarizes_singles_groups_and_straights() {
@@ -167,27 +168,31 @@ mod history_tests {
         ];
         let pile = [q, two, straight[0], straight[1], straight[2]];
         let groups = pile_groups(&pile, events.iter());
-        assert_eq!(groups, [
-            PileGroup { who: "Computer", note: "from the table", cards: straight.to_vec() },
-            PileGroup { who: "You", note: "from the stock", cards: vec![two] },
-            PileGroup { who: "Computer", note: "", cards: vec![q] },
-        ]);
+        assert_eq!(
+            groups,
+            [
+                PileGroup { who: "Computer", note: "from the table", cards: straight.to_vec() },
+                PileGroup { who: "You", note: "from the stock", cards: vec![two] },
+                PileGroup { who: "Computer", note: "", cards: vec![q] },
+            ]
+        );
         // Cards older than the remembered history are still shown.
         let deeper = [nine, q, two, straight[0], straight[1], straight[2]];
-        assert_eq!(pile_groups(&deeper, events.iter()).last().unwrap(),
-            &PileGroup { who: "Earlier", note: "", cards: vec![nine] });
+        assert_eq!(pile_groups(&deeper, events.iter()).last().unwrap(), &PileGroup { who: "Earlier", note: "", cards: vec![nine] });
         // A failed reveal and pickup leave nothing to show.
-        let picked = [PublicEvent::Revealed { seat: 1, from: RevealSource::Blind, card: nine, accepted: false },
-            PublicEvent::PickedUp { seat: 1, cards: vec![nine] }];
+        let picked = [
+            PublicEvent::Revealed { seat: 1, from: RevealSource::Blind, card: nine, accepted: false },
+            PublicEvent::PickedUp { seat: 1, cards: vec![nine] },
+        ];
         assert!(pile_groups(&[], picked.iter()).is_empty());
     }
 }
 
 #[cfg(test)]
 mod counting_ui_tests {
+    use super::super::view::remembered_face;
     use super::*;
     use palace::{Game, RuleSet, Suit};
-    use super::super::view::remembered_face;
 
     fn last_draw(rules: RuleSet, top: u8) -> Game {
         let c = |rank| Card::new(Rank::try_from(rank).unwrap(), Suit::Spades);
@@ -200,11 +205,16 @@ mod counting_ui_tests {
         game.players[1].hidden = vec![c(13), c(14)];
         game.stock = vec![c(8)];
         // All remaining cards are public. The top has a different suit.
-        for p in &mut game.players { p.open.clear(); }
+        for p in &mut game.players {
+            p.open.clear();
+        }
         let visible_top = Card::try_from((top, 1)).unwrap();
         game.pile = Card::deck()
-            .filter(|card| *card != visible_top && !game.stock.contains(card)
-                && !game.players.iter().any(|p| p.hand.contains(card) || p.hidden.contains(card)))
+            .filter(|card| {
+                *card != visible_top
+                    && !game.stock.contains(card)
+                    && !game.players.iter().any(|p| p.hand.contains(card) || p.hidden.contains(card))
+            })
             .collect();
         game.pile.push(visible_top);
         game
@@ -262,10 +272,13 @@ mod counting_ui_tests {
 
     #[test]
     fn public_pickup_shows_exact_faces_first_and_keeps_the_other_cards_hidden() {
-        let mut game = (0..1000).map(Game::new).find(|game| {
-            game.players[1].hand.iter().all(|c| !matches!(c.rank, Rank::Two | Rank::Ten | Rank::Ace))
-                && game.stock.iter().filter(|c| c.rank == Rank::Ace).count() >= 2
-        }).unwrap();
+        let mut game = (0..1000)
+            .map(Game::new)
+            .find(|game| {
+                game.players[1].hand.iter().all(|c| !matches!(c.rank, Rank::Two | Rank::Ten | Rank::Ace))
+                    && game.stock.iter().filter(|c| c.rank == Rank::Ace).count() >= 2
+            })
+            .unwrap();
         game.setup = false;
         game.turn = 1;
         let mut aces = Vec::new();
@@ -300,7 +313,8 @@ mod counting_ui_tests {
             CardOdds { card: eight_a, probability: 0.125 },
             CardOdds { card: eight_b, probability: 0.25 },
             CardOdds { card: ten, probability: 0.625 },
-        ]).unwrap();
+        ])
+        .unwrap();
         assert_eq!((odds[Rank::Eight.index()], odds[Rank::Ten.index()], odds.iter().sum::<f64>()), (0.375, 0.625, 1.));
     }
 

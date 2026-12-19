@@ -22,11 +22,7 @@ pub fn preserve_high(v: &Observation, incumbent: &Action) -> Option<Action> {
     preserve(v, incumbent, |rank| rank >= Rank::Ten)
 }
 
-fn preserve(
-    v: &Observation,
-    incumbent: &Action,
-    protect: impl FnOnce(Rank) -> bool,
-) -> Option<Action> {
+fn preserve(v: &Observation, incumbent: &Action, protect: impl FnOnce(Rank) -> bool) -> Option<Action> {
     if v.rules != RuleSet::House || v.stock_count < 5 || v.phase != Phase::Play(Zone::Hand) {
         return None;
     }
@@ -40,15 +36,17 @@ fn preserve(
     for &slot in slots {
         lowest = lowest.min(v.own_hand.get(slot)?.rank);
     }
-    (!slots.is_empty() && protect(lowest) && v.legal_actions.contains(&Action::Gamble))
-        .then_some(Action::Gamble)
+    (!slots.is_empty() && protect(lowest) && v.legal_actions.contains(&Action::Gamble)).then_some(Action::Gamble)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bot::{
+        house_ladder::{HouseV2, HouseV2Profile},
+        Bot,
+    };
     use crate::{DealSize, Game};
-    use crate::bot::{Bot, house_ladder::{HouseV2, HouseV2Profile}};
 
     #[test]
     fn only_override_legal_stock_moves_before_the_depletion_window() {
@@ -57,10 +55,11 @@ mod tests {
             for seed in 0..48 {
                 let mut g = Game::with_observed_setup(seed, RuleSet::House, DealSize::new(n).unwrap());
                 g.start();
-                let mut bots = [HouseV2::new(1, HouseV2Profile::Guard),
-                    HouseV2::new(2, HouseV2Profile::Guard)];
+                let mut bots = [HouseV2::new(1, HouseV2Profile::Guard), HouseV2::new(2, HouseV2Profile::Guard)];
                 for _ in 0..512 {
-                    if g.stock.len() < 5 || g.is_finished() { break; }
+                    if g.stock.len() < 5 || g.is_finished() {
+                        break;
+                    }
                     let v = g.observation();
                     let old = bots[v.seat].choose(&v).unwrap();
                     if let Some(action) = preserve_tens(&v, &old) {
@@ -70,7 +69,7 @@ mod tests {
                         assert_eq!(preserve_high(&v, &old), Some(action.clone()));
                         let mut changed = g.clone();
                         changed.stock.reverse();
-                        changed.players[1-v.seat].hidden.reverse();
+                        changed.players[1 - v.seat].hidden.reverse();
                         assert_eq!(preserve_tens(&changed.observation(), &old), Some(action.clone()));
                         let mut altered = v.clone();
                         altered.stock_count = 5;
@@ -91,7 +90,9 @@ mod tests {
                     }
                     assert!(g.apply_action(&old));
                 }
-                if observed { break; }
+                if observed {
+                    break;
+                }
             }
             assert!(observed);
         }

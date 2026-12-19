@@ -23,7 +23,9 @@ pub(crate) fn endgame_measured(view: &Observation, fallback: &Action) -> (Option
 }
 
 fn solve(view: &Observation, fallback: &Action, budget: &mut Budget) -> Option<Action> {
-    if view.legal_actions.len() < 2 { return None; }
+    if view.legal_actions.len() < 2 {
+        return None;
+    }
     let root = public_position(view)?;
     let mut moves = view.legal_actions.clone();
     let preferred = moves.iter().position(|a| a == fallback)?;
@@ -51,27 +53,34 @@ fn solve(view: &Observation, fallback: &Action, budget: &mut Budget) -> Option<A
 // In a real deal, both open and hidden rows are gone only after the opener.
 fn public_position(view: &Observation) -> Option<Game> {
     let knowledge = &view.card_knowledge;
-    if view.rules != RuleSet::House || view.phase != Phase::Play(Zone::Hand)
-        || view.winner.is_some() || view.stock_count != 0 || view.seat > 1
+    if view.rules != RuleSet::House
+        || view.phase != Phase::Play(Zone::Hand)
+        || view.winner.is_some()
+        || view.stock_count != 0
+        || view.seat > 1
         || view.players.iter().any(|p| p.hand_count == 0 || p.hidden_count > 0 || !p.open.is_empty())
         || view.players[view.seat].hand_count != view.own_hand.len()
         || view.players[1 - view.seat].hand_count != knowledge.known_opponent_hand.len()
-        || knowledge.stock_count != 0 || knowledge.hidden_count != [0, 0]
-        || knowledge.unknown_opponent_hand != 0 || !knowledge.unknown.is_empty()
+        || knowledge.stock_count != 0
+        || knowledge.hidden_count != [0, 0]
+        || knowledge.unknown_opponent_hand != 0
+        || !knowledge.unknown.is_empty()
         || knowledge.cleared.len() != view.discarded_count
         || knowledge.pile != view.pile
     {
         return None;
     }
     let mut seen = 0u64;
-    for c in view.own_hand.iter().chain(&knowledge.known_opponent_hand)
-        .chain(&view.pile).chain(&knowledge.cleared)
-    {
+    for c in view.own_hand.iter().chain(&knowledge.known_opponent_hand).chain(&view.pile).chain(&knowledge.cleared) {
         let bit = 1u64 << c.deck_index();
-        if seen & bit != 0 { return None; }
+        if seen & bit != 0 {
+            return None;
+        }
         seen |= bit;
     }
-    if seen.count_ones() as usize != Card::DECK_SIZE { return None; }
+    if seen.count_ones() as usize != Card::DECK_SIZE {
+        return None;
+    }
 
     let mut players = [Player::default(), Player::default()];
     players[view.seat].hand = view.own_hand.clone();
@@ -89,20 +98,21 @@ fn public_position(view: &Observation) -> Option<Game> {
         discarded: knowledge.cleared.clone(),
         memory: Default::default(),
         setup_stacked: false,
-        empty_slots: 0, setup_extras: Vec::new(),
+        empty_slots: 0,
+        setup_extras: Vec::new(),
         observer_setup: None,
         rng: 0,
         forced_lead: None,
-        stock_relead: false, history: Default::default(), repetitions: Default::default(),
+        stock_relead: false,
+        history: Default::default(),
+        repetitions: Default::default(),
     };
     (root.legal_actions() == view.legal_actions).then_some(root)
 }
 
 fn finish<'a>(game: &Game, menu: &'a [Action]) -> Option<&'a Action> {
     let n = game.players[game.turn].hand.len();
-    menu.iter().find(|action| {
-        matches!(action, Action::Play { from: VisibleZone::Hand, slots } if slots.len() == n)
-    })
+    menu.iter().find(|action| matches!(action, Action::Play { from: VisibleZone::Hand, slots } if slots.len() == n))
 }
 
 struct Budget {
@@ -116,7 +126,9 @@ struct Cutoff;
 
 impl Budget {
     fn child(&mut self, parent: &Game, action: &Action) -> Result<Game, Cutoff> {
-        if self.remaining == 0 { return Err(Cutoff); }
+        if self.remaining == 0 {
+            return Err(Cutoff);
+        }
         if !crate::hard_bot::search::incumbent_has_time() {
             self.watchdog = true;
             return Err(Cutoff);
@@ -127,7 +139,9 @@ impl Budget {
         }
         self.remaining -= 1;
         let mut child = parent.clone();
-        if !child.apply_action(action) { return Err(Cutoff); }
+        if !child.apply_action(action) {
+            return Err(Cutoff);
+        }
         // Events do not affect legal continuations. Avoid recursively
         // cloning projected logs on subsequent hypothetical transitions.
         child.history.clear();
@@ -139,13 +153,23 @@ impl Budget {
 /// theirs). A clear retains the actor, so never negate values by ply.
 /// Cycles that reach the horizon are unresolved, not winning lines.
 fn forced(game: &Game, seat: usize, depth: usize, budget: &mut Budget) -> Result<bool, Cutoff> {
-    if let Some(winner) = game.winner { return Ok(winner == seat); }
+    if let Some(winner) = game.winner {
+        return Ok(winner == seat);
+    }
     let attacking = game.turn == seat;
-    if depth == 0 || (depth == 1 && !attacking) || game.is_draw() { return Ok(false); }
+    if depth == 0 || (depth == 1 && !attacking) || game.is_draw() {
+        return Ok(false);
+    }
     let actions = game.legal_actions();
-    if actions.is_empty() { return Ok(false); }
-    if finish(game, &actions).is_some() { return Ok(attacking); }
-    if depth == 1 { return Ok(false); }
+    if actions.is_empty() {
+        return Ok(false);
+    }
+    if finish(game, &actions).is_some() {
+        return Ok(attacking);
+    }
+    if depth == 1 {
+        return Ok(false);
+    }
     for action in &actions {
         let child = budget.child(game, action)?;
         if forced(&child, seat, depth - 1, budget)? == attacking {
@@ -167,10 +191,13 @@ mod tests {
         game.stock.clear();
         game.discarded = Card::deck().collect();
         let mut take = |ranks: &[u8]| -> Vec<Card> {
-            ranks.iter().map(|rank| {
-                let i = game.discarded.iter().position(|c| u8::from(c.rank) == *rank).unwrap();
-                game.discarded.remove(i)
-            }).collect()
+            ranks
+                .iter()
+                .map(|rank| {
+                    let i = game.discarded.iter().position(|c| u8::from(c.rank) == *rank).unwrap();
+                    game.discarded.remove(i)
+                })
+                .collect()
         };
         game.players[0].hand = take(mine);
         game.players[1].hand = take(theirs);
@@ -228,7 +255,9 @@ mod tests {
                 let mut g = Game::with_rules(seed, RuleSet::House, DealSize::new(size).unwrap());
                 g.start();
                 for _ in 0..512 {
-                    if g.is_finished() { break; }
+                    if g.is_finished() {
+                        break;
+                    }
                     let v = g.observation();
                     let a = bot.choose(&v).unwrap();
                     let chosen = endgame_override(&v, &a).unwrap_or(a);

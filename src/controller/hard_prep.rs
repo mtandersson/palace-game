@@ -1,6 +1,6 @@
 //! Project Hard's setup replay from public faces, counts, and event types only.
-use super::{row, bot_setup::PrepFrame};
-use crate::{CW, STOCK, ease, motion};
+use super::{bot_setup::PrepFrame, row};
+use crate::{ease, motion, CW, STOCK};
 use macroquad::prelude::{vec2, Vec2};
 use palace::hard_bot::{HardSetupChange, HardSetupState, HardSetupTrace};
 
@@ -16,34 +16,43 @@ fn duration(change: HardSetupChange) -> f64 {
 }
 
 pub(super) fn end(trace: &HardSetupTrace) -> f64 {
-    motion::DEAL_DURATION + if trace.steps.is_empty() { 0. } else {
-        PAUSE + trace.steps.iter().map(|step| duration(step.change)).sum::<f64>()
-    }
+    motion::DEAL_DURATION
+        + if trace.steps.is_empty() { 0. } else { PAUSE + trace.steps.iter().map(|step| duration(step.change)).sum::<f64>() }
 }
 
 fn slots(state: &HardSetupState) -> Vec<Vec2> {
     let bases = state.extra.iter().filter(|&&b| !b).count();
     let extras = state.open.len() - bases;
-    if extras == 0 { return row(bases, 500., 214., 610., 74.); }
+    if extras == 0 {
+        return row(bases, 500., 214., 610., 74.);
+    }
     let natural = bases.saturating_sub(1) as f32 * 74. + extras as f32 * 25.;
     let scale = ((610. - CW) / natural).min(1.);
     let mut x = 500. - (CW + natural * scale) / 2.;
-    state.extra.iter().enumerate().map(|(i, &extra)| {
-        if i > 0 { x += (if extra { 25. } else { 74. }) * scale; }
-        vec2(x, 214.)
-    }).collect()
+    state
+        .extra
+        .iter()
+        .enumerate()
+        .map(|(i, &extra)| {
+            if i > 0 {
+                x += (if extra { 25. } else { 74. }) * scale;
+            }
+            vec2(x, 214.)
+        })
+        .collect()
 }
 
 fn stable(state: &HardSetupState) -> PrepFrame {
     let open = state.open.iter().copied().zip(slots(state)).map(Some).collect();
-    PrepFrame { open, known: state.known_hand.clone(), moving: Vec::new(),
-        opponent_hand: state.hand_count, stock: Some(state.stock_count) }
+    PrepFrame { open, known: state.known_hand.clone(), moving: Vec::new(), opponent_hand: state.hand_count, stock: Some(state.stock_count) }
 }
 
 pub(super) fn frame(trace: &HardSetupTrace, elapsed: f64) -> PrepFrame {
     let mut remaining = elapsed - motion::DEAL_DURATION - PAUSE;
     let mut old = &trace.initial;
-    if remaining < 0. { return stable(old); }
+    if remaining < 0. {
+        return stable(old);
+    }
 
     let dock = vec2(746., 107.);
     let arc = |from: Vec2, to: Vec2, fraction: f32, bend: f32| {
@@ -52,7 +61,11 @@ pub(super) fn frame(trace: &HardSetupTrace, elapsed: f64) -> PrepFrame {
     for step in &trace.steps {
         let next = &step.after;
         let time = duration(step.change);
-        if remaining >= time { remaining -= time; old = next; continue; }
+        if remaining >= time {
+            remaining -= time;
+            old = next;
+            continue;
+        }
 
         let f = (remaining / FLIGHT).min(1.) as f32;
         return match step.change {
@@ -94,7 +107,7 @@ pub(super) fn frame(trace: &HardSetupTrace, elapsed: f64) -> PrepFrame {
                 let mut out = stable(old);
                 let new_slots = slots(next);
                 for (i, entry) in out.open.iter_mut().enumerate() {
-                    if (from..from+count).contains(&i) {
+                    if (from..from + count).contains(&i) {
                         let (card, point) = entry.take().unwrap();
                         let landing = dock + vec2((i - from) as f32 * 11., 0.);
                         out.moving.push((arc(point, landing, f, 18.), Some(card)));
@@ -120,31 +133,40 @@ pub(super) fn frame(trace: &HardSetupTrace, elapsed: f64) -> PrepFrame {
     stable(old)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PLAY, controller::{Difficulty, Input, Table}};
-    use palace::{DealSize, RuleSet, hard_bot::HardBot};
+    use crate::{
+        controller::{Difficulty, Input, Table},
+        PLAY,
+    };
+    use palace::{hard_bot::HardBot, DealSize, RuleSet};
 
     #[test]
     fn native_hard_replays_stacks_and_anonymous_draws_without_early_faces() {
         for size in [3, 4].map(|n| DealSize::new(n).unwrap()) {
-            let (mut table, index) = (0..256).find_map(|seed| {
-                let t = Table::from_seed_with_opponent(0., false, RuleSet::House, size, seed, Difficulty::Hard);
-                let trace = t.hard_setup.as_ref().unwrap();
-                trace.steps.iter().enumerate().find_map(|(i, s)| {
-                    let HardSetupChange::Stack { inserted } = s.change else { return None };
-                    let prior = if i == 0 { &trace.initial } else { &trace.steps[i-1].after };
-                    (!prior.known_hand.contains(&s.after.open[inserted])).then_some(i)
-                }).map(|i| (t, i))
-            }).unwrap();
+            let (mut table, index) = (0..256)
+                .find_map(|seed| {
+                    let t = Table::from_seed_with_opponent(0., false, RuleSet::House, size, seed, Difficulty::Hard);
+                    let trace = t.hard_setup.as_ref().unwrap();
+                    trace
+                        .steps
+                        .iter()
+                        .enumerate()
+                        .find_map(|(i, s)| {
+                            let HardSetupChange::Stack { inserted } = s.change else { return None };
+                            let prior = if i == 0 { &trace.initial } else { &trace.steps[i - 1].after };
+                            (!prior.known_hand.contains(&s.after.open[inserted])).then_some(i)
+                        })
+                        .map(|i| (t, i))
+                })
+                .unwrap();
             table.counting = true;
             let trace = table.hard_setup.as_ref().unwrap();
             let beginning = motion::DEAL_DURATION + PAUSE;
             let start = beginning + trace.steps[..index].iter().map(|s| duration(s.change)).sum::<f64>();
             let sample = trace.steps[index].clone();
-            let prior = if index == 0 { &trace.initial } else { &trace.steps[index-1].after };
+            let prior = if index == 0 { &trace.initial } else { &trace.steps[index - 1].after };
             let HardSetupChange::Stack { inserted } = sample.change else { unreachable!() };
             let incoming = sample.after.open[inserted];
             assert_eq!(table.frame(Vec2::ZERO, beginning - 0.02).hand_sizes[1], size.get());
@@ -169,10 +191,13 @@ mod tests {
             assert!(ready.controls.play.enabled && ready.flights.is_empty());
             assert_eq!(ready.hand_sizes[1], table.game.players[1].hand.len());
             assert_eq!(ready.stock, table.game.stock.len());
-            assert!(ready.cards.iter().filter(|card| card.at.y == 107.).filter_map(|card| card.face)
-                .eq(table.game.card_knowledge(0).unwrap().known_opponent_hand));
+            assert!(ready.cards.iter().filter(|card| card.at.y == 107.).filter_map(|card| card.face).eq(table
+                .game
+                .card_knowledge(0)
+                .unwrap()
+                .known_opponent_hand));
             drop(ready);
-            table.step(Input { click: true, pointer: vec2(PLAY.x+5., PLAY.y+5.), ..Input::default() }, settled);
+            table.step(Input { click: true, pointer: vec2(PLAY.x + 5., PLAY.y + 5.), ..Input::default() }, settled);
             assert!(!table.game.setup);
         }
     }
@@ -181,11 +206,13 @@ mod tests {
     fn desktop_medium_uses_archived_policy_and_starts_fresh_per_deal() {
         for n in [3, 4] {
             let size = DealSize::new(n).unwrap();
-            let (seed, reference, mut expected) = (0..256).find_map(|seed| {
-                let (mut game, bot, _) = HardBot::deal(seed, size).unwrap();
-                game.start();
-                (game.turn == 1).then_some((seed, game, bot))
-            }).unwrap();
+            let (seed, reference, mut expected) = (0..256)
+                .find_map(|seed| {
+                    let (mut game, bot, _) = HardBot::deal(seed, size).unwrap();
+                    game.start();
+                    (game.turn == 1).then_some((seed, game, bot))
+                })
+                .unwrap();
             let mut reference = reference;
             assert!(reference.bot_turn_with(&mut expected).is_ok());
             for _ in 0..2 {

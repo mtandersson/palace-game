@@ -21,9 +21,7 @@ fn ranks(cards: &[Card]) -> u32 {
         rs[i] = c.rank.into();
     }
     rs.sort_unstable_by(|a, b| b.cmp(a));
-    rs.iter()
-        .take(cards.len())
-        .fold(0, |acc, &r| (acc << 4) | u32::from(r))
+    rs.iter().take(cards.len()).fold(0, |acc, &r| (acc << 4) | u32::from(r))
 }
 
 fn unpack(mut n: u32) -> Vec<Rank> {
@@ -35,14 +33,7 @@ fn unpack(mut n: u32) -> Vec<Rank> {
     v
 }
 
-fn make_key(
-    live: u32,
-    hand: u32,
-    known: u32,
-    own_hidden: usize,
-    opp_hidden: usize,
-    opp_unknown: usize,
-) -> ObsKey {
+fn make_key(live: u32, hand: u32, known: u32, own_hidden: usize, opp_hidden: usize, opp_unknown: usize) -> ObsKey {
     let [a, b, c, zero] = live.to_le_bytes();
     assert_eq!(zero, 0);
     let [d, e] = u16::try_from(hand).unwrap().to_le_bytes();
@@ -63,9 +54,7 @@ impl ObsKey {
         u16::from_le_bytes([self.0[7], self.0[8]])
     }
     fn hash(self) -> u64 {
-        self.0.iter().fold(0xcbf29ce484222325, |h, b| {
-            (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)
-        })
+        self.0.iter().fold(0xcbf29ce484222325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3))
     }
 
     /// The same codec is the entry point for live Observations and offline fixtures.
@@ -88,8 +77,7 @@ impl ObsKey {
             || k.cleared.len() > 50
             || k.hidden_count != v.players.each_ref().map(|p| p.hidden_count)
             || v.own_hand.len() != v.players[v.seat].hand_count
-            || k.known_opponent_hand.len() + k.unknown_opponent_hand
-                != v.players[1 - v.seat].hand_count
+            || k.known_opponent_hand.len() + k.unknown_opponent_hand != v.players[1 - v.seat].hand_count
         {
             return None;
         }
@@ -102,13 +90,7 @@ impl ObsKey {
         {
             return None;
         }
-        let live: Vec<_> = v
-            .own_hand
-            .iter()
-            .chain(&k.known_opponent_hand)
-            .chain(&k.unknown)
-            .copied()
-            .collect();
+        let live: Vec<_> = v.own_hand.iter().chain(&k.known_opponent_hand).chain(&k.unknown).copied().collect();
         if live.len() + k.cleared.len() != 52 {
             return None;
         }
@@ -123,14 +105,7 @@ impl ObsKey {
         // House has no rank exclusions based on a public pickup/gamble.
         // For this conditional uniform model, any unknown card can occupy
         // any anonymous hidden/unknown hand slot.
-        Some(make_key(
-            ranks(&live),
-            ranks(&v.own_hand),
-            ranks(&k.known_opponent_hand),
-            own_hidden,
-            opp_hidden,
-            k.unknown_opponent_hand,
-        ))
+        Some(make_key(ranks(&live), ranks(&v.own_hand), ranks(&k.known_opponent_hand), own_hidden, opp_hidden, k.unknown_opponent_hand))
     }
 }
 
@@ -138,10 +113,7 @@ impl ObsKey {
 /// ordering of unlike hand ranks; equal-rank identities keep relative order.
 fn action_id(a: &Action, hand: &[Card]) -> Option<u8> {
     match a {
-        Action::Play {
-            from: crate::bot::VisibleZone::Hand,
-            slots,
-        } => {
+        Action::Play { from: crate::bot::VisibleZone::Hand, slots } => {
             if hand.len() > 4 || slots.is_empty() {
                 return None;
             }
@@ -164,11 +136,7 @@ fn action_id(a: &Action, hand: &[Card]) -> Option<u8> {
 fn continuation(menu: &[Action], own: &[Card]) -> Option<Action> {
     menu.iter()
         .filter_map(|a| {
-            let Action::Play {
-                from: crate::bot::VisibleZone::Hand,
-                slots,
-            } = a
-            else {
+            let Action::Play { from: crate::bot::VisibleZone::Hand, slots } = a else {
                 return None;
             };
             let low = slots.iter().map(|&i| own[i].rank).min()?;
@@ -177,16 +145,7 @@ fn continuation(menu: &[Action], own: &[Card]) -> Option<Action> {
         .min_by_key(|(key, _)| *key)
         .map(|(_, a)| a)
         .cloned()
-        .or_else(|| {
-            menu.iter()
-                .find(|a| {
-                    matches!(
-                        a,
-                        Action::RevealBlind { slot: 0 } | Action::PickUp | Action::Pass
-                    )
-                })
-                .cloned()
-        })
+        .or_else(|| menu.iter().find(|a| matches!(a, Action::RevealBlind { slot: 0 } | Action::PickUp | Action::Pass)).cloned())
 }
 
 pub struct Table {
@@ -204,16 +163,9 @@ pub struct Lookup {
 fn cmp(key: ObsKey, other: ObsKey) -> std::cmp::Ordering {
     // First group sorted live-rank multisets; this makes checkpoints
     // disjoint and allows concatenation without merging all rows in RAM.
-    live_order(key.live())
-        .cmp(&live_order(other.live()))
-        .then_with(|| key.hash().cmp(&other.hash()))
-        .then_with(|| key.cmp(&other))
+    live_order(key.live()).cmp(&live_order(other.live())).then_with(|| key.hash().cmp(&other.hash())).then_with(|| key.cmp(&other))
 }
-fn find_row(
-    bytes: &[u8],
-    key: ObsKey,
-    compare: impl Fn(ObsKey, ObsKey) -> std::cmp::Ordering,
-) -> Option<usize> {
+fn find_row(bytes: &[u8], key: ObsKey, compare: impl Fn(ObsKey, ObsKey) -> std::cmp::Ordering) -> Option<usize> {
     let mut lo = 0usize;
     let mut hi = bytes.len() / ROW_LEN;
     while lo < hi {
@@ -245,10 +197,7 @@ impl Table {
         for row in data.chunks_exact(ROW_LEN) {
             let key = ObsKey(row[..KEY_LEN].try_into().unwrap());
             let value = u16::from_le_bytes([row[KEY_LEN], row[KEY_LEN + 1]]);
-            if value > POINT * 2
-                || !matches!(row[KEY_LEN+2], 1..=15 | 16..=19 | PASS)
-                || prev.is_some_and(|p| cmp(p, key).is_ge())
-            {
+            if value > POINT * 2 || !matches!(row[KEY_LEN+2], 1..=15 | 16..=19 | PASS) || prev.is_some_and(|p| cmp(p, key).is_ge()) {
                 return Err("invalid or duplicate row");
             }
             prev = Some(key);
@@ -268,11 +217,7 @@ impl Table {
         let i = find_row(data, key, cmp)? + KEY_LEN;
         let points = u16::from_le_bytes([data[i], data[i + 1]]);
         let id = data[i + 2];
-        let action = v
-            .legal_actions
-            .iter()
-            .find(|a| action_id(a, &v.own_hand) == Some(id))?
-            .clone();
+        let action = v.legal_actions.iter().find(|a| action_id(a, &v.own_hand) == Some(id))?.clone();
         Some(Lookup { points, action })
     }
 }
@@ -282,11 +227,7 @@ impl Table {
 pub fn evaluate_observation(v: &Observation) -> Option<Lookup> {
     let key = ObsKey::from_observation(v)?;
     let (points, id) = evaluate(key, &mut Stats::default());
-    let action = v
-        .legal_actions
-        .iter()
-        .find(|a| action_id(a, &v.own_hand) == Some(id))?
-        .clone();
+    let action = v.legal_actions.iter().find(|a| action_id(a, &v.own_hand) == Some(id))?.clone();
     Some(Lookup { points, action })
 }
 
@@ -334,32 +275,17 @@ fn worlds(key: ObsKey, mut f: impl FnMut(Game)) {
     let opp_unknown = usize::from((key.shape() >> 6) & 7);
     permutations(&mut remaining, 0, &mut |rest| {
         let unknown_hand = &rest[..opp_unknown];
-        if unknown_hand
-            .windows(2)
-            .any(|p| p[0].deck_index() > p[1].deck_index())
-        {
+        if unknown_hand.windows(2).any(|p| p[0].deck_index() > p[1].deck_index()) {
             return;
         }
-        let mut opp_hand: Vec<_> = known
-            .iter()
-            .copied()
-            .chain(unknown_hand.iter().copied())
-            .collect();
+        let mut opp_hand: Vec<_> = known.iter().copied().chain(unknown_hand.iter().copied()).collect();
         let hidden = &rest[opp_unknown..];
         assert_eq!(hidden.len(), hidden_own + hidden_opp);
         permutations(&mut opp_hand, 0, &mut |opp| {
             let mut g = Game {
                 players: [
-                    Player {
-                        hand: own.clone(),
-                        open: Vec::new(),
-                        hidden: hidden[..hidden_own].to_vec(),
-                    },
-                    Player {
-                        hand: opp.to_vec(),
-                        open: Vec::new(),
-                        hidden: hidden[hidden_own..].to_vec(),
-                    },
+                    Player { hand: own.clone(), open: Vec::new(), hidden: hidden[..hidden_own].to_vec() },
+                    Player { hand: opp.to_vec(), open: Vec::new(), hidden: hidden[hidden_own..].to_vec() },
                 ],
                 stock: Vec::new(),
                 pile: Vec::new(),
@@ -372,7 +298,8 @@ fn worlds(key: ObsKey, mut f: impl FnMut(Game)) {
                 discarded: discarded.clone(),
                 memory: Default::default(),
                 setup_stacked: false,
-                empty_slots: 0, setup_extras: Vec::new(),
+                empty_slots: 0,
+                setup_extras: Vec::new(),
                 observer_setup: None,
                 rng: 0,
                 forced_lead: None,
@@ -382,11 +309,7 @@ fn worlds(key: ObsKey, mut f: impl FnMut(Game)) {
             };
             g.memory.picked_up(1, &known);
             // After a clear, no position with the new complement occurred before.
-            g.record_public(PublicEvent::Cleared {
-                seat: 0,
-                reason: crate::bot::ClearReason::Ten,
-                count: 1,
-            });
+            g.record_public(PublicEvent::Cleared { seat: 0, reason: crate::bot::ClearReason::Ten, count: 1 });
             g.record_endgame_position();
             f(g);
         });
@@ -408,8 +331,7 @@ fn play_out(mut g: Game, action: &Action) -> (u32, usize) {
             return (1, steps);
         }
         let menu = g.legal_actions();
-        let next =
-            continuation(&menu, &g.players[g.turn].hand).expect("live menu has a policy action");
+        let next = continuation(&menu, &g.players[g.turn].hand).expect("live menu has a policy action");
         assert!(g.apply_action(&next));
         steps += 1;
     }
@@ -432,10 +354,7 @@ fn evaluate(key: ObsKey, stats: &mut Stats) -> (u16, u8) {
     worlds(key, |g| {
         let menu = g.legal_actions();
         assert!(!menu.is_empty());
-        let mut ids: Vec<_> = menu
-            .into_iter()
-            .map(|a| (action_id(&a, &g.players[0].hand).expect("encodable"), a))
-            .collect();
+        let mut ids: Vec<_> = menu.into_iter().map(|a| (action_id(&a, &g.players[0].hand).expect("encodable"), a)).collect();
         ids.sort_unstable_by_key(|(id, _)| *id);
         let sums = totals.get_or_insert_with(|| ids.iter().map(|(id, _)| (*id, 0)).collect());
         assert_eq!(sums.len(), ids.len());
@@ -448,11 +367,7 @@ fn evaluate(key: ObsKey, stats: &mut Stats) -> (u16, u8) {
         }
         count += 1;
     });
-    let (id, score) = totals
-        .expect("at least one world")
-        .into_iter()
-        .max_by_key(|(id, s)| (*s, std::cmp::Reverse(*id)))
-        .unwrap();
+    let (id, score) = totals.expect("at least one world").into_iter().max_by_key(|(id, s)| (*s, std::cmp::Reverse(*id))).unwrap();
     stats.worlds += count as usize;
     let val = ((score * u32::from(POINT) + count / 2) / count) as u16;
     stats.values[match val {
@@ -469,10 +384,7 @@ fn evaluate(key: ObsKey, stats: &mut Stats) -> (u16, u8) {
 pub fn rank_groups(max: usize) -> Vec<u32> {
     fn visit(min: usize, len: usize, cards: &mut Vec<Card>, groups: &mut Vec<u32>) {
         if cards.len() == len {
-            if cards
-                .iter()
-                .any(|c| !matches!(c.rank, Rank::Two | Rank::Ten | Rank::Ace))
-            {
+            if cards.iter().any(|c| !matches!(c.rank, Rank::Two | Rank::Ten | Rank::Ace)) {
                 groups.push(ranks(cards));
             }
             return;
@@ -529,14 +441,7 @@ fn group_keys(live: u32) -> BTreeSet<ObsKey> {
         if our_hidden + their_hidden == 0 && unknown_n > 0 {
             continue;
         }
-        keys.insert(make_key(
-            live,
-            ranks(&own),
-            ranks(&known),
-            our_hidden,
-            their_hidden,
-            unknown_n,
-        ));
+        keys.insert(make_key(live, ranks(&own), ranks(&known), our_hidden, their_hidden, unknown_n));
     }
     keys
 }
@@ -549,9 +454,7 @@ fn keyset(max: usize) -> impl Iterator<Item = ObsKey> {
 /// Exactly one ordered shard. The caller must pass consecutive groups
 /// from rank_groups(max); independent ranges concatenate canonically.
 pub fn generate_rows(groups: &[u32]) -> (Vec<u8>, Stats) {
-    assert!(groups
-        .windows(2)
-        .all(|p| live_order(p[0]) < live_order(p[1])));
+    assert!(groups.windows(2).all(|p| live_order(p[0]) < live_order(p[1])));
     let mut bytes = Vec::new();
     let mut stats = Stats::default();
     for &live in groups {
@@ -626,14 +529,7 @@ mod tests {
             .collect()
     }
     fn key(live: &[u8], hand: &[u8], opp: &[u8], h0: usize, h1: usize, u: usize) -> ObsKey {
-        make_key(
-            ranks(&cards(live)),
-            ranks(&cards(hand)),
-            ranks(&cards(opp)),
-            h0,
-            h1,
-            u,
-        )
+        make_key(ranks(&cards(live)), ranks(&cards(hand)), ranks(&cards(opp)), h0, h1, u)
     }
     fn value(key: ObsKey) -> u16 {
         evaluate(key, &mut Stats::default()).0
@@ -657,18 +553,13 @@ mod tests {
         worlds(k2, |g| {
             let v = g.observation();
             assert_eq!(ObsKey::from_observation(&v), Some(k2));
-            assert!(v.legal_actions.contains(&Action::Play {
-                from: VisibleZone::Hand,
-                slots: vec![0, 1, 2, 3]
-            }));
+            assert!(v.legal_actions.contains(&Action::Play { from: VisibleZone::Hand, slots: vec![0, 1, 2, 3] }));
             let hit = evaluate_observation(&v).unwrap();
             assert!(v.legal_actions.contains(&hit.action));
         });
         assert!(rank_groups(5).iter().all(|&r| {
             let cards = unpack(r);
-            Rank::ALL
-                .iter()
-                .all(|k| cards.iter().filter(|x| *x == k).count() <= 4)
+            Rank::ALL.iter().all(|k| cards.iter().filter(|x| *x == k).count() <= 4)
         }));
     }
 
@@ -702,22 +593,9 @@ mod tests {
             count += 1;
             let v = g.observation();
             assert_eq!(ObsKey::from_observation(&v), Some(k));
-            assert_eq!(
-                v.legal_actions,
-                [
-                    Action::RevealBlind { slot: 0 },
-                    Action::RevealBlind { slot: 1 }
-                ]
-            );
+            assert_eq!(v.legal_actions, [Action::RevealBlind { slot: 0 }, Action::RevealBlind { slot: 1 }]);
             assets(&g);
-            assignments.insert(
-                g.players[0]
-                    .hidden
-                    .iter()
-                    .chain(&g.players[1].hand)
-                    .map(CardDeckIndex::idx)
-                    .collect::<Vec<_>>(),
-            );
+            assignments.insert(g.players[0].hidden.iter().chain(&g.players[1].hand).map(CardDeckIndex::idx).collect::<Vec<_>>());
         });
         assert_eq!(count, 12); // 3! anonymous placements × 2 opposing hand orders.
         assert_eq!(assignments.len(), count);
@@ -726,13 +604,8 @@ mod tests {
     }
 
     fn assets(g: &Game) {
-        let seen: BTreeSet<_> = g
-            .players
-            .iter()
-            .flat_map(|p| p.hand.iter().chain(&p.hidden))
-            .chain(&g.discarded)
-            .map(CardDeckIndex::idx)
-            .collect();
+        let seen: BTreeSet<_> =
+            g.players.iter().flat_map(|p| p.hand.iter().chain(&p.hidden)).chain(&g.discarded).map(CardDeckIndex::idx).collect();
         assert_eq!(seen.len(), 52);
     }
     struct CardDeckIndex;
@@ -754,19 +627,11 @@ mod tests {
         let g = real.unwrap();
         let v = g.observation();
         let (points, id) = evaluate(k, &mut Stats::default());
-        let mut bytes = [
-            MAGIC.as_slice(),
-            &1u32.to_le_bytes(),
-            &k.0,
-            &points.to_le_bytes(),
-            &[id],
-        ]
-        .concat();
+        let mut bytes = [MAGIC.as_slice(), &1u32.to_le_bytes(), &k.0, &points.to_le_bytes(), &[id]].concat();
         let table = Table::open(bytes.clone()).unwrap();
         let native = table.lookup(&v).unwrap();
         let mut other = g.clone();
-        let remap =
-            |c: Card| Card::new(c.rank, Suit::ALL[(c.suit.index() + c.rank.index() + 1) % 4]);
+        let remap = |c: Card| Card::new(c.rank, Suit::ALL[(c.suit.index() + c.rank.index() + 1) % 4]);
         for p in &mut other.players {
             p.hand = p.hand.iter().copied().map(remap).collect();
         }
@@ -777,39 +642,21 @@ mod tests {
         other.record_endgame_position();
         let ov = other.observation();
         let renamed = table.lookup(&ov).unwrap();
-        assert_eq!(
-            (renamed.points, &renamed.action),
-            (native.points, &native.action)
-        );
-        assert_eq!(
-            play_out(g.clone(), &native.action),
-            play_out(other, &renamed.action)
-        );
+        assert_eq!((renamed.points, &renamed.action), (native.points, &native.action));
+        assert_eq!(play_out(g.clone(), &native.action), play_out(other, &renamed.action));
 
         let mut reordered = g.clone();
         reordered.players[0].hand.swap(1, 2); // different-rank relocation
         let rv = reordered.observation();
         let alternate = table.lookup(&rv).unwrap();
         let find_slots = |a: &Action, hand: &[Card]| {
-            let Action::Play {
-                from: VisibleZone::Hand,
-                slots,
-            } = a
-            else {
-                panic!()
-            };
+            let Action::Play { from: VisibleZone::Hand, slots } = a else { panic!() };
             let mut cards: Vec<_> = slots.iter().map(|&i| hand[i].deck_index()).collect();
             cards.sort_unstable();
             cards
         };
-        assert_eq!(
-            find_slots(&alternate.action, &rv.own_hand),
-            find_slots(&native.action, &v.own_hand)
-        );
-        assert_eq!(
-            play_out(g, &native.action),
-            play_out(reordered, &alternate.action)
-        );
+        assert_eq!(find_slots(&alternate.action, &rv.own_hand), find_slots(&native.action, &v.own_hand));
+        assert_eq!(play_out(g, &native.action), play_out(reordered, &alternate.action));
         bytes[7] = 0;
         assert!(Table::open(bytes).is_err());
     }
@@ -834,25 +681,12 @@ mod tests {
         g.record_endgame_position();
         assert!(ObsKey::from_observation(&g.observation()).is_none());
         assert!(g.play(&[1]));
-        let table = Table::open(
-            [
-                MAGIC.as_slice(),
-                &1u32.to_le_bytes(),
-                &k.0,
-                &points.to_le_bytes(),
-                &[id],
-            ]
-            .concat(),
-        )
-        .unwrap();
+        let table = Table::open([MAGIC.as_slice(), &1u32.to_le_bytes(), &k.0, &points.to_le_bytes(), &[id]].concat()).unwrap();
         let actual = g.observation();
         assert_eq!(ObsKey::from_observation(&actual), Some(k));
         let result = table.lookup(&actual).unwrap();
         let direct = evaluate_observation(&actual).unwrap();
-        assert_eq!(
-            (result.points, &result.action),
-            (direct.points, &direct.action)
-        );
+        assert_eq!((result.points, &result.action), (direct.points, &direct.action));
         assert!(g.apply_action(&result.action));
         assert!(table.lookup(&g.observation()).is_none());
     }
@@ -869,10 +703,7 @@ mod tests {
         assert_eq!(find_row(&collided, left, tie), Some(0));
         assert_eq!(find_row(&collided, right, tie), Some(ROW_LEN));
         assert_eq!(find_row(&collided, c, tie), None);
-        assert_eq!(
-            find_row(&collided, c, |_, _| std::cmp::Ordering::Equal),
-            None
-        );
+        assert_eq!(find_row(&collided, c, |_, _| std::cmp::Ordering::Equal), None);
         let dupe = [MAGIC.as_slice(), &2u32.to_le_bytes(), &row(a), &row(a)].concat();
         assert!(Table::open(dupe).is_err());
     }
@@ -892,12 +723,7 @@ mod tests {
             let mut total = 0u32;
             worlds(k, |g| {
                 observed += 1;
-                let best = g
-                    .legal_actions()
-                    .iter()
-                    .map(|a| play_out(g.clone(), a).0)
-                    .max()
-                    .unwrap();
+                let best = g.legal_actions().iter().map(|a| play_out(g.clone(), a).0).max().unwrap();
                 total += best;
                 if true_remi.is_none() {
                     let a = continuation(&g.legal_actions(), &g.players[g.turn].hand).unwrap();
@@ -915,10 +741,7 @@ mod tests {
             }
         }
         let (witness, honest, illegally_informed) = witness.expect("a hidden strategy fork exists");
-        println!(
-            "key={:02X?}, honest={honest}, clairvoyant={illegally_informed}",
-            witness.0
-        );
+        println!("key={:02X?}, honest={honest}, clairvoyant={illegally_informed}", witness.0);
         let (g, a) = true_remi.expect("real endgame remi");
         assert!(g.winner.is_none() && !g.is_draw());
         assert_eq!(play_out(g, &a).0, 1);

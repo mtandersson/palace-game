@@ -24,8 +24,19 @@ pub enum Rank {
 impl Rank {
     pub const COUNT: usize = 13;
     pub const ALL: [Self; Self::COUNT] = [
-        Self::Two, Self::Three, Self::Four, Self::Five, Self::Six, Self::Seven,
-        Self::Eight, Self::Nine, Self::Ten, Self::Jack, Self::Queen, Self::King, Self::Ace,
+        Self::Two,
+        Self::Three,
+        Self::Four,
+        Self::Five,
+        Self::Six,
+        Self::Seven,
+        Self::Eight,
+        Self::Nine,
+        Self::Ten,
+        Self::Jack,
+        Self::Queen,
+        Self::King,
+        Self::Ace,
     ];
 
     /// Zero-based index in rank-indexed arrays and masks, in ascending order.
@@ -114,9 +125,7 @@ impl TryFrom<u8> for Rank {
     type Error = CardCodeError;
 
     fn try_from(code: u8) -> Result<Self, Self::Error> {
-        code.checked_sub(Self::Two.into())
-            .and_then(|i| Self::ALL.get(usize::from(i)).copied())
-            .ok_or(CardCodeError::Rank(code))
+        code.checked_sub(Self::Two.into()).and_then(|i| Self::ALL.get(usize::from(i)).copied()).ok_or(CardCodeError::Rank(code))
     }
 }
 
@@ -223,8 +232,7 @@ mod tests {
             assert_eq!(pair[0].successor(), Some(pair[1]));
         }
         assert_eq!(Rank::Ace.successor(), None);
-        assert_eq!(Rank::Jack.through(Rank::Ace).collect::<Vec<_>>(),
-            [Rank::Jack, Rank::Queen, Rank::King, Rank::Ace]);
+        assert_eq!(Rank::Jack.through(Rank::Ace).collect::<Vec<_>>(), [Rank::Jack, Rank::Queen, Rank::King, Rank::Ace]);
         assert_eq!(Rank::Ace.through(Rank::King).len(), 0);
         assert_eq!(Card::new(Rank::Jack, Suit::Hearts).to_string(), "J of hearts");
     }

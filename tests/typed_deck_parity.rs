@@ -1,9 +1,8 @@
-
 // Games seeded before the typed-deck change. Encode card identities explicitly
 // so Rust's Debug format and enum layout are not part of this fixture protocol.
-use palace::{Card, DealSize, Game, RuleSet};
 use palace::bot::{ClearReason, PublicEvent, RevealSource, VisibleZone};
 use palace::counting::Concealed;
+use palace::{Card, DealSize, Game, RuleSet};
 
 fn snapshot(game: &Game, digest: &mut u64) {
     fn push(digest: &mut u64, byte: u8) {
@@ -94,7 +93,6 @@ fn seeded_game(rules: RuleSet, size: DealSize, seed: u64) -> (u64, usize) {
 
 #[test]
 fn seeded_deals_rules_bots_and_counting_keep_legacy_behavior() {
-
     // Generated against 4199122, before Rank/Suit became typed. Each tuple
     // freezes the full identity/observation trace and its terminal move count.
     for (rules, size, seed, expected) in [

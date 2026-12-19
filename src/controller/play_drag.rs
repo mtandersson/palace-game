@@ -29,14 +29,11 @@ pub(super) struct Grab {
 
 impl Grab {
     pub(super) fn hides(&self, who: usize, zone: Zone, index: usize) -> bool {
-        who == 0 && zone == self.zone
-            && self.move_.as_ref().is_some_and(|m| m.cards.iter().any(|c| c.index == index))
+        who == 0 && zone == self.zone && self.move_.as_ref().is_some_and(|m| m.cards.iter().any(|c| c.index == index))
     }
 
     pub(super) fn preview(&self, pointer: Vec2) -> DragView {
-        let cards = self.move_.iter()
-            .flat_map(|m| m.cards.iter().map(|c| (pointer + c.offset, c.face)))
-            .collect();
+        let cards = self.move_.iter().flat_map(|m| m.cards.iter().map(|c| (pointer + c.offset, c.face))).collect();
         DragView { target_area: self.move_.as_ref().map(|_| box_rect(PILE)), cards }
     }
 
@@ -49,21 +46,30 @@ impl Grab {
     }
 
     fn commit(self, t: &mut Table, pointer: Vec2, now: f64) {
-        let Some(m) = self.move_ else { return; };
-        if !box_rect(PILE).contains(pointer) || self.zone != t.game.zone() { return; }
+        let Some(m) = self.move_ else {
+            return;
+        };
+        if !box_rect(PILE).contains(pointer) || self.zone != t.game.zone() {
+            return;
+        }
         let hidden = self.zone == Zone::Hidden;
         // Recheck legality at drop. For hidden cards this tests zone/slot
         // only; the engine makes the blind reveal at the actual play.
-        if (hidden && !t.game.can_play(m.top))
-            || (!hidden && t.game.selected_top(&m.selection).is_none()) { return; }
+        if (hidden && !t.game.can_play(m.top)) || (!hidden && t.game.selected_top(&m.selection).is_none()) {
+            return;
+        }
         t.selected = if hidden { Vec::new() } else { m.selection };
         t.play(hidden.then_some(m.top), now);
         if let Some(f) = &mut t.flight {
             let at = |c: &HeldCard| pointer + c.offset;
-            if let Some(top) = m.cards.iter().find(|c| c.index == m.top) { f.from = at(top); }
+            if let Some(top) = m.cards.iter().find(|c| c.index == m.top) {
+                f.from = at(top);
+            }
             // Reuse the engine's exact landing order, including for runs.
             for (p, face) in &mut f.leading {
-                if let Some(c) = m.cards.iter().find(|c| c.face == Some(*face)) { *p = at(c); }
+                if let Some(c) = m.cards.iter().find(|c| c.face == Some(*face)) {
+                    *p = at(c);
+                }
             }
         }
     }
@@ -79,23 +85,23 @@ impl Table {
         let i = self.own_card_at(zone, m)?;
         // A marked member means the player is moving that selection.
         // Never silently play one card out of an incomplete run.
-        let selection = if zone != Zone::Hidden && self.selected.contains(&i) {
-            self.selected.clone()
-        } else { vec![i] };
-        let top = if zone == Zone::Hidden { self.game.can_play(i).then_some(i) }
-            else { self.game.selected_top(&selection) };
+        let selection = if zone != Zone::Hidden && self.selected.contains(&i) { self.selected.clone() } else { vec![i] };
+        let top = if zone == Zone::Hidden { self.game.can_play(i).then_some(i) } else { self.game.selected_top(&selection) };
         let move_ = top.map(|top| {
             let points = self.zone_row(0, zone);
             let player = &self.game.players[0];
-            let mut cards: Vec<_> = selection.iter().map(|&index| {
-                let lift = if zone != Zone::Hidden && self.selected.contains(&index) { 8. } else { 0. };
-                let face = match zone {
-                    Zone::Open => Some(player.open[index]),
-                    Zone::Hand => Some(player.hand[index]),
-                    Zone::Hidden => None,
-                };
-                HeldCard { index, offset: points[index] - vec2(0., lift) - m, face }
-            }).collect();
+            let mut cards: Vec<_> = selection
+                .iter()
+                .map(|&index| {
+                    let lift = if zone != Zone::Hidden && self.selected.contains(&index) { 8. } else { 0. };
+                    let face = match zone {
+                        Zone::Open => Some(player.open[index]),
+                        Zone::Hand => Some(player.hand[index]),
+                        Zone::Hidden => None,
+                    };
+                    HeldCard { index, offset: points[index] - vec2(0., lift) - m, face }
+                })
+                .collect();
             // The clicked card remains visibly under the pointer if the
             // hand fan overlaps. Flights use the independent engine order.
             cards.sort_by_key(|card| card.index == i);
@@ -105,8 +111,7 @@ impl Table {
     }
 
     pub(super) fn play_pointer(&mut self, m: Vec2, press: bool, down: bool, release: bool, now: f64) {
-        if self.help || self.game.setup || self.game.turn != 0
-            || self.game.is_finished() || self.in_motion(now) {
+        if self.help || self.game.setup || self.game.turn != 0 || self.game.is_finished() || self.in_motion(now) {
             self.play_grab = None;
             return;
         }
@@ -117,11 +122,16 @@ impl Table {
                 return;
             }
         }
-        let Some(mut grab) = self.play_grab.take() else { return; };
+        let Some(mut grab) = self.play_grab.take() else {
+            return;
+        };
         grab.dragged |= m.distance(grab.press) >= DRAG_THRESHOLD;
         if release {
-            if grab.dragged { grab.commit(self, m, now); }
-            else { self.click_in_play(grab.press, false, now); }
+            if grab.dragged {
+                grab.commit(self, m, now);
+            } else {
+                self.click_in_play(grab.press, false, now);
+            }
         } else if down {
             self.play_grab = Some(grab);
         }
@@ -130,12 +140,14 @@ impl Table {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::input::Input;
+    use super::*;
     use crate::STOCK;
     use palace::{Game, RuleSet};
 
-    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
 
     fn table(rules: RuleSet, reduced: bool) -> Table {
         let mut t = Table::new(0., reduced);
@@ -187,7 +199,9 @@ mod tests {
             if !reduced {
                 assert_eq!(t.flight.as_ref().unwrap().from, PILE);
                 assert_eq!(t.frame(drop, 1.2).pile, (1, Some(c(4, 3))));
-            } else { assert!(t.flight.is_none()); }
+            } else {
+                assert!(t.flight.is_none());
+            }
 
             let mut t = table(RuleSet::Standard, reduced);
             let tap = t.hand_row(0)[1] + vec2(20., 25.);

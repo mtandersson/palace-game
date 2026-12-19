@@ -20,7 +20,9 @@ pub fn reserves_measured(view: &Observation, fallback: &Action) -> (Option<Actio
 }
 
 fn choose(view: &Observation, fallback: &Action, budget: &mut Budget) -> Option<Action> {
-    if view.legal_actions.len() < 2 { return None; }
+    if view.legal_actions.len() < 2 {
+        return None;
+    }
     let preferred = view.legal_actions.iter().position(|a| a == fallback)?;
     let worlds = public_worlds(view)?;
     let mut actions = view.legal_actions.clone();
@@ -28,14 +30,15 @@ fn choose(view: &Observation, fallback: &Action, budget: &mut Budget) -> Option<
 
     // Every proof must work in EVERY compatible world, and after each
     // action our policy may branch only on actual public observations.
-    if finishes(&worlds[0], &actions[0]) { return None; }
+    if finishes(&worlds[0], &actions[0]) {
+        return None;
+    }
     if let Some(win) = actions.iter().find(|action| finishes(&worlds[0], action)) {
         return Some(win.clone());
     }
     for depth in 2..=MAX_DEPTH {
         for action in &actions {
-            let children = worlds.iter().map(|world| budget.child(world, action))
-                .collect::<Result<Vec<_>, _>>().ok()?;
+            let children = worlds.iter().map(|world| budget.child(world, action)).collect::<Result<Vec<_>, _>>().ok()?;
             if children_win(children, view.seat, depth - 1, budget).ok()? {
                 return (action != fallback).then(|| action.clone());
             }
@@ -50,26 +53,43 @@ fn choose(view: &Observation, fallback: &Action, budget: &mut Budget) -> Option<
 // from forced pickups, so considering all permutations is conservative.
 fn public_worlds(view: &Observation) -> Option<Vec<Game>> {
     let k = &view.card_knowledge;
-    if view.rules != RuleSet::House || !matches!(view.phase, Phase::Play(_))
-        || view.winner.is_some() || view.seat > 1 || view.stock_count != 0 || k.stock_count != 0
+    if view.rules != RuleSet::House
+        || !matches!(view.phase, Phase::Play(_))
+        || view.winner.is_some()
+        || view.seat > 1
+        || view.stock_count != 0
+        || k.stock_count != 0
         || k.hidden_count != view.players.each_ref().map(|p| p.hidden_count)
-        || k.hidden_count == [0, 0] || k.unknown.is_empty() || k.unknown.len() > MAX_UNKNOWN
+        || k.hidden_count == [0, 0]
+        || k.unknown.is_empty()
+        || k.unknown.len() > MAX_UNKNOWN
         || k.unknown.len() != k.unknown_opponent_hand + k.hidden_count.iter().sum::<usize>()
         || view.own_hand.len() != view.players[view.seat].hand_count
         || k.known_opponent_hand.len() + k.unknown_opponent_hand != view.players[1 - view.seat].hand_count
-        || k.cleared.len() != view.discarded_count || k.pile != view.pile
+        || k.cleared.len() != view.discarded_count
+        || k.pile != view.pile
     {
         return None;
     }
     let mut mask = 0u64;
-    for card in view.own_hand.iter().chain(&k.known_opponent_hand).chain(&k.unknown)
-        .chain(view.players.iter().flat_map(|p| &p.open)).chain(&view.pile).chain(&k.cleared)
+    for card in view
+        .own_hand
+        .iter()
+        .chain(&k.known_opponent_hand)
+        .chain(&k.unknown)
+        .chain(view.players.iter().flat_map(|p| &p.open))
+        .chain(&view.pile)
+        .chain(&k.cleared)
     {
         let bit = 1u64 << card.deck_index();
-        if mask & bit != 0 { return None; }
+        if mask & bit != 0 {
+            return None;
+        }
         mask |= bit;
     }
-    if mask.count_ones() as usize != Card::DECK_SIZE { return None; }
+    if mask.count_ones() as usize != Card::DECK_SIZE {
+        return None;
+    }
 
     let mut worlds = Vec::new();
     permutations(&mut k.unknown.clone(), 0, &mut |cards| {
@@ -86,11 +106,26 @@ fn public_worlds(view: &Observation) -> Option<Vec<Game>> {
         other.extend_from_slice(hand);
 
         worlds.push(Game {
-            players, stock: Vec::new(), pile: view.pile.clone(),
-            turn: view.seat, winner: None, setup: false, last_card: None, rules: RuleSet::House,
-            deal_size: DealSize::STANDARD, discarded: k.cleared.clone(), memory: Default::default(),
-            setup_stacked: false, empty_slots: 0, setup_extras: Vec::new(), observer_setup: None, rng: 0,
-            forced_lead: None, stock_relead: false, history: Default::default(), repetitions: Default::default(),
+            players,
+            stock: Vec::new(),
+            pile: view.pile.clone(),
+            turn: view.seat,
+            winner: None,
+            setup: false,
+            last_card: None,
+            rules: RuleSet::House,
+            deal_size: DealSize::STANDARD,
+            discarded: k.cleared.clone(),
+            memory: Default::default(),
+            setup_stacked: false,
+            empty_slots: 0,
+            setup_extras: Vec::new(),
+            observer_setup: None,
+            rng: 0,
+            forced_lead: None,
+            stock_relead: false,
+            history: Default::default(),
+            repetitions: Default::default(),
         });
     });
     // Exact root slot order is preserved for our own hand and both
@@ -100,11 +135,16 @@ fn public_worlds(view: &Observation) -> Option<Vec<Game>> {
 }
 
 fn permutations<F: FnMut(&[Card])>(cards: &mut [Card], at: usize, emit: &mut F) {
-    if at == cards.len() { emit(cards); return; }
+    if at == cards.len() {
+        emit(cards);
+        return;
+    }
     for i in at..cards.len() {
         // Suits never matter to the game rules or the public rank
         // projection. Equal ranks cannot add another slot hypothesis.
-        if (at..i).any(|j| cards[j].rank == cards[i].rank) { continue; }
+        if (at..i).any(|j| cards[j].rank == cards[i].rank) {
+            continue;
+        }
         cards.swap(at, i);
         permutations(cards, at + 1, emit);
         cards.swap(at, i);
@@ -122,7 +162,9 @@ struct Cutoff;
 
 impl Budget {
     fn child(&mut self, world: &Game, action: &Action) -> Result<Game, Cutoff> {
-        if self.left == 0 { return Err(Cutoff); }
+        if self.left == 0 {
+            return Err(Cutoff);
+        }
         if !crate::hard_bot::search::incumbent_has_time() {
             self.watchdog = true;
             return Err(Cutoff);
@@ -133,7 +175,9 @@ impl Budget {
         }
         self.left -= 1;
         let mut child = world.clone();
-        if !child.apply_action(action) { return Err(Cutoff); }
+        if !child.apply_action(action) {
+            return Err(Cutoff);
+        }
         child.history.clear();
         Ok(child)
     }
@@ -196,39 +240,54 @@ fn children_win(children: Vec<Game>, seat: usize, depth: usize, budget: &mut Bud
         groups.entry(Visible::after(&world, seat)).or_default().push(world);
     }
     for worlds in groups.values() {
-        if !force_win(worlds, seat, depth, budget)? { return Ok(false); }
+        if !force_win(worlds, seat, depth, budget)? {
+            return Ok(false);
+        }
     }
     Ok(true)
 }
 
 fn force_win(worlds: &[Game], seat: usize, depth: usize, budget: &mut Budget) -> Result<bool, Cutoff> {
     let root = &worlds[0];
-    if let Some(winner) = root.winner { return Ok(winner == seat); }
-    if depth == 0 || root.is_draw() { return Ok(false); }
+    if let Some(winner) = root.winner {
+        return Ok(winner == seat);
+    }
+    if depth == 0 || root.is_draw() {
+        return Ok(false);
+    }
 
     if root.turn == seat {
         // The entire legal menu depends only on the observer's visible
         // ranks, public pile and reserve counts. No action may depend
         // on which world happened to supply its hidden card assignment.
         for action in root.legal_actions() {
-            if finishes(root, &action) { return Ok(true); }
-            let children = worlds.iter().map(|world| budget.child(world, &action))
-                .collect::<Result<Vec<_>, _>>()?;
-            if children_win(children, seat, depth - 1, budget)? { return Ok(true); }
+            if finishes(root, &action) {
+                return Ok(true);
+            }
+            let children = worlds.iter().map(|world| budget.child(world, &action)).collect::<Result<Vec<_>, _>>()?;
+            if children_win(children, seat, depth - 1, budget)? {
+                return Ok(true);
+            }
         }
         Ok(false)
     } else {
-        if depth == 1 { return Ok(false); }
+        if depth == 1 {
+            return Ok(false);
+        }
         // Give the adversary any legal reply in every world. Branch
         // only if distinct public evidence lets US tell replies apart.
         let mut children = Vec::new();
         for world in worlds {
             for action in world.legal_actions() {
-                if finishes(world, &action) { return Ok(false); }
+                if finishes(world, &action) {
+                    return Ok(false);
+                }
                 children.push(budget.child(world, &action)?);
             }
         }
-        if children.is_empty() { return Ok(false); }
+        if children.is_empty() {
+            return Ok(false);
+        }
         children_win(children, seat, depth - 1, budget)
     }
 }
@@ -246,10 +305,13 @@ mod tests {
         g.stock.clear();
         g.discarded = Card::deck().collect();
         let mut take = |ranks: &[u8]| -> Vec<Card> {
-            ranks.iter().map(|rank| {
-                let i = g.discarded.iter().position(|card| u8::from(card.rank) == *rank).unwrap();
-                g.discarded.remove(i)
-            }).collect()
+            ranks
+                .iter()
+                .map(|rank| {
+                    let i = g.discarded.iter().position(|card| u8::from(card.rank) == *rank).unwrap();
+                    g.discarded.remove(i)
+                })
+                .collect()
         };
         g.players[0].hand = take(mine);
         g.players[1].hand = take(theirs);
@@ -315,7 +377,9 @@ mod tests {
                 let mut g = Game::with_rules(deal, RuleSet::House, DealSize::new(size).unwrap());
                 g.start();
                 for _ in 0..512 {
-                    if g.is_finished() { break; }
+                    if g.is_finished() {
+                        break;
+                    }
                     let v = g.observation();
                     let a = heuristic.choose(&v).unwrap();
                     considers += usize::from(v.legal_actions.len() >= 2 && public_worlds(&v).is_some());

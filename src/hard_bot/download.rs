@@ -27,29 +27,33 @@ pub enum Status {
 
 pub fn start() -> mpsc::Receiver<Status> {
     let (tx, rx) = mpsc::channel();
-    if std::env::var_os("PALACE_TABLEBASE").is_some()
-        || std::env::var_os("PALACE_TABLEBASE_DOWNLOAD").as_deref() == Some("0".as_ref())
-    {
+    if std::env::var_os("PALACE_TABLEBASE").is_some() || std::env::var_os("PALACE_TABLEBASE_DOWNLOAD").as_deref() == Some("0".as_ref()) {
         return rx;
     }
     let failure = tx.clone();
-    if std::thread::Builder::new().name("palace-table".into()).spawn(move || {
-        if Path::new(DEFAULT_TABLEBASE).is_file() || TABLE.get().is_some() {
-            return;
-        }
-        let report = |s| { let _ = tx.send(s); };
-        report(Status::Checking);
-        match load(&report) {
-            Ok(table) => {
-                let _ = TABLE.set(Mutex::new(table));
-                report(Status::Ready);
+    if std::thread::Builder::new()
+        .name("palace-table".into())
+        .spawn(move || {
+            if Path::new(DEFAULT_TABLEBASE).is_file() || TABLE.get().is_some() {
+                return;
             }
-            Err(err) => {
-                eprintln!("Optional move table unavailable: {}", err.kind());
-                report(Status::Unavailable);
+            let report = |s| {
+                let _ = tx.send(s);
+            };
+            report(Status::Checking);
+            match load(&report) {
+                Ok(table) => {
+                    let _ = TABLE.set(Mutex::new(table));
+                    report(Status::Ready);
+                }
+                Err(err) => {
+                    eprintln!("Optional move table unavailable: {}", err.kind());
+                    report(Status::Unavailable);
+                }
             }
-        }
-    }).is_err() {
+        })
+        .is_err()
+    {
         let _ = failure.send(Status::Unavailable);
     }
     rx
@@ -69,7 +73,8 @@ fn load(report: &impl Fn(Status)) -> io::Result<PackedFile> {
         .timeout_connect(Some(Duration::from_secs(12)))
         .timeout_recv_body(Some(Duration::from_secs(30)))
         .timeout_global(Some(Duration::from_secs(1800)))
-        .build().new_agent();
+        .build()
+        .new_agent();
     let mut response = agent.get(URL).call().map_err(io::Error::other)?;
     if response.status() != 200 {
         return Err(io::Error::other("unexpected response"));
@@ -97,23 +102,21 @@ fn verified(path: &Path, size: u64, hash: &str) -> io::Result<File> {
     Ok(file)
 }
 
-fn install(
-    mut source: impl Read,
-    path: &Path,
-    size: u64,
-    hash: &str,
-    report: &impl Fn(Status),
-) -> io::Result<File> {
+fn install(mut source: impl Read, path: &Path, size: u64, hash: &str, report: &impl Fn(Status)) -> io::Result<File> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     let mut buffer = [0; 65536];
     let mut count = 0;
     let mut digest = Sha256::new();
     loop {
         let n = source.read(&mut buffer)?;
-        if n == 0 { break; }
+        if n == 0 {
+            break;
+        }
         let previous = count;
         count += n as u64;
-        if count > size { return Err(io::Error::other("excess data")); }
+        if count > size {
+            return Err(io::Error::other("excess data"));
+        }
         digest.update(&buffer[..n]);
         tmp.write_all(&buffer[..n])?;
         if count * 100 / size != previous * 100 / size {

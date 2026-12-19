@@ -18,9 +18,7 @@ impl Repetitions {
 // Do not add a transcript of concealed cards to diagnostics.
 impl fmt::Debug for Repetitions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Repetitions")
-            .field("drawn", &self.drawn)
-            .finish_non_exhaustive()
+        f.debug_struct("Repetitions").field("drawn", &self.drawn).finish_non_exhaustive()
     }
 }
 
@@ -41,11 +39,10 @@ impl Position {
     fn of(game: &Game) -> Self {
         // One bit per physical card in the unique 52-card deck. A pickup
         // can reorder a hand without changing which cards the seat holds.
-        let hands = game.players.each_ref().map(|p| {
-            p.hand.iter().fold(0u64, |set, c| {
-                set | (1 << (c.suit.index() * Rank::COUNT + c.rank.index()))
-            })
-        });
+        let hands = game
+            .players
+            .each_ref()
+            .map(|p| p.hand.iter().fold(0u64, |set, c| set | (1 << (c.suit.index() * Rank::COUNT + c.rank.index()))));
         Self {
             turn: game.turn,
             forced_lead: game.forced_lead,
@@ -61,11 +58,7 @@ impl Game {
     /// Once per settled decision boundary, including the action that
     /// exhausts the stock. Reveals resolve as a play OR a pickup, not both.
     pub(super) fn record_endgame_position(&mut self) {
-        if self.rules != RuleSet::House
-            || self.setup
-            || !self.stock.is_empty()
-            || self.is_finished()
-        {
+        if self.rules != RuleSet::House || self.setup || !self.stock.is_empty() || self.is_finished() {
             return;
         }
         let position = Position::of(self);
@@ -95,11 +88,7 @@ mod tests {
         game.stock = vec![card(8)];
         game.pile = vec![card(9)];
         game.players = [
-            Player {
-                hand: vec![card(3), card(4)],
-                open: vec![card(11), card(12)],
-                hidden: vec![card(13), card(14)],
-            },
+            Player { hand: vec![card(3), card(4)], open: vec![card(11), card(12)], hidden: vec![card(13), card(14)] },
             Player {
                 hand: vec![card(7), card(5)],
                 open: vec![card(2), card(6)],
@@ -110,20 +99,14 @@ mod tests {
             .filter(|c| {
                 !game.stock.contains(c)
                     && !game.pile.contains(c)
-                    && game.players.iter().all(|p| {
-                        !p.hand.contains(c) && !p.open.contains(c) && !p.hidden.contains(c)
-                    })
+                    && game.players.iter().all(|p| !p.hand.contains(c) && !p.open.contains(c) && !p.hidden.contains(c))
             })
             .collect();
         game
     }
 
     fn visits(game: &Game) -> u8 {
-        game.repetitions
-            .counts
-            .get(&Position::of(game))
-            .copied()
-            .unwrap_or(0)
+        game.repetitions.counts.get(&Position::of(game)).copied().unwrap_or(0)
     }
 
     #[test]
@@ -140,15 +123,8 @@ mod tests {
                 let action = if rank == 0 {
                     Action::PickUp
                 } else {
-                    let slot = g.players[g.turn]
-                        .hand
-                        .iter()
-                        .position(|c| *c == card(rank))
-                        .unwrap();
-                    Action::Play {
-                        from: VisibleZone::Hand,
-                        slots: vec![slot],
-                    }
+                    let slot = g.players[g.turn].hand.iter().position(|c| *c == card(rank)).unwrap();
+                    Action::Play { from: VisibleZone::Hand, slots: vec![slot] }
                 };
                 assert!(g.observation().legal_actions.contains(&action));
                 assert!(g.apply_action(&action));
@@ -250,14 +226,8 @@ mod tests {
         let mut g = Game::with_rules(0, RuleSet::House, DealSize::STANDARD);
         g.setup = false;
         g.stock.clear();
-        g.players[0] = Player {
-            hand: vec![card(2)],
-            ..Player::default()
-        };
-        g.players[1] = Player {
-            hand: vec![card(3)],
-            ..Player::default()
-        };
+        g.players[0] = Player { hand: vec![card(2)], ..Player::default() };
+        g.players[1] = Player { hand: vec![card(3)], ..Player::default() };
         assert!(g.pass());
         assert_eq!(visits(&g), 1);
         assert!(g.play(&[0]));
