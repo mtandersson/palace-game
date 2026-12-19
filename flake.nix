@@ -20,7 +20,8 @@
             # Only the game: the tablebase and RL benchmark tools are for development.
             cargoBuildFlags = [ "--bin" "palace" ];
             nativeBuildInputs = [ pkgs.makeWrapper pkgs.pkg-config ];
-            buildInputs = [ pkgs.zstd ];
+            # TLS for the move table download links the system AWS-LC.
+            buildInputs = [ pkgs.zstd pkgs.aws-lc ];
             postInstall = ''
               wrapProgram "$out/bin/palace" \
                 --prefix LD_LIBRARY_PATH : "/run/opengl-driver/lib:${pkgs.lib.makeLibraryPath (with pkgs; [ libglvnd libx11 libxi libxkbcommon alsa-lib ])}"
