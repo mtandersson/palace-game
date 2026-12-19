@@ -10,6 +10,7 @@ Path(sys.argv[1]).write_bytes(plistlib.dumps({
     "CFBundleName": "Palace",
     "CFBundleExecutable": "Palace",
     "CFBundlePackageType": "APPL",
+    "CFBundleIconFile": "Palace",
     "CFBundleShortVersionString": version,
     "CFBundleVersion": version,
     "LSMinimumSystemVersion": "12.0",

@@ -58,7 +58,26 @@ fn config() -> Conf {
         window_height,
         window_resizable: true,
         high_dpi: true,
+        icon: Some(window_icon()),
         ..Default::default()
+    }
+}
+
+/// The Palace icon for the title bar, taskbar and Dock, in place of
+/// miniquad's logo. Regenerate the PNGs with `packaging/icons.sh`.
+fn window_icon() -> miniquad::conf::Icon {
+    fn rgba<const N: usize>(png: &[u8]) -> [u8; N] {
+        let image = Image::from_file_with_format(png, Some(ImageFormat::Png))
+            .expect("the bundled window icon is a valid PNG");
+        image
+            .bytes
+            .try_into()
+            .expect("the bundled window icon has the right size")
+    }
+    miniquad::conf::Icon {
+        small: rgba(include_bytes!("../assets/icon/icon-16.png")),
+        medium: rgba(include_bytes!("../assets/icon/icon-32.png")),
+        big: rgba(include_bytes!("../assets/icon/icon-64.png")),
     }
 }
 

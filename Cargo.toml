@@ -36,6 +36,9 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Wind
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSScreen"], optional = true }
 
+[build-dependencies]
+winresource = "0.1.34"
+
 [[bin]]
 name = "palace"
 path = "src/main.rs"
