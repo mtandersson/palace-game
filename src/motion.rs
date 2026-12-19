@@ -1,7 +1,7 @@
 //! Table lighting and deterministic motion. No game state, timers or RNG.
+use super::{ease, render::suit, CH, CW, GOLD, LINE, PILE, STOCK};
 use macroquad::prelude::*;
 use palace::Card;
-use super::{ease, render::suit, CH, CW, GOLD, LINE, PILE, STOCK};
 
 /// A transfer contains only the visible public stack, never a hand card.
 pub(super) struct Pickup {
@@ -21,7 +21,9 @@ impl Pickup {
     }
 
     pub fn position(&self, progress: f32) -> Option<Vec2> {
-        if progress < self.takes_off { return None; }
+        if progress < self.takes_off {
+            return None;
+        }
         let travel = ((progress - self.takes_off) / (1. - self.takes_off)).clamp(0., 1.);
         let lift = (travel * std::f32::consts::PI).sin();
         Some(PILE.lerp(self.landing, ease(travel)) + vec2(16. * lift, -16. * lift))
@@ -71,7 +73,9 @@ pub(super) fn draw_felt(tex: &Texture2D) {
 /// Do not duplicate the top card carried by Flight. Only accept origins
 /// provided by the caller's *visible* pre-play layout.
 pub(super) fn group(cards: &[Card], origin: impl Fn(Card) -> Option<Vec2>) -> Vec<(Vec2, Card)> {
-    let Some((_, rest)) = cards.split_last() else { return Vec::new(); };
+    let Some((_, rest)) = cards.split_last() else {
+        return Vec::new();
+    };
     rest.iter().filter_map(|&face| origin(face).map(|p| (p, face))).collect()
 }
 
@@ -122,11 +126,11 @@ fn deal_stagger(cards: usize) -> f64 {
 
 /// Deal a round to alternating seats before moving to the next zone.
 /// Only public faces and the human's own hand may turn during the flight.
-pub(super) fn deal(
-    target: Vec2, slot: usize, cards: usize, elapsed: f64, face: Option<Card>,
-) -> (Vec2, Option<Card>, f32, bool) {
+pub(super) fn deal(target: Vec2, slot: usize, cards: usize, elapsed: f64, face: Option<Card>) -> (Vec2, Option<Card>, f32, bool) {
     let f = ((elapsed - slot as f64 * deal_stagger(cards)) / FLIGHT_DURATION) as f32;
-    if f >= 1. { return (target, face, CW, true); }
+    if f >= 1. {
+        return (target, face, CW, true);
+    }
     let pos = STOCK.lerp(target, ease(f));
     let flip = if face.is_some() { ease((f - 0.48) / 0.45) } else { 0. };
     let width = CW * (1. - 2. * flip).abs();

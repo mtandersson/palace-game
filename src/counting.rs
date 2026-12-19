@@ -3,7 +3,9 @@ use crate::{Card, Game, Rank, Suit, Zone};
 
 const ALL_RANKS: u16 = (1 << Rank::COUNT) - 1;
 
-fn rank_bit(rank: Rank) -> u16 { 1 << rank.index() }
+fn rank_bit(rank: Rank) -> u16 {
+    1 << rank.index()
+}
 
 /// Keep exact identities only when a public card enters an identifiable hand.
 /// Also remember ranks ruled out by a forced pickup or blind stock draw.
@@ -80,22 +82,26 @@ impl CardKnowledge {
             Concealed::Board => self.hidden_count.iter().sum(),
             Concealed::Stock => self.stock_count,
         };
-        let eligible = self.unknown.iter()
-            .filter(|card| self.allowed_opponent_ranks & rank_bit(card.rank) != 0).count();
+        let eligible = self.unknown.iter().filter(|card| self.allowed_opponent_ranks & rank_bit(card.rank) != 0).count();
         // Empty or malformed states (for example test fixtures containing
         // fewer than 52 cards) must not produce divisions or mislabelled odds.
         if zone_size == 0 || self.unknown.len() != hands + outside || eligible < hands {
             return Vec::new();
         }
         let hand_share = if hands == 0 { 0. } else { hands as f64 / eligible as f64 };
-        self.unknown.iter().copied().map(|card| {
-            let in_hand = if self.allowed_opponent_ranks & rank_bit(card.rank) != 0 { hand_share } else { 0. };
-            let probability = match zone {
-                Concealed::OpponentHand => in_hand / hands as f64,
-                Concealed::Board | Concealed::Stock => (1. - in_hand) / outside as f64,
-            };
-            CardOdds { card, probability }
-        }).filter(|odd| odd.probability > 0.).collect()
+        self.unknown
+            .iter()
+            .copied()
+            .map(|card| {
+                let in_hand = if self.allowed_opponent_ranks & rank_bit(card.rank) != 0 { hand_share } else { 0. };
+                let probability = match zone {
+                    Concealed::OpponentHand => in_hand / hands as f64,
+                    Concealed::Board | Concealed::Stock => (1. - in_hand) / outside as f64,
+                };
+                CardOdds { card, probability }
+            })
+            .filter(|odd| odd.probability > 0.)
+            .collect()
     }
 }
 
@@ -107,32 +113,46 @@ impl Game {
         let other = 1 - seat;
         let hidden_count = std::array::from_fn(|i| self.players[i].hidden.len());
         let mut exact = self.memory.picked_up[other].clone();
-        let public = own.hand.iter().chain(self.players.iter().flat_map(|p| &p.open))
-            .chain(&self.pile).chain(&self.discarded);
+        let public = own.hand.iter().chain(self.players.iter().flat_map(|p| &p.open)).chain(&self.pile).chain(&self.discarded);
         let mut seen: u64 = 0;
         let bit = |card: &Card| 1u64 << card.deck_index();
-        for card in public.chain(&exact) { seen |= bit(card); }
+        for card in public.chain(&exact) {
+            seen |= bit(card);
+        }
         // Enumeration order is rank-first for analysis, unlike the physical
         // shuffle and atlas order. Preserve the observed rank/suit sorting.
-        let mut unknown: Vec<Card> = Rank::ALL.into_iter()
-            .flat_map(|rank| Suit::ALL.map(|suit| Card::new(rank, suit)))
-            .filter(|c| seen & bit(c) == 0).collect();
+        let mut unknown: Vec<Card> =
+            Rank::ALL.into_iter().flat_map(|rank| Suit::ALL.map(|suit| Card::new(rank, suit))).filter(|c| seen & bit(c) == 0).collect();
         let mut unknown_hand = self.players[other].hand.len().saturating_sub(exact.len());
         let outside = self.stock.len() + hidden_count.iter().sum::<usize>();
         let allowed = self.memory.allowed[other];
         // Saturated eligible pool identifies its owners without identifying
         // slot positions. Includes the stock-and-reserves-exhausted case.
-        if unknown_hand > 0 && unknown.len() == unknown_hand + outside &&
-            unknown.iter().filter(|c| allowed & rank_bit(c.rank) != 0).count() == unknown_hand {
+        if unknown_hand > 0
+            && unknown.len() == unknown_hand + outside
+            && unknown.iter().filter(|c| allowed & rank_bit(c.rank) != 0).count() == unknown_hand
+        {
             unknown.retain(|c| {
-                if allowed & rank_bit(c.rank) != 0 { exact.push(*c); false } else { true }
+                if allowed & rank_bit(c.rank) != 0 {
+                    exact.push(*c);
+                    false
+                } else {
+                    true
+                }
             });
             unknown_hand = 0;
         }
         exact.sort_unstable_by_key(|c| (c.rank, c.suit));
-        Some(CardKnowledge { known_opponent_hand: exact, unknown_opponent_hand: unknown_hand,
-            stock_count: self.stock.len(), hidden_count, pile: self.pile.clone(),
-            cleared: self.discarded.clone(), unknown, allowed_opponent_ranks: allowed })
+        Some(CardKnowledge {
+            known_opponent_hand: exact,
+            unknown_opponent_hand: unknown_hand,
+            stock_count: self.stock.len(),
+            hidden_count,
+            pile: self.pile.clone(),
+            cleared: self.discarded.clone(),
+            unknown,
+            allowed_opponent_ranks: allowed,
+        })
     }
 
     /// Persist exact ownership proven to the other seat before a private
@@ -146,10 +166,13 @@ impl Game {
     /// Derive exclusions only from public rules. Checking whether this player
     /// actually had a legal play under House would leak their private hand.
     pub(crate) fn remember_forced_no_play(&mut self) {
-        if !self.rules().requires_blocked_play() || self.zone() != Zone::Hand { return; }
-        let Some(top) = self.pile.last().map(|card| card.rank) else { return; };
-        let allowed = Rank::ALL.into_iter().filter(|&rank| !crate::plays_on(rank, Some(top)))
-            .fold(0, |mask, rank| mask | rank_bit(rank));
+        if !self.rules().requires_blocked_play() || self.zone() != Zone::Hand {
+            return;
+        }
+        let Some(top) = self.pile.last().map(|card| card.rank) else {
+            return;
+        };
+        let allowed = Rank::ALL.into_iter().filter(|&rank| !crate::plays_on(rank, Some(top))).fold(0, |mask, rank| mask | rank_bit(rank));
         self.memory.restrict(self.turn, allowed);
     }
 }
@@ -157,7 +180,9 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
 
     #[test]
     fn both_seats_are_blind_to_all_concealed_permutations() {
@@ -193,8 +218,7 @@ mod tests {
         g.stock = extra.into_iter().collect();
         let public = g.players.iter().flat_map(|p| p.hand.iter()).chain(&g.stock).chain(&g.pile);
         let accounted: Vec<_> = public.copied().collect();
-        g.discarded = (2..=14).flat_map(|rank| (0..4).map(move |suit| c(rank, suit)))
-            .filter(|card| !accounted.contains(card)).collect();
+        g.discarded = (2..=14).flat_map(|rank| (0..4).map(move |suit| c(rank, suit))).filter(|card| !accounted.contains(card)).collect();
         g
     }
 
@@ -272,13 +296,18 @@ mod tests {
         assert!(g.pickup());
         let k = g.card_knowledge(0).unwrap();
         assert_eq!(k.known_opponent_hand, vec![c(9, 0)]);
-        assert_eq!(k.odds(Concealed::OpponentHand), vec![
-            CardOdds { card: c(3, 0), probability: 0.5 }, CardOdds { card: c(8, 0), probability: 0.5 },
-        ]);
-        assert_eq!(k.odds(Concealed::Board), vec![
-            CardOdds { card: c(3, 0), probability: 0.25 }, CardOdds { card: c(8, 0), probability: 0.25 },
-            CardOdds { card: c(14, 0), probability: 0.5 },
-        ]);
+        assert_eq!(
+            k.odds(Concealed::OpponentHand),
+            vec![CardOdds { card: c(3, 0), probability: 0.5 }, CardOdds { card: c(8, 0), probability: 0.5 },]
+        );
+        assert_eq!(
+            k.odds(Concealed::Board),
+            vec![
+                CardOdds { card: c(3, 0), probability: 0.25 },
+                CardOdds { card: c(8, 0), probability: 0.25 },
+                CardOdds { card: c(14, 0), probability: 0.5 },
+            ]
+        );
     }
 
     #[test]
@@ -326,17 +355,23 @@ mod tests {
             for _ in 0..10000 {
                 for seat in 0..2 {
                     let k = g.card_knowledge(seat).unwrap();
-                    let actual = &g.players[1-seat].hand;
-                    for card in &k.known_opponent_hand { assert!(actual.contains(card), "seed {seed}: {k:?}"); }
+                    let actual = &g.players[1 - seat].hand;
+                    for card in &k.known_opponent_hand {
+                        assert!(actual.contains(card), "seed {seed}: {k:?}");
+                    }
                     assert_eq!(k.unknown_opponent_hand + k.known_opponent_hand.len(), actual.len());
                     let actual_unknown: Vec<_> = actual.iter().filter(|c| !k.known_opponent_hand.contains(c)).collect();
                     let odds = k.odds(Concealed::OpponentHand);
                     if !actual_unknown.is_empty() {
                         assert!((odds.iter().map(|o| o.probability).sum::<f64>() - 1.).abs() < 1e-10);
-                        for card in actual_unknown { assert!(odds.iter().any(|o| o.card == *card)); }
+                        for card in actual_unknown {
+                            assert!(odds.iter().any(|o| o.card == *card));
+                        }
                     }
                 }
-                if g.winner.is_some() { break; }
+                if g.winner.is_some() {
+                    break;
+                }
                 assert!(g.bot_turn());
             }
             assert!(g.winner.is_some());

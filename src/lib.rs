@@ -5,22 +5,29 @@
 //! ties, a ten retains its nominal rank in the opening comparison, and a
 //! pre-play setup stack refills its owner's hand to the deal size.
 pub mod bot;
+mod card;
 pub mod counting;
 pub mod hard_bot;
-pub mod rl;
 pub mod neural_bot;
-mod card;
 mod repetition;
-pub use card::{Card, CardCodeError, Rank, Suit};
+pub mod rl;
 use bot::{ClearReason, HeuristicBot, PublicEvent, RevealSource, VisibleZone, HISTORY_LIMIT};
+pub use card::{Card, CardCodeError, Rank, Suit};
 use std::collections::VecDeque;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Zone { Hand, Open, Hidden }
+pub enum Zone {
+    Hand,
+    Open,
+    Hidden,
+}
 
 /// An adjudicated draw, not a time or simulation limit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DrawReason { NoFinishers, ThreefoldRepetition }
+pub enum DrawReason {
+    NoFinishers,
+    ThreefoldRepetition,
+}
 
 /// Public preset, fixed on the first setup stack or the start of play.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -32,7 +39,9 @@ pub enum RuleSet {
 
 impl RuleSet {
     /// A pickup or stock gamble only proves a blocked hand under Standard.
-    pub(crate) fn requires_blocked_play(self) -> bool { self == Self::Standard }
+    pub(crate) fn requires_blocked_play(self) -> bool {
+        self == Self::Standard
+    }
 
     fn can_finish_with(self, rank: Rank) -> bool {
         self == Self::Standard || !matches!(rank, Rank::Two | Rank::Ten | Rank::Ace)
@@ -48,19 +57,30 @@ impl DealSize {
     pub const STANDARD: Self = Self(3);
 
     pub const fn new(n: u8) -> Option<Self> {
-        if n >= 1 && n <= 8 { Some(Self(n)) } else { None }
+        if n >= 1 && n <= 8 {
+            Some(Self(n))
+        } else {
+            None
+        }
     }
 
-    pub const fn get(self) -> usize { self.0 as usize }
+    pub const fn get(self) -> usize {
+        self.0 as usize
+    }
 }
 
 impl Default for DealSize {
-    fn default() -> Self { Self::STANDARD }
+    fn default() -> Self {
+        Self::STANDARD
+    }
 }
 
 impl RuleSet {
     pub const fn deal_size(self, house_size: DealSize) -> DealSize {
-        match self { Self::Standard => DealSize::STANDARD, Self::House => house_size }
+        match self {
+            Self::Standard => DealSize::STANDARD,
+            Self::House => house_size,
+        }
     }
 }
 
@@ -96,15 +116,20 @@ pub struct PublicBotSetup {
 impl PublicBotSetup {
     fn new(initial_open: Vec<Card>, final_open: &[Card]) -> Self {
         let arrivals = final_open.iter().copied().filter(|c| !initial_open.contains(c));
-        let swaps: Vec<_> = initial_open.iter().copied().enumerate()
-            .filter(|(_, c)| !final_open.contains(c)).zip(arrivals)
+        let swaps: Vec<_> = initial_open
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, c)| !final_open.contains(c))
+            .zip(arrivals)
             .map(|((slot, outgoing), incoming)| PublicSetupSwap { slot, outgoing, incoming })
             .collect();
         let mut exchanged = initial_open.clone();
-        for change in &swaps { exchanged[change.slot] = change.incoming; }
-        let final_slots = exchanged.iter().map(|card| {
-            final_open.iter().position(|c| c == card).expect("exchanges match the final public set")
-        }).collect();
+        for change in &swaps {
+            exchanged[change.slot] = change.incoming;
+        }
+        let final_slots =
+            exchanged.iter().map(|card| final_open.iter().position(|c| c == card).expect("exchanges match the final public set")).collect();
         Self { initial_open, swaps, final_slots }
     }
 }
@@ -147,13 +172,20 @@ fn choose(rng: &mut u64, max: usize) -> usize {
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
         z ^= z >> 31;
-        if z >= t { return (z % n) as usize; }
+        if z >= t {
+            return (z % n) as usize;
+        }
     }
 }
 
 // Policy preference, distinct from nominal rank order.
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-enum ReserveValue { Ordinary(Rank), Reset, Clear, Withhold }
+enum ReserveValue {
+    Ordinary(Rank),
+    Reset,
+    Clear,
+    Withhold,
+}
 
 fn reserve_value(rank: Rank) -> ReserveValue {
     match rank {
@@ -184,8 +216,12 @@ pub struct AutoDraw {
 
 impl AutoDraw {
     pub fn next_step(&mut self, game: &Game) -> Option<SetupStep> {
-        if !game.setup { return None; }
-        if game.rules == RuleSet::Standard { return game.standard_draw_step(); }
+        if !game.setup {
+            return None;
+        }
+        if game.rules == RuleSet::Standard {
+            return game.standard_draw_step();
+        }
         let p = &game.players[0];
         if !self.returning && !game.stock.is_empty() {
             if let Some(slot) = (0..game.deal_size.get()).find(|&i| game.setup_empty(i)) {
@@ -200,8 +236,7 @@ impl AutoDraw {
         self.returning = true;
         // Lift extras first, then bases right to left. A repeated run
         // restores the same bases from the end of the hand.
-        let open = (0..p.open.len()).rev().find(|&i| game.is_setup_extra(i))
-            .or_else(|| p.open.len().checked_sub(1))?;
+        let open = (0..p.open.len()).rev().find(|&i| game.is_setup_extra(i)).or_else(|| p.open.len().checked_sub(1))?;
         Some(SetupStep::Return { open })
     }
 }
@@ -239,7 +274,9 @@ impl Game {
         bot.open = bot.hand.split_off(n);
         game.observer_setup = initial_open.map(|open| PublicBotSetup::new(open, &bot.open));
         if let Some(setup) = &game.observer_setup {
-            for change in &setup.swaps { game.memory.picked_up(1, &[change.outgoing]); }
+            for change in &setup.swaps {
+                game.memory.picked_up(1, &[change.outgoing]);
+            }
         }
         game
     }
@@ -254,18 +291,46 @@ impl Game {
             stock.swap(i, j);
         }
         let mut players: [Player; 2] = std::array::from_fn(|_| Player::default());
-        for p in &mut players { p.hidden.extend((0..n).map(|_| stock.pop().unwrap())); }
-        for p in &mut players { p.open.extend((0..n).map(|_| stock.pop().unwrap())); }
-        for p in &mut players { p.hand.extend((0..n).map(|_| stock.pop().unwrap())); }
-        Self { players, stock, pile: Vec::new(), turn: 0, winner: None, setup: true,
-            rules, deal_size, last_card: None, discarded: Vec::new(), memory: Default::default(),
-            setup_stacked: false, empty_slots: 0, setup_extras: Vec::new(), observer_setup: None, rng, forced_lead: None,
-            stock_relead: false, history: VecDeque::with_capacity(HISTORY_LIMIT), repetitions: Default::default() }
+        for p in &mut players {
+            p.hidden.extend((0..n).map(|_| stock.pop().unwrap()));
+        }
+        for p in &mut players {
+            p.open.extend((0..n).map(|_| stock.pop().unwrap()));
+        }
+        for p in &mut players {
+            p.hand.extend((0..n).map(|_| stock.pop().unwrap()));
+        }
+        Self {
+            players,
+            stock,
+            pile: Vec::new(),
+            turn: 0,
+            winner: None,
+            setup: true,
+            rules,
+            deal_size,
+            last_card: None,
+            discarded: Vec::new(),
+            memory: Default::default(),
+            setup_stacked: false,
+            empty_slots: 0,
+            setup_extras: Vec::new(),
+            observer_setup: None,
+            rng,
+            forced_lead: None,
+            stock_relead: false,
+            history: VecDeque::with_capacity(HISTORY_LIMIT),
+            repetitions: Default::default(),
+        }
     }
 
-    pub fn rules(&self) -> RuleSet { self.rules }
+    pub fn rules(&self) -> RuleSet {
+        self.rules
+    }
 
-    pub fn deal_size(&self) -> DealSize { self.deal_size }
+    pub fn deal_size(&self) -> DealSize {
+        self.deal_size
+    }
 
     /// The public cards of the last visible play, in pile order. A clear
     /// belongs to the same action; don't look past a pickup, pass or reveal.
@@ -290,9 +355,7 @@ impl Game {
     /// No information about the recipient's other cards is exposed.
     pub fn last_public_pickup(&self, recipient: usize) -> Option<(usize, Card)> {
         match self.history.back() {
-            Some(PublicEvent::PickedUp { seat, cards }) if *seat == recipient => {
-                Some((cards.len(), *cards.last()?))
-            }
+            Some(PublicEvent::PickedUp { seat, cards }) if *seat == recipient => Some((cards.len(), *cards.last()?)),
             _ => None,
         }
     }
@@ -317,12 +380,15 @@ impl Game {
     }
 
     pub fn can_swap_open(&self, open: usize) -> bool {
-        self.setup && open < self.players[0].open.len() && (!self.setup_stacked
-            || (self.rules == RuleSet::House && !self.is_setup_extra(open) && !self.is_setup_extra(open + 1)))
+        self.setup
+            && open < self.players[0].open.len()
+            && (!self.setup_stacked || (self.rules == RuleSet::House && !self.is_setup_extra(open) && !self.is_setup_extra(open + 1)))
     }
 
     pub fn swap_open(&mut self, hand: usize, open: usize) -> bool {
-        if !self.can_swap_open(open) || hand >= self.players[0].hand.len() { return false; }
+        if !self.can_swap_open(open) || hand >= self.players[0].hand.len() {
+            return false;
+        }
         let p = &mut self.players[0];
         let (exposed, remembered) = (p.hand[hand], p.open[open]);
         std::mem::swap(&mut p.hand[hand], &mut p.open[open]);
@@ -332,7 +398,9 @@ impl Game {
     }
 
     pub fn can_stack_open(&self, hand: usize, target: usize, open: usize) -> bool {
-        if !self.setup { return false; }
+        if !self.setup {
+            return false;
+        }
         match self.rules {
             RuleSet::Standard if self.stock.is_empty() || self.players[0].hand.len() <= 1 => return false,
             RuleSet::House if target != 0 => return false,
@@ -340,18 +408,23 @@ impl Game {
         }
         // House can briefly have an empty hand in setup. Its extras will
         // return before the opening rank is selected, even without stock.
-        let Some(card) = self.players[0].hand.get(hand) else { return false; };
-        self.players.get(target).and_then(|p| p.open.get(open))
-            .is_some_and(|c| c.rank == card.rank)
+        let Some(card) = self.players[0].hand.get(hand) else {
+            return false;
+        };
+        self.players.get(target).and_then(|p| p.open.get(open)).is_some_and(|c| c.rank == card.rank)
     }
 
     /// Standard stacks are permanent on either side. House stacks are
     /// temporary, on the player's own piles, with the same automatic refill.
     pub fn stack_open(&mut self, hand: usize, target: usize, open: usize) -> bool {
-        if !self.can_stack_open(hand, target, open) { return false; }
+        if !self.can_stack_open(hand, target, open) {
+            return false;
+        }
         self.setup_stacked = true;
         let card = self.players[0].hand.remove(hand);
-        if self.rules == RuleSet::House { self.setup_extras.push(card); }
+        if self.rules == RuleSet::House {
+            self.setup_extras.push(card);
+        }
         self.memory.played(0, &[card]);
         self.players[target].open.insert(open + 1, card);
         self.refill(0);
@@ -365,9 +438,13 @@ impl Game {
             return None;
         }
         let mut start = open;
-        while start > 0 && self.is_setup_extra(start) { start -= 1; }
+        while start > 0 && self.is_setup_extra(start) {
+            start -= 1;
+        }
         let mut end = open + 1;
-        while self.is_setup_extra(end) { end += 1; }
+        while self.is_setup_extra(end) {
+            end += 1;
+        }
         Some(start..end)
     }
 
@@ -390,7 +467,9 @@ impl Game {
     /// Drop a different rank on any face in a pile. The incoming card is its
     /// new base. The whole old pile returns to hand, without drawing.
     pub fn replace_setup_pile(&mut self, hand: usize, open: usize) -> bool {
-        let Some(pile) = self.replacement_range(hand, open) else { return false; };
+        let Some(pile) = self.replacement_range(hand, open) else {
+            return false;
+        };
         let p = &mut self.players[0];
         let incoming = p.hand.remove(hand);
         let returned: Vec<Card> = p.open.splice(pile, [incoming]).collect();
@@ -406,7 +485,9 @@ impl Game {
     /// Lift an exposed extra and all extras above it. Keep the pile's base,
     /// do not draw, and preserve the identities as public hand knowledge.
     pub fn return_setup_extra(&mut self, open: usize) -> bool {
-        let Some(range) = self.setup_extra_range(open) else { return false; };
+        let Some(range) = self.setup_extra_range(open) else {
+            return false;
+        };
         let returned = self.players[0].open.drain(range).collect();
         self.return_public_setup_cards(returned);
         true
@@ -418,13 +499,13 @@ impl Game {
         self.players[0].hand.extend(returned);
     }
 
-    fn setup_extra_destination(&self, from: usize, to: usize)
-        -> Option<(std::ops::Range<usize>, usize)>
-    {
+    fn setup_extra_destination(&self, from: usize, to: usize) -> Option<(std::ops::Range<usize>, usize)> {
         let source = self.setup_extra_range(from)?;
         let target = self.setup_pile_range(to)?;
         let open = &self.players[0].open;
-        if open[from].rank != open[to].rank || target.contains(&from) { return None; }
+        if open[from].rank != open[to].rank || target.contains(&from) {
+            return None;
+        }
         let left_shift = if source.end <= target.start { source.len() } else { 0 };
         Some((source, target.end - left_shift))
     }
@@ -437,7 +518,9 @@ impl Game {
 
     /// Relocation preserves public visibility and draws no card.
     pub fn move_setup_extra(&mut self, from: usize, to: usize) -> bool {
-        let Some((source, destination)) = self.setup_extra_destination(from, to) else { return false; };
+        let Some((source, destination)) = self.setup_extra_destination(from, to) else {
+            return false;
+        };
         let open = &mut self.players[0].open;
         let extras: Vec<_> = open.drain(source).collect();
         open.splice(destination..destination, extras);
@@ -448,8 +531,9 @@ impl Game {
         let source = self.setup_pile_range(from)?;
         let target = self.setup_pile_range(to)?;
         let player = &self.players[0];
-        if source.len() != 1 || target.contains(&from) || player.hand.is_empty()
-            || player.open[from].rank != player.open[to].rank { return None; }
+        if source.len() != 1 || target.contains(&from) || player.hand.is_empty() || player.open[from].rank != player.open[to].rank {
+            return None;
+        }
         Some(target.end)
     }
 
@@ -462,9 +546,13 @@ impl Game {
     /// Replace the moved base with the selected hand card atomically, then
     /// refill its owner's hand to the deal size as stock allows.
     pub fn merge_setup_base(&mut self, from: usize, to: usize, hand: usize) -> bool {
-        let Some(destination) = self.setup_base_merge_target(from, to) else { return false; };
+        let Some(destination) = self.setup_base_merge_target(from, to) else {
+            return false;
+        };
         let player = &mut self.players[0];
-        if hand >= player.hand.len() { return false; }
+        if hand >= player.hand.len() {
+            return false;
+        }
         let incoming = player.hand.remove(hand);
         let outgoing = std::mem::replace(&mut player.open[from], incoming);
         player.open.insert(destination, outgoing);
@@ -492,8 +580,7 @@ impl Game {
     }
 
     fn slot_end(&self, slot: usize) -> usize {
-        (0..self.players[0].open.len()).find(|&i| self.setup_slot(i) > Some(slot))
-            .unwrap_or(self.players[0].open.len())
+        (0..self.players[0].open.len()).find(|&i| self.setup_slot(i) > Some(slot)).unwrap_or(self.players[0].open.len())
     }
 
     pub fn fill_setup_slot(&mut self, hand: usize, slot: usize) -> bool {
@@ -505,14 +592,20 @@ impl Game {
         self.players[0].open.insert(at, card);
         self.empty_slots &= !(1 << slot);
         self.memory.played(0, &[card]);
-        if self.setup_ready() { self.refill(0); }
+        if self.setup_ready() {
+            self.refill(0);
+        }
         true
     }
 
     /// Move one exposed card to a physical slot, or back to hand.
     pub fn move_setup_card(&mut self, index: usize, target: Option<usize>) -> bool {
-        let Some(source) = self.setup_slot(index) else { return false; };
-        if target.is_some_and(|t| t == source || t >= self.deal_size.get()) { return false; }
+        let Some(source) = self.setup_slot(index) else {
+            return false;
+        };
+        if target.is_some_and(|t| t == source || t >= self.deal_size.get()) {
+            return false;
+        }
         let pile = self.setup_pile_range(index).unwrap();
         let card = self.players[0].open[index];
         if pile.len() == 1 {
@@ -546,17 +639,21 @@ impl Game {
     /// divide the six movable cards. Prefer fewer swaps on equal draw counts.
     fn prepare_standard_draw(&self) -> Option<SetupStep> {
         let p = &self.players[0];
-        if self.setup_stacked || p.open.len() != 3 || p.hand.len() != 3 { return None; }
+        if self.setup_stacked || p.open.len() != 3 || p.hand.len() != 3 {
+            return None;
+        }
         let pool: Vec<_> = p.open.iter().chain(&p.hand).copied().collect();
         let other = &self.players[1].open;
         let mut best = (0, 0);
         let mut chosen = 0b111;
         for mask in (0u8..64).filter(|m| m.count_ones() == 3) {
             let on_table = |i: usize| mask & (1 << i) != 0;
-            let matches = (0..6).filter(|&i| !on_table(i) && (
-                other.iter().any(|c| c.rank == pool[i].rank) ||
-                (0..6).any(|j| on_table(j) && pool[j].rank == pool[i].rank)
-            )).count();
+            let matches = (0..6)
+                .filter(|&i| {
+                    !on_table(i)
+                        && (other.iter().any(|c| c.rank == pool[i].rank) || (0..6).any(|j| on_table(j) && pool[j].rank == pool[i].rank))
+                })
+                .count();
             let score = (matches.min(self.stock.len()), (mask & 7).count_ones());
             if score > best {
                 best = score;
@@ -569,17 +666,24 @@ impl Game {
     }
 
     fn standard_draw_step(&self) -> Option<SetupStep> {
-        if let Some(step) = self.prepare_standard_draw() { return Some(step); }
+        if let Some(step) = self.prepare_standard_draw() {
+            return Some(step);
+        }
         (0..2).find_map(|seat| {
             (0..self.players[0].hand.len()).find_map(|hand| {
-                (0..self.players[seat].open.len()).find(|&o| self.can_stack_open(hand, seat, o))
-                    .map(|open| SetupStep::Stack { hand, seat, open })
+                (0..self.players[seat].open.len()).find(|&o| self.can_stack_open(hand, seat, o)).map(|open| SetupStep::Stack {
+                    hand,
+                    seat,
+                    open,
+                })
             })
         })
     }
 
     pub fn auto_draw_setup(&mut self) -> Option<usize> {
-        if !self.setup { return None; }
+        if !self.setup {
+            return None;
+        }
         let before = self.stock.len();
         let mut run = AutoDraw::default();
         while let Some(step) = run.next_step(self) {
@@ -595,7 +699,9 @@ impl Game {
     }
 
     pub fn start(&mut self) {
-        if !self.setup_ready() { return; }
+        if !self.setup_ready() {
+            return;
+        }
         // Return only additions, not equal-rank base cards. This public
         // transfer does not draw from stock or count as a play/pickup turn.
         if !self.setup_extras.is_empty() {
@@ -604,7 +710,10 @@ impl Game {
             self.memory.picked_up(0, &self.setup_extras);
             p.hand.append(&mut self.setup_extras);
         }
-        let opener = self.players.iter().enumerate()
+        let opener = self
+            .players
+            .iter()
+            .enumerate()
             .flat_map(|(i, p)| p.hand.iter().map(move |c| (c.rank, i)))
             .filter(|&(rank, _)| rank != Rank::Two)
             .min()
@@ -619,43 +728,57 @@ impl Game {
 
     pub fn zone(&self) -> Zone {
         let p = &self.players[self.turn];
-        if !p.hand.is_empty() { Zone::Hand }
-        else if !p.open.is_empty() { Zone::Open }
-        else { Zone::Hidden }
+        if !p.hand.is_empty() {
+            Zone::Hand
+        } else if !p.open.is_empty() {
+            Zone::Open
+        } else {
+            Zone::Hidden
+        }
     }
 
-    pub fn discarded_count(&self) -> usize { self.discarded.len() }
+    pub fn discarded_count(&self) -> usize {
+        self.discarded.len()
+    }
 
     /// Only completed House draws have a reason. Reading the result (e.g.
     /// each frame or during bot evaluation) never counts another occurrence.
     pub fn draw_reason(&self) -> Option<DrawReason> {
-        if self.rules != RuleSet::House || self.winner.is_some() { return None; }
-        if self.discarded.len() >= 40
-            && self.discarded.iter().filter(|c| self.rules.can_finish_with(c.rank)).count() == 40 {
+        if self.rules != RuleSet::House || self.winner.is_some() {
+            return None;
+        }
+        if self.discarded.len() >= 40 && self.discarded.iter().filter(|c| self.rules.can_finish_with(c.rank)).count() == 40 {
             return Some(DrawReason::NoFinishers);
         }
         self.repetitions.is_draw().then_some(DrawReason::ThreefoldRepetition)
     }
 
-    pub fn is_draw(&self) -> bool { self.draw_reason().is_some() }
+    pub fn is_draw(&self) -> bool {
+        self.draw_reason().is_some()
+    }
 
-    pub fn is_finished(&self) -> bool { self.winner.is_some() || self.is_draw() }
+    pub fn is_finished(&self) -> bool {
+        self.winner.is_some() || self.is_draw()
+    }
 
     // Before a visible play, subtract its group size. A blind card has
     // already left its zone at reveal time, so then subtract nothing.
     fn finish_allowed(&self, rank: Rank, leaving: usize) -> bool {
         let p = &self.players[self.turn];
-        self.rules.can_finish_with(rank) || !self.stock.is_empty()
-            || p.hand.len() + p.open.len() + p.hidden.len() > leaving
+        self.rules.can_finish_with(rank) || !self.stock.is_empty() || p.hand.len() + p.open.len() + p.hidden.len() > leaving
     }
 
     fn accepts(&self, rank: Rank) -> bool {
-        if let Some(first) = self.forced_lead { return rank == first; }
+        if let Some(first) = self.forced_lead {
+            return rank == first;
+        }
         plays_on(rank, self.pile.last().map(|card| card.rank))
     }
 
     pub fn can_play(&self, index: usize) -> bool {
-        if self.setup || self.is_finished() { return false; }
+        if self.setup || self.is_finished() {
+            return false;
+        }
         let p = &self.players[self.turn];
         let legal = |c: &Card| self.accepts(c.rank) && self.finish_allowed(c.rank, 1);
         match self.zone() {
@@ -667,7 +790,9 @@ impl Game {
     }
 
     fn visible_cards(&self) -> Option<&[Card]> {
-        if self.setup || self.is_finished() { return None; }
+        if self.setup || self.is_finished() {
+            return None;
+        }
         let p = &self.players[self.turn];
         match self.zone() {
             Zone::Hand => Some(&p.hand),
@@ -681,14 +806,24 @@ impl Game {
     /// start only; the highest card is the last card of this atomic play.
     fn runs(&self) -> Vec<(Rank, Rank)> {
         let mut runs = Vec::new();
-        if self.rules != RuleSet::House { return runs; }
-        let Some(cards) = self.visible_cards() else { return runs; };
+        if self.rules != RuleSet::House {
+            return runs;
+        }
+        let Some(cards) = self.visible_cards() else {
+            return runs;
+        };
         let mut present = [false; Rank::COUNT];
-        for card in cards { present[card.rank.index()] = true; }
+        for card in cards {
+            present[card.rank.index()] = true;
+        }
         for low in Rank::ALL {
-            if !self.accepts(low) { continue; }
+            if !self.accepts(low) {
+                continue;
+            }
             for (i, high) in std::iter::successors(Some(low), |rank| rank.successor()).enumerate() {
-                if high == Rank::Ten || !present[high.index()] { break; }
+                if high == Rank::Ten || !present[high.index()] {
+                    break;
+                }
                 if i >= 2 && self.finish_allowed(high, i + 1) {
                     runs.push((low, high));
                 }
@@ -700,22 +835,30 @@ impl Game {
     /// Support out-of-order marking, including cards that are not playable
     /// alone (3 and 4 can follow a 2 even against an ace).
     pub fn can_mark_run(&self, indices: &[usize]) -> bool {
-        if self.rules != RuleSet::House || indices.is_empty() || indices.len() > 8 { return false; }
-        let Some(cards) = self.visible_cards() else { return false; };
+        if self.rules != RuleSet::House || indices.is_empty() || indices.len() > 8 {
+            return false;
+        }
+        let Some(cards) = self.visible_cards() else {
+            return false;
+        };
         let mut seen = [false; Rank::COUNT];
         for &i in indices {
-            let Some(card) = cards.get(i) else { return false; };
-            if std::mem::replace(&mut seen[card.rank.index()], true) { return false; }
+            let Some(card) = cards.get(i) else {
+                return false;
+            };
+            if std::mem::replace(&mut seen[card.rank.index()], true) {
+                return false;
+            }
         }
-        self.runs().iter().any(|&(low, high)| {
-            indices.iter().all(|&i| (low..=high).contains(&cards[i].rank))
-        })
+        self.runs().iter().any(|&(low, high)| indices.iter().all(|&i| (low..=high).contains(&cards[i].rank)))
     }
 
     /// Validate a concrete visible selection and identify the physical card
     /// that will be on top. Neither mark order nor hand sorting affects it.
     pub fn selected_top(&self, indices: &[usize]) -> Option<usize> {
-        if indices.is_empty() || indices.len() > 8 { return None; }
+        if indices.is_empty() || indices.len() > 8 {
+            return None;
+        }
         let cards = self.visible_cards()?;
         let first = *indices.iter().min()?;
         let rank = cards.get(first)?.rank;
@@ -723,22 +866,23 @@ impl Game {
         let mut low = rank;
         for (pos, &i) in indices.iter().enumerate() {
             let card = cards.get(i)?;
-            if indices[..pos].contains(&i) { return None; }
-            if card.rank > cards[top].rank { top = i; }
+            if indices[..pos].contains(&i) {
+                return None;
+            }
+            if card.rank > cards[top].rank {
+                top = i;
+            }
             low = low.min(card.rank);
         }
         if low == cards[top].rank {
-            return (indices.len() <= 4 && self.accepts(rank) && self.finish_allowed(rank, indices.len()))
-                .then_some(first);
+            return (indices.len() <= 4 && self.accepts(rank) && self.finish_allowed(rank, indices.len())).then_some(first);
         }
         // A partial selection may fit inside a longer legal run even
         // when its own lowest rank cannot start. A play must match the
         // exact interval, not merely be extendable to one.
         let high = cards[top].rank;
         let complete = indices.len() == low.through(high).len()
-            && indices.iter().enumerate().all(|(i, &slot)| {
-                indices[..i].iter().all(|&other| cards[other].rank != cards[slot].rank)
-            });
+            && indices.iter().enumerate().all(|(i, &slot)| indices[..i].iter().all(|&other| cards[other].rank != cards[slot].rank));
         (complete && self.runs().contains(&(low, high))).then_some(top)
     }
 
@@ -748,7 +892,9 @@ impl Game {
             self.retain_inferred_opponent_hand(player);
         }
         while self.players[player].hand.len() < target {
-            let Some(card) = self.stock.pop() else { break; };
+            let Some(card) = self.stock.pop() else {
+                break;
+            };
             self.players[player].hand.push(card);
             self.memory.refilled(player);
         }
@@ -765,10 +911,13 @@ impl Game {
         self.memory.played(self.turn, &cards);
         self.pile.extend(cards);
         self.forced_lead = None;
-        let clear = if rank == Rank::Ten { Some(ClearReason::Ten) }
-            else if self.pile.iter().rev().take_while(|c| c.rank == rank).take(4).count() == 4 {
-                Some(ClearReason::FourOfAKind)
-            } else { None };
+        let clear = if rank == Rank::Ten {
+            Some(ClearReason::Ten)
+        } else if self.pile.iter().rev().take_while(|c| c.rank == rank).take(4).count() == 4 {
+            Some(ClearReason::FourOfAKind)
+        } else {
+            None
+        };
         if let Some(reason) = clear {
             self.record_public(PublicEvent::Cleared { seat: self.turn, reason, count: self.pile.len() });
             self.discarded.append(&mut self.pile);
@@ -778,7 +927,9 @@ impl Game {
         let p = &self.players[self.turn];
         if p.hand.is_empty() && p.open.is_empty() && p.hidden.is_empty() {
             self.winner = Some(self.turn);
-        } else if clear.is_none() { self.next_player(); }
+        } else if clear.is_none() {
+            self.next_player();
+        }
         self.record_endgame_position();
     }
 
@@ -794,15 +945,15 @@ impl Game {
     fn accepts_reveal(&self, rank: Rank, from: RevealSource) -> bool {
         // Only a stock reveal can bypass the opening hand-rank requirement.
         // On the empty opening pile every rank is playable.
-        (self.accepts(rank) || (from == RevealSource::Stock && self.can_lead_from_stock()))
-            && self.finish_allowed(rank, 0)
+        (self.accepts(rank) || (from == RevealSource::Stock && self.can_lead_from_stock())) && self.finish_allowed(rank, 0)
     }
 
     fn reveal(&mut self, card: Card, from: RevealSource) {
         let accepted = self.accepts_reveal(card.rank, from);
         self.record_public(PublicEvent::Revealed { seat: self.turn, from, card, accepted });
-        if accepted { self.resolve_legal(vec![card]); }
-        else {
+        if accepted {
+            self.resolve_legal(vec![card]);
+        } else {
             self.last_card = Some(card);
             self.pile.push(card);
             self.take_pile();
@@ -815,16 +966,19 @@ impl Game {
         }
         let zone = self.zone();
         if zone == Zone::Hidden {
-            if indices.len() != 1 || !self.can_play(indices[0]) { return false; }
+            if indices.len() != 1 || !self.can_play(indices[0]) {
+                return false;
+            }
             let card = self.players[self.turn].hidden.remove(indices[0]);
             self.reveal(card, RevealSource::Blind);
             return true;
         }
-        if self.selected_top(indices).is_none() { return false; }
+        if self.selected_top(indices).is_none() {
+            return false;
+        }
         let mut sorted = indices.to_vec();
         sorted.sort_unstable();
-        let source = if zone == Zone::Hand { &mut self.players[self.turn].hand }
-            else { &mut self.players[self.turn].open };
+        let source = if zone == Zone::Hand { &mut self.players[self.turn].hand } else { &mut self.players[self.turn].open };
         let mut cards: Vec<Card> = sorted.into_iter().rev().map(|i| source.remove(i)).collect();
         // Stable sort preserves the original same-rank removal/face order.
         cards.sort_by_key(|card| card.rank);
@@ -846,13 +1000,20 @@ impl Game {
     /// A lone forbidden finisher cannot be played and there is no pile
     /// to take. Let the other seat lead instead of trapping this seat.
     pub fn can_pass(&self) -> bool {
-        self.rules == RuleSet::House && !self.setup && !self.is_finished()
-            && self.stock.is_empty() && self.pile.is_empty() && self.forced_lead.is_none()
-            && self.zone() != Zone::Hidden && !self.has_visible_play()
+        self.rules == RuleSet::House
+            && !self.setup
+            && !self.is_finished()
+            && self.stock.is_empty()
+            && self.pile.is_empty()
+            && self.forced_lead.is_none()
+            && self.zone() != Zone::Hidden
+            && !self.has_visible_play()
     }
 
     pub fn pass(&mut self) -> bool {
-        if !self.can_pass() { return false; }
+        if !self.can_pass() {
+            return false;
+        }
         self.record_public(PublicEvent::Passed { seat: self.turn });
         self.last_card = None;
         self.next_player();
@@ -861,32 +1022,40 @@ impl Game {
     }
 
     pub fn can_pickup(&self) -> bool {
-        !self.setup && !self.is_finished() && !self.pile.is_empty()
+        !self.setup
+            && !self.is_finished()
+            && !self.pile.is_empty()
             && self.zone() != Zone::Hidden
             && (!self.rules.requires_blocked_play() || !self.has_visible_play())
     }
 
     fn can_lead_from_stock(&self) -> bool {
-        self.rules == RuleSet::House && self.pile.is_empty()
-            && (self.forced_lead.is_some() || self.stock_relead)
+        self.rules == RuleSet::House && self.pile.is_empty() && (self.forced_lead.is_some() || self.stock_relead)
     }
 
     pub fn can_gamble(&self) -> bool {
-        !self.setup && !self.is_finished() && self.zone() == Zone::Hand
-            && !self.stock.is_empty() && (self.can_lead_from_stock() || self.can_pickup())
+        !self.setup
+            && !self.is_finished()
+            && self.zone() == Zone::Hand
+            && !self.stock.is_empty()
+            && (self.can_lead_from_stock() || self.can_pickup())
     }
 
     /// Would each rank (two through ace) play rather than force a pickup?
     /// Only available to the acting seat when a stock draw is legal.
     pub fn gamble_outcomes(&self, seat: usize) -> Option<[bool; Rank::COUNT]> {
-        if seat != self.turn || !self.can_gamble() { return None; }
+        if seat != self.turn || !self.can_gamble() {
+            return None;
+        }
         // A gamble leaves the player's hand intact, so even the last stock
         // card cannot be a forbidden finisher. No hidden value is needed.
         Some(Rank::ALL.map(|rank| self.accepts_reveal(rank, RevealSource::Stock)))
     }
 
     pub fn pickup(&mut self) -> bool {
-        if !self.can_pickup() { return false; }
+        if !self.can_pickup() {
+            return false;
+        }
         self.remember_forced_no_play();
         self.last_card = None;
         self.take_pile();
@@ -894,7 +1063,9 @@ impl Game {
     }
 
     pub fn gamble(&mut self) -> bool {
-        if !self.can_gamble() { return false; }
+        if !self.can_gamble() {
+            return false;
+        }
         self.remember_forced_no_play();
         let card = self.stock.pop().unwrap();
         self.reveal(card, RevealSource::Stock);
@@ -920,19 +1091,32 @@ impl Game {
 mod tests {
     use super::*;
     use std::collections::HashSet;
-    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
     fn fixture() -> Game {
         let mut g = Game::new(0);
         g.setup = false;
         g.stock.clear();
-        for p in &mut g.players { p.hand.clear(); p.open.clear(); p.hidden.clear(); }
+        for p in &mut g.players {
+            p.hand.clear();
+            p.open.clear();
+            p.hidden.clear();
+        }
         g.players[0].hidden.push(c(5, 0));
         g
     }
 
     fn assert_complete_deck(g: &Game) {
-        let cards: Vec<_> = g.players.iter().flat_map(|p| p.hand.iter().chain(&p.open).chain(&p.hidden))
-            .chain(&g.stock).chain(&g.pile).chain(&g.discarded).copied().collect();
+        let cards: Vec<_> = g
+            .players
+            .iter()
+            .flat_map(|p| p.hand.iter().chain(&p.open).chain(&p.hidden))
+            .chain(&g.stock)
+            .chain(&g.pile)
+            .chain(&g.discarded)
+            .copied()
+            .collect();
         assert_eq!(cards.len(), 52);
         assert_eq!(cards.into_iter().collect::<HashSet<_>>().len(), 52);
     }
@@ -946,8 +1130,14 @@ mod tests {
             let standard = Game::with_rules(77, RuleSet::Standard, size);
             assert_eq!(format!("{standard:?}"), format!("{:?}", Game::new(77)));
             for seat in 0..2 {
-                let mut g = (0..256).map(|seed| Game::with_rules(seed, RuleSet::House, size))
-                    .find(|deal| { let mut started = deal.clone(); started.start(); started.turn == seat }).unwrap();
+                let mut g = (0..256)
+                    .map(|seed| Game::with_rules(seed, RuleSet::House, size))
+                    .find(|deal| {
+                        let mut started = deal.clone();
+                        started.start();
+                        started.turn == seat
+                    })
+                    .unwrap();
                 assert_eq!(g.deal_size(), size);
                 assert!(g.players.iter().all(|p| [p.hand.len(), p.open.len(), p.hidden.len()] == [n; 3]));
                 assert_eq!(g.stock.len(), 52 - 6 * n);
@@ -957,7 +1147,9 @@ mod tests {
                 assert!(knowledge.known_opponent_hand.is_empty());
                 assert_eq!(knowledge.stock_count, 52 - 6 * n);
                 assert_complete_deck(&g);
-                if n != 3 { assert!(!g.set_rules(RuleSet::Standard)); }
+                if n != 3 {
+                    assert!(!g.set_rules(RuleSet::Standard));
+                }
                 g.start();
                 let opening = g.forced_lead.unwrap();
                 let slot = g.players[seat].hand.iter().position(|c| c.rank == opening).unwrap();
@@ -974,8 +1166,10 @@ mod tests {
     fn setup_matches_can_use_and_exceed_the_custom_refill_target_without_losing_cards() {
         for size in DealSize::ALL {
             let n = size.get();
-            let mut g = (0..1024).map(|seed| Game::with_rules(seed, RuleSet::House, size))
-                .find(|g| g.players[0].hand.iter().any(|h| g.players[0].open.iter().any(|o| o.rank == h.rank))).unwrap();
+            let mut g = (0..1024)
+                .map(|seed| Game::with_rules(seed, RuleSet::House, size))
+                .find(|g| g.players[0].hand.iter().any(|h| g.players[0].open.iter().any(|o| o.rank == h.rank)))
+                .unwrap();
             let hand = g.players[0].hand.iter().position(|h| g.players[0].open.iter().any(|o| o.rank == h.rank)).unwrap();
             let face = g.players[0].hand[hand];
             let base = g.players[0].open.clone();
@@ -1011,7 +1205,9 @@ mod tests {
             assert_eq!(g.players[0].hand.len(), 3);
             assert_eq!(g.players[0].open.len() + g.players[1].open.len(), 6 + draws);
             both |= g.players.iter().all(|p| p.open.len() > 3);
-            if draws > 0 { assert!(!g.can_swap_open(0)); }
+            if draws > 0 {
+                assert!(!g.can_swap_open(0));
+            }
             let rows = g.players.clone().map(|p| p.open);
             assert_eq!(g.auto_draw_setup(), Some(0));
             g.start();
@@ -1052,8 +1248,10 @@ mod tests {
 
     #[test]
     fn house_one_card_setup_can_stack_with_an_empty_stock() {
-        let mut g = (0..1024).map(|seed| Game::with_rules(seed, RuleSet::House, DealSize::new(1).unwrap()))
-            .find(|g| g.players[0].hand[0].rank == g.players[0].open[0].rank).unwrap();
+        let mut g = (0..1024)
+            .map(|seed| Game::with_rules(seed, RuleSet::House, DealSize::new(1).unwrap()))
+            .find(|g| g.players[0].hand[0].rank == g.players[0].open[0].rank)
+            .unwrap();
         let base = g.players[0].open[0];
         let hand = g.players[0].hand[0];
         g.discarded.append(&mut g.stock);
@@ -1125,12 +1323,18 @@ mod tests {
             g.start();
             assert!(!g.swap_open(0, 0));
             for _ in 0..50_000 {
-                let all: Vec<_> = g.stock.iter().chain(&g.pile).chain(&g.discarded)
+                let all: Vec<_> = g
+                    .stock
+                    .iter()
+                    .chain(&g.pile)
+                    .chain(&g.discarded)
                     .chain(g.players.iter().flat_map(|p| p.hand.iter().chain(&p.open).chain(&p.hidden)))
                     .collect();
                 assert_eq!(all.len(), 52);
                 assert_eq!(all.iter().copied().collect::<HashSet<_>>().len(), 52);
-                if g.winner.is_some() { break; }
+                if g.winner.is_some() {
+                    break;
+                }
                 assert!(g.bot_turn(), "stuck on seed {seed}: {g:?}");
             }
             assert!(g.winner.is_some(), "no winner on seed {seed}");
@@ -1215,7 +1419,11 @@ mod tests {
                 let mut g = fixture();
                 g.players[0].hidden.clear();
                 let pair = vec![Card::new(rank, Suit::Spades), Card::new(rank, Suit::Hearts)];
-                if open { g.players[0].open = pair; } else { g.players[0].hand = pair; }
+                if open {
+                    g.players[0].open = pair;
+                } else {
+                    g.players[0].hand = pair;
+                }
                 let mut standard = g.clone();
                 assert!(standard.play(&[0, 1]));
                 assert_eq!(standard.winner, Some(0));
@@ -1287,8 +1495,11 @@ mod tests {
     fn clearing_all_ordinary_cards_is_an_immediate_house_draw() {
         let mut g = fixture();
         g.rules = RuleSet::House;
-        g.discarded = Rank::ALL.into_iter().filter(|&rank| g.rules.can_finish_with(rank))
-            .flat_map(|rank| Suit::ALL.map(|suit| Card::new(rank, suit))).collect();
+        g.discarded = Rank::ALL
+            .into_iter()
+            .filter(|&rank| g.rules.can_finish_with(rank))
+            .flat_map(|rank| Suit::ALL.map(|suit| Card::new(rank, suit)))
+            .collect();
         let last = g.discarded.pop().unwrap();
         g.players[0].hidden = vec![c(14, 0)];
         g.players[1].hidden = vec![c(2, 0)];
@@ -1313,8 +1524,7 @@ mod tests {
         g.players[1].hand = vec![c(2, 0)];
         g.pile = vec![c(3, 0)];
         let live = [c(10, 0), c(14, 0), c(2, 0), c(3, 0)];
-        g.discarded = (2..=14).flat_map(|r| (0..4).map(move |s| c(r, s)))
-            .filter(|card| !live.contains(card)).collect();
+        g.discarded = (2..=14).flat_map(|r| (0..4).map(move |s| c(r, s))).filter(|card| !live.contains(card)).collect();
         assert_eq!(g.discarded_count(), 48);
         assert!(g.play(&[0]));
         assert_eq!(g.turn, 0);
@@ -1331,7 +1541,9 @@ mod tests {
             assert!(g.set_rules(RuleSet::House));
             g.start();
             for _ in 0..500 {
-                if g.is_finished() { break; }
+                if g.is_finished() {
+                    break;
+                }
                 assert!(g.bot_turn(), "no choice on seed {seed}: {g:?}");
             }
             if g.winner.is_some() {
@@ -1388,8 +1600,7 @@ mod tests {
 
     #[test]
     fn straight_rejections_are_atomic_and_ace_cannot_go_out() {
-        for ranks in [&[8, 9, 10][..], &[8, 9, 11], &[11, 12], &[4, 5, 5, 6],
-                      &[2, 3, 5], &[14, 2, 3], &[11, 12, 13, 14]] {
+        for ranks in [&[8, 9, 10][..], &[8, 9, 11], &[11, 12], &[4, 5, 5, 6], &[2, 3, 5], &[14, 2, 3], &[11, 12, 13, 14]] {
             let mut g = fixture();
             g.rules = RuleSet::House;
             g.players[0].hidden.clear();
@@ -1417,11 +1628,14 @@ mod tests {
     fn house_can_open_from_stock_with_every_rank_for_either_seat() {
         for seat in 0..2 {
             for rank in Rank::ALL {
-                let mut g = (0..256).map(Game::new).find(|g| {
-                    let mut deal = g.clone();
-                    deal.start();
-                    deal.turn == seat && g.stock.iter().any(|c| c.rank == rank)
-                }).unwrap();
+                let mut g = (0..256)
+                    .map(Game::new)
+                    .find(|g| {
+                        let mut deal = g.clone();
+                        deal.start();
+                        deal.turn == seat && g.stock.iter().any(|c| c.rank == rank)
+                    })
+                    .unwrap();
                 let top_idx = g.stock.iter().position(|c| c.rank == rank).unwrap();
                 let stock_last = g.stock.len() - 1;
                 g.stock.swap(top_idx, stock_last);
@@ -1442,8 +1656,7 @@ mod tests {
                 assert!(legal.contains(&bot::Action::Gamble));
                 assert!(!legal.contains(&bot::Action::PickUp));
                 assert!(hand.iter().enumerate().any(|(i, _)| g.can_play(i)));
-                assert!(hand.iter().enumerate().all(|(i, card)| g.can_play(i)
-                    == (Some(card.rank) == g.forced_lead)));
+                assert!(hand.iter().enumerate().all(|(i, card)| g.can_play(i) == (Some(card.rank) == g.forced_lead)));
 
                 assert!(g.gamble());
                 assert_eq!(g.last_card, Some(top));
@@ -1568,9 +1781,8 @@ mod tests {
         let second = c(3, 0);
         let private = c(6, 1);
         let check_deck = |game: &Game| {
-            let cards: Vec<_> = game.players.iter().flat_map(|p| {
-                p.open.iter().chain(&p.hidden).chain(&p.hand)
-            }).chain(&game.stock).copied().collect();
+            let cards: Vec<_> =
+                game.players.iter().flat_map(|p| p.open.iter().chain(&p.hidden).chain(&p.hand)).chain(&game.stock).copied().collect();
             assert_eq!(cards.len(), 52);
             assert_eq!(cards.into_iter().collect::<HashSet<_>>().len(), 52);
         };
@@ -1638,8 +1850,7 @@ mod tests {
         let hidden = g.players[0].hidden.clone();
         let (first, second) = (c(5, 3), c(5, 2));
         let cards = |game: &Game| -> HashSet<Card> {
-            game.players.iter().flat_map(|p| p.hand.iter().chain(&p.open).chain(&p.hidden))
-                .chain(&game.stock).copied().collect()
+            game.players.iter().flat_map(|p| p.hand.iter().chain(&p.open).chain(&p.hidden)).chain(&game.stock).copied().collect()
         };
         let deck = cards(&g);
         assert_eq!(deck.len(), 52);
@@ -1676,8 +1887,7 @@ mod tests {
         assert_eq!(g.players[1].open, other_open);
         assert_eq!(g.players[0].hidden, hidden);
         assert_eq!(cards(&g), deck);
-        assert_eq!(g.players.iter().map(|p| p.open.len() + p.hand.len() + p.hidden.len())
-            .sum::<usize>() + g.stock.len(), 52);
+        assert_eq!(g.players.iter().map(|p| p.open.len() + p.hand.len() + p.hidden.len()).sum::<usize>() + g.stock.len(), 52);
     }
 
     #[test]
@@ -1759,8 +1969,8 @@ mod tests {
         assert!(g.stack_open(2, 0, 1));
         let stock = g.stock.clone();
         let deck = |g: &Game| -> Vec<_> {
-            let mut cards: Vec<_> = g.players.iter().flat_map(|p| p.hand.iter().chain(&p.open).chain(&p.hidden))
-                .chain(&g.stock).copied().collect();
+            let mut cards: Vec<_> =
+                g.players.iter().flat_map(|p| p.hand.iter().chain(&p.open).chain(&p.hidden)).chain(&g.stock).copied().collect();
             cards.sort_unstable_by_key(|c| (c.rank, c.suit));
             cards
         };
@@ -1792,9 +2002,17 @@ mod tests {
     fn house_base_merge_is_atomic_keeps_all_piles_and_refills_the_hand() {
         for size in DealSize::ALL {
             let n = size.get();
-            let mut g = (0..4096).map(|seed| Game::with_rules(seed, RuleSet::House, size))
-                .find(|deal| n == 1 || deal.players[0].open.iter().enumerate()
-                    .any(|(i, card)| deal.players[0].open[..i].iter().any(|c| c.rank == card.rank))).unwrap();
+            let mut g = (0..4096)
+                .map(|seed| Game::with_rules(seed, RuleSet::House, size))
+                .find(|deal| {
+                    n == 1
+                        || deal.players[0]
+                            .open
+                            .iter()
+                            .enumerate()
+                            .any(|(i, card)| deal.players[0].open[..i].iter().any(|c| c.rank == card.rank))
+                })
+                .unwrap();
             let before = format!("{g:?}");
             assert!(!g.merge_setup_base(0, 0, 0));
             assert!(!g.merge_setup_base(0, usize::MAX, 0));
@@ -1805,8 +2023,12 @@ mod tests {
                 continue;
             }
             let stock = g.stock.clone();
-            let pair = g.players[0].open.iter().enumerate().find_map(|(i, card)|
-                g.players[0].open[..i].iter().position(|c| c.rank == card.rank).map(|j| (j, i))).unwrap();
+            let pair = g.players[0]
+                .open
+                .iter()
+                .enumerate()
+                .find_map(|(i, card)| g.players[0].open[..i].iter().position(|c| c.rank == card.rank).map(|j| (j, i)))
+                .unwrap();
             for (from, to) in [pair, (pair.1, pair.0)] {
                 let mut g = g.clone();
                 let incoming = g.players[0].hand[0];
@@ -1900,7 +2122,9 @@ mod stock_relead_tests {
     use super::*;
     use crate::bot::{Action, Phase, RevealSource, VisibleZone};
 
-    fn card(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn card(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
 
     fn dealt(rules: RuleSet, hands: [Vec<Card>; 2], pile: Vec<Card>, stock: Vec<Card>) -> Game {
         let mut game = Game::with_rules(1, rules, DealSize::STANDARD);
@@ -1962,16 +2186,8 @@ mod stock_relead_tests {
 
     #[test]
     fn pickup_gives_the_stock_option_only_with_house_rules_and_stock_remaining() {
-        for (rules, stock) in [
-            (RuleSet::Standard, vec![card(6, 0)]),
-            (RuleSet::House, vec![]),
-        ] {
-            let mut game = dealt(
-                rules,
-                [vec![card(3, 0)], vec![card(4, 0)]],
-                vec![card(9, 0)],
-                stock,
-            );
+        for (rules, stock) in [(RuleSet::Standard, vec![card(6, 0)]), (RuleSet::House, vec![])] {
+            let mut game = dealt(rules, [vec![card(3, 0)], vec![card(4, 0)]], vec![card(9, 0)], stock);
             assert!(game.pickup());
             assert_eq!(game.turn, 1);
             assert!(game.pile.is_empty() && game.can_play(0));
@@ -2003,16 +2219,9 @@ mod stock_relead_tests {
 
     #[test]
     fn standard_has_no_stock_relead_after_clear_even_with_stock_left() {
-        for (pile, first) in [
-            (vec![card(9, 0)], card(10, 0)),
-            (vec![card(7, 0), card(7, 1), card(7, 2)], card(7, 3)),
-        ] {
-            let mut game = dealt(
-                RuleSet::Standard,
-                [vec![first, card(3, 0), card(4, 0), card(5, 0)], vec![card(13, 0)]],
-                pile,
-                vec![card(6, 0)],
-            );
+        for (pile, first) in [(vec![card(9, 0)], card(10, 0)), (vec![card(7, 0), card(7, 1), card(7, 2)], card(7, 3))] {
+            let mut game =
+                dealt(RuleSet::Standard, [vec![first, card(3, 0), card(4, 0), card(5, 0)], vec![card(13, 0)]], pile, vec![card(6, 0)]);
             assert!(game.play(&[0]));
             assert_eq!(game.turn, 0);
             assert!(game.pile.is_empty() && !game.stock.is_empty() && game.can_play(0));
@@ -2023,12 +2232,8 @@ mod stock_relead_tests {
 
     #[test]
     fn clear_that_refills_from_last_stock_card_has_no_relead_privilege() {
-        let mut game = dealt(
-            RuleSet::House,
-            [vec![card(10, 0), card(3, 0), card(4, 0)], vec![card(13, 0)]],
-            vec![card(9, 0)],
-            vec![card(6, 0)],
-        );
+        let mut game =
+            dealt(RuleSet::House, [vec![card(10, 0), card(3, 0), card(4, 0)], vec![card(13, 0)]], vec![card(9, 0)], vec![card(6, 0)]);
         assert!(game.play(&[0]));
         assert_eq!(game.turn, 0);
         assert_eq!(game.players[0].hand, [card(3, 0), card(4, 0), card(6, 0)]);

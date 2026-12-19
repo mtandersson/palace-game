@@ -1,14 +1,14 @@
 //! House opponents with L13 setup and observation-only move selection.
+#[cfg(test)]
+mod archive_fixture;
 #[cfg(feature = "desktop")]
 pub mod download;
 pub(crate) mod search;
 mod search_memory;
 pub(crate) mod setup;
-#[cfg(test)]
-mod archive_fixture;
 
-use crate::bot::{Action, Bot, Observation};
 use crate::bot::house_ladder::CapacityGuard;
+use crate::bot::{Action, Bot, Observation};
 use crate::observation_open::{packed::PackedFile, ObsKey, POINT};
 use crate::{Card, DealSize, Game, RuleSet};
 
@@ -106,13 +106,17 @@ impl HardBot {
     /// The trace exposes just the public exchanges and counts, not private draws.
     /// The formerly Hard desktop policy, now selected as Medium.
     pub fn deal(seed: u64, size: DealSize) -> Option<(Game, Self, HardSetupTrace)> {
-        if !hard_available(RuleSet::House, size) { return None; }
+        if !hard_available(RuleSet::House, size) {
+            return None;
+        }
         Some(Self::deal_with_tablebase(seed, size, open_tablebase()))
     }
 
     /// The qualified stage-four policy uses the same setup and optional table.
     pub fn deal_search(seed: u64, size: DealSize) -> Option<(Game, Self, HardSetupTrace)> {
-        if !hard_available(RuleSet::House, size) { return None; }
+        if !hard_available(RuleSet::House, size) {
+            return None;
+        }
         Some(Self::deal_with_policy(seed, size, open_tablebase(), Self::search_policy()))
     }
 
@@ -120,7 +124,9 @@ impl HardBot {
     /// Hard's "deep" setup and the optional endgame table. A learned face-up
     /// row is used only when `PALACE_NEURAL_SETUP` names a setup network.
     pub fn deal_neural(seed: u64, size: DealSize) -> Option<(Game, Self, HardSetupTrace)> {
-        if !hard_available(RuleSet::House, size) { return None; }
+        if !hard_available(RuleSet::House, size) {
+            return None;
+        }
         let net = crate::neural_bot::NeuralBot::open(seed)?;
         // Deep's face-up row unless a setup network was asked for: the learned
         // row only helped against the network itself, not Medium or Hard.
@@ -137,20 +143,11 @@ impl HardBot {
         PlayPolicy::Searched(search::Search::new(setup::policy("deep", 1), SEARCH_SEED))
     }
 
-    fn deal_with_tablebase(
-        seed: u64,
-        size: DealSize,
-        tablebase: Option<PackedFile>,
-    ) -> (Game, Self, HardSetupTrace) {
+    fn deal_with_tablebase(seed: u64, size: DealSize, tablebase: Option<PackedFile>) -> (Game, Self, HardSetupTrace) {
         Self::deal_with_policy(seed, size, tablebase, PlayPolicy::Archived(setup::policy("deep", 1)))
     }
 
-    fn deal_with_policy(
-        seed: u64,
-        size: DealSize,
-        tablebase: Option<PackedFile>,
-        policy: PlayPolicy,
-    ) -> (Game, Self, HardSetupTrace) {
+    fn deal_with_policy(seed: u64, size: DealSize, tablebase: Option<PackedFile>, policy: PlayPolicy) -> (Game, Self, HardSetupTrace) {
         Self::deal_with_policy_row(seed, size, tablebase, policy, &mut |_, _, row| row)
     }
 
@@ -163,14 +160,17 @@ impl HardBot {
     ) -> (Game, Self, HardSetupTrace) {
         let mut game = Game::raw_deal(seed, RuleSet::House, size);
         game.players.swap(0, 1);
-        let mut trace = HardSetupTrace {
-            initial: HardSetupState::observe_mapped(&game),
-            steps: Vec::new(),
-        };
+        let mut trace = HardSetupTrace { initial: HardSetupState::observe_mapped(&game), steps: Vec::new() };
         let n = size.get();
-        setup::arrange_seat_with(&mut game, setup::Plan::from_name("deep", n), n, |g, change| {
-            trace.steps.push(HardSetupStep { change, after: HardSetupState::observe_mapped(g) });
-        }, pick);
+        setup::arrange_seat_with(
+            &mut game,
+            setup::Plan::from_name("deep", n),
+            n,
+            |g, change| {
+                trace.steps.push(HardSetupStep { change, after: HardSetupState::observe_mapped(g) });
+            },
+            pick,
+        );
         game.players.swap(0, 1);
         game.setup_stacked = false;
         // Restore seat-based public knowledge after running the legal setup
@@ -181,9 +181,7 @@ impl HardBot {
     }
 }
 
-fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey)
-    -> Option<crate::observation_open::packed::Recommendation>
-{
+fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey) -> Option<crate::observation_open::packed::Recommendation> {
     if let Some(table) = local {
         return table.lookup(view, key);
     }
@@ -203,7 +201,10 @@ impl HardBot {
 
     /// Hard (searched policy) for either seat, without the endgame table.
     pub fn hard_for_seat(seat: usize) -> Self {
-        let policy = PlayPolicy::Searched(search::Search::new(setup::policy("deep", seat), if seat == 1 { SEARCH_SEED } else { SEARCH_SEED ^ 0x5eed }));
+        let policy = PlayPolicy::Searched(search::Search::new(
+            setup::policy("deep", seat),
+            if seat == 1 { SEARCH_SEED } else { SEARCH_SEED ^ 0x5eed },
+        ));
         Self { policy, tablebase: None }
     }
 
@@ -213,7 +214,9 @@ impl HardBot {
     /// Requires the `zstd` feature: without it the packed table opens but
     /// no block can be decompressed, so every lookup would silently miss.
     pub fn hard_with_tablebase_for_seat(seat: usize) -> Option<Self> {
-        if !cfg!(feature = "zstd") { return None; }
+        if !cfg!(feature = "zstd") {
+            return None;
+        }
         let tablebase = Some(PackedFile::open(&tablebase_path())?);
         Some(Self { tablebase, ..Self::hard_for_seat(seat) })
     }
@@ -228,7 +231,9 @@ impl HardBot {
 /// arrangement through the ordinary legal setup operations, so self-play and
 /// evaluation are symmetric between seats. `None` outside 3 or 4 per row.
 pub fn two_seat_deal(seed: u64, size: DealSize) -> Option<Game> {
-    if !hard_available(RuleSet::House, size) { return None; }
+    if !hard_available(RuleSet::House, size) {
+        return None;
+    }
     Some(setup::fixture(seed, size.get() as u8, ["deep", "deep"]).0)
 }
 
@@ -237,16 +242,16 @@ pub use setup::RowChoice;
 /// As `two_seat_deal`, with each seat's final face-up row chosen by `pick`
 /// (given hand, open cards after stacking, and the deep plan's own row).
 pub fn two_seat_deal_with(seed: u64, size: DealSize, pick: [RowChoice<'_>; 2]) -> Option<Game> {
-    if !hard_available(RuleSet::House, size) { return None; }
+    if !hard_available(RuleSet::House, size) {
+        return None;
+    }
     Some(setup::fixture_with(seed, size.get() as u8, ["deep", "deep"], pick).0)
 }
 
 impl Bot for HardBot {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
         if let Some(key) = ObsKey::from_observation(view) {
-            if let Some(hit) = lookup(self.tablebase.as_mut(), view, key)
-                .and_then(|hit| hit.action)
-            {
+            if let Some(hit) = lookup(self.tablebase.as_mut(), view, key).and_then(|hit| hit.action) {
                 eprintln!("House bot used tablebase move {hit:?}");
                 return Some(hit);
             }
@@ -268,7 +273,9 @@ impl EndgameTable {
     /// Open the table from `PALACE_TABLEBASE` or the default path. `None`
     /// without the `zstd` feature, which every lookup needs.
     pub fn open() -> Option<Self> {
-        if !cfg!(feature = "zstd") { return None; }
+        if !cfg!(feature = "zstd") {
+            return None;
+        }
         PackedFile::open(&tablebase_path()).map(|file| Self(std::sync::Mutex::new(file)))
     }
 
@@ -334,10 +341,7 @@ mod tests {
         let codec = if cfg!(feature = "zstd") { Codec::Zstd } else { Codec::Plain };
         let (packed, _) = pack(&bytes, Mode::Recommend, codec, 1024).unwrap();
         std::fs::write(&path, packed).unwrap();
-        let mut score = EndgameScore {
-            tablebase: PackedFile::open(&path).into(),
-            last: None,
-        };
+        let mut score = EndgameScore { tablebase: PackedFile::open(&path).into(), last: None };
         assert_eq!(score.points(&view), Some(POINT));
         let mut outside_table = view.clone();
         outside_table.history.clear();
@@ -358,21 +362,18 @@ mod tests {
     fn searched_and_archived_share_only_the_setup_and_optional_table() {
         for n in [3, 4] {
             let size = DealSize::new(n).unwrap();
-            let (mut game, mut hard, trace) =
-                HardBot::deal_with_policy(211, size, None, HardBot::search_policy());
+            let (mut game, mut hard, trace) = HardBot::deal_with_policy(211, size, None, HardBot::search_policy());
             let (medium, _, medium_trace) = HardBot::deal_with_tablebase(211, size, None);
             assert_eq!(trace, medium_trace);
             assert_eq!(game.observation(), medium.observation());
             assert!(matches!(hard.policy, PlayPolicy::Searched(_)));
             game.start();
             for _ in 0..512 {
-                if game.is_finished() { break; }
+                if game.is_finished() {
+                    break;
+                }
                 let legal = game.legal_actions();
-                let action = if game.turn == 1 {
-                    game.bot_turn_with(&mut hard)
-                } else {
-                    game.try_bot_turn()
-                }.unwrap();
+                let action = if game.turn == 1 { game.bot_turn_with(&mut hard) } else { game.try_bot_turn() }.unwrap();
                 assert!(legal.contains(&action));
             }
             assert!(game.is_finished(), "seeded {n}-card smoke game should finish");
@@ -394,8 +395,10 @@ mod tests {
                 assert_eq!(current.players[1].open, reference.players[1].open);
                 assert_eq!(current.players[1].hidden, reference.players[1].hidden);
                 assert_eq!(current.stock, reference.stock);
-                assert_eq!(current.card_knowledge(0).unwrap().known_opponent_hand,
-                    reference.card_knowledge(0).unwrap().known_opponent_hand);
+                assert_eq!(
+                    current.card_knowledge(0).unwrap().known_opponent_hand,
+                    reference.card_knowledge(0).unwrap().known_opponent_hand
+                );
 
                 // Recreate the reference's independently arranged human row, to
                 // compare full legal decisions (including known-card history).
@@ -404,11 +407,15 @@ mod tests {
                 current.start();
                 let mut reference_bot = setup::policy("deep", 1);
                 for _ in 0..24 {
-                    if current.is_finished() { break; }
+                    if current.is_finished() {
+                        break;
+                    }
                     assert_eq!(current.observation(), reference.observation());
                     let (a, b) = if current.turn == 1 {
                         (current.bot_turn_with(&mut bot), reference.bot_turn_with(&mut reference_bot))
-                    } else { (current.try_bot_turn(), reference.try_bot_turn()) };
+                    } else {
+                        (current.try_bot_turn(), reference.try_bot_turn())
+                    };
                     assert_eq!(a.unwrap(), b.unwrap());
                 }
             }
@@ -441,7 +448,7 @@ mod tests {
                         }
                         HardSetupChange::Return { from, count } => {
                             assert_eq!((next.hand_count, next.stock_count), (old.hand_count + count, old.stock_count));
-                            assert!(old.open[from..from+count].iter().all(|c| next.known_hand.contains(c)));
+                            assert!(old.open[from..from + count].iter().all(|c| next.known_hand.contains(c)));
                         }
                         HardSetupChange::Sort => {
                             assert_eq!((next.hand_count, next.stock_count), (old.hand_count, old.stock_count));

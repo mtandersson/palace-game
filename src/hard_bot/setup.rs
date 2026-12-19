@@ -122,12 +122,7 @@ impl Plan {
     fn arrange(self, hand: &[Card], open: &[Card], n: usize) -> Vec<Card> {
         let mut pool: Vec<_> = hand.iter().chain(open).copied().collect();
         pool.sort_by_key(|c| reserve_value(c.rank));
-        if self
-            == (Self {
-                stack_limit: self.stack_limit,
-                ..Self::DEFAULT
-            })
-        {
+        if self == (Self { stack_limit: self.stack_limit, ..Self::DEFAULT }) {
             return pool[pool.len() - n..].to_vec();
         }
         let mut best = (i32::MIN, Vec::new());
@@ -210,9 +205,7 @@ impl Plan {
     }
 }
 fn run_score(counts: &[u8; 15]) -> i32 {
-    (2..=12)
-        .filter(|&i| !(8..=10).contains(&i) && counts[i..i + 3].iter().all(|&x| x > 0))
-        .count() as i32
+    (2..=12).filter(|&i| !(8..=10).contains(&i) && counts[i..i + 3].iter().all(|&x| x > 0)).count() as i32
 }
 
 pub fn policy(name: &str, seat: usize) -> CapacityGuard {
@@ -221,10 +214,7 @@ pub fn policy(name: &str, seat: usize) -> CapacityGuard {
         "l9" => Capacity::SeparateTens,
         _ => Capacity::ExtendedProof,
     };
-    CapacityGuard::new(
-        [0x277f_c9f1_7af6_df08, 0xf932_61a0_71a9_f4eb][seat],
-        version,
-    )
+    CapacityGuard::new([0x277f_c9f1_7af6_df08, 0xf932_61a0_71a9_f4eb][seat], version)
 }
 
 /// Use the ordinary legal single-seat setup operations on each seat. The
@@ -270,30 +260,28 @@ pub type RowChoice<'a> = &'a mut dyn FnMut(&[Card], &[Card], Vec<Card>) -> Vec<C
 pub(crate) fn next_stack(game: &Game) -> Option<crate::SetupStep> {
     use crate::SetupStep::{Stack, Swap};
     let p = &game.players[0];
-    if game.stock.is_empty() || p.hand.is_empty() { return None; }
+    if game.stock.is_empty() || p.hand.is_empty() {
+        return None;
+    }
     for (hand, card) in p.hand.iter().enumerate() {
         if let Some(open) = p.open.iter().position(|o| o.rank == card.rank) {
             return Some(Stack { hand, seat: 0, open });
         }
     }
-    if let Some(hand) = p.hand.iter().enumerate()
-        .position(|(i, c)| p.hand[..i].iter().any(|o| o.rank == c.rank)) {
+    if let Some(hand) = p.hand.iter().enumerate().position(|(i, c)| p.hand[..i].iter().any(|o| o.rank == c.rank)) {
         let open = (0..p.open.len()).find(|&j| game.can_swap_open(j))?;
         return Some(Swap { hand, open });
     }
     // Keep the bot's existing tie-break. A manual stack can also leave
     // the only swappable base to the left of its matching pile.
-    let open = (0..p.open.len()).find(|&j| {
-        game.can_swap_open(j) && p.open[..j].iter().any(|o| o.rank == p.open[j].rank)
-    }).or_else(|| (0..p.open.len()).find(|&j| {
-        game.can_swap_open(j) && p.open[j + 1..].iter().any(|o| o.rank == p.open[j].rank)
-    }))?;
+    let open = (0..p.open.len())
+        .find(|&j| game.can_swap_open(j) && p.open[..j].iter().any(|o| o.rank == p.open[j].rank))
+        .or_else(|| (0..p.open.len()).find(|&j| game.can_swap_open(j) && p.open[j + 1..].iter().any(|o| o.rank == p.open[j].rank)))?;
     Some(Swap { hand: 0, open })
 }
 
-fn stack_and_return(game: &mut Game, limit: usize,
-    mut show: impl FnMut(&Game, super::HardSetupChange)) -> usize {
-    use super::HardSetupChange::{Swap, Stack, Return};
+fn stack_and_return(game: &mut Game, limit: usize, mut show: impl FnMut(&Game, super::HardSetupChange)) -> usize {
+    use super::HardSetupChange::{Return, Stack, Swap};
     let mut draws = 0;
     while draws < limit {
         match next_stack(game) {
@@ -320,10 +308,13 @@ fn stack_and_return(game: &mut Game, limit: usize,
 /// As `arrange_seat`, with the final face-up row chosen by `pick`. Stacking
 /// and returns follow the plan unchanged.
 pub(super) fn arrange_seat_with(
-    game: &mut Game, plan: Plan, n: usize, mut show: impl FnMut(&Game, super::HardSetupChange),
+    game: &mut Game,
+    plan: Plan,
+    n: usize,
+    mut show: impl FnMut(&Game, super::HardSetupChange),
     pick: RowChoice<'_>,
 ) -> usize {
-    use super::HardSetupChange::{Swap, Sort};
+    use super::HardSetupChange::{Sort, Swap};
     let draws = stack_and_return(game, plan.stack_limit, &mut show);
     let p = &game.players[0];
     let mut ordered: Vec<_> = p.hand.iter().chain(&p.open).copied().collect();
@@ -346,7 +337,9 @@ pub(super) fn arrange_seat_with(
     p.open.sort_by_key(|c| ordered.iter().position(|x| x == c));
     assert_eq!(p.open, row);
     assert_eq!(p.hand.len(), n + draws);
-    if before_order != p.open { show(game, Sort); }
+    if before_order != p.open {
+        show(game, Sort);
+    }
     draws
 }
 
@@ -372,8 +365,7 @@ mod tests {
             for seed in 0..100 {
                 let mut human = Game::with_rules(seed, RuleSet::House, DealSize::new(n).unwrap());
                 let mut bot = human.clone();
-                let draws = arrange_seat_with(&mut bot, Plan::from_name("deep", n as usize),
-                    n as usize, |_, _| {}, &mut |_, _, row| row);
+                let draws = arrange_seat_with(&mut bot, Plan::from_name("deep", n as usize), n as usize, |_, _| {}, &mut |_, _, row| row);
                 chained |= draws > 1;
                 assert_eq!(human.auto_draw_setup(), Some(draws));
                 assert_eq!(human.stock, bot.stock);
@@ -402,10 +394,7 @@ mod tests {
                 expected.start();
                 let (actual, draws) = fixture(seed, n, ["l10", "l9"]);
                 assert_eq!(draws, [0, 0]);
-                assert_eq!(
-                    (actual.rng, actual.turn, actual.forced_lead),
-                    (expected.rng, expected.turn, expected.forced_lead)
-                );
+                assert_eq!((actual.rng, actual.turn, actual.forced_lead), (expected.rng, expected.turn, expected.forced_lead));
                 assert_eq!(actual.stock, expected.stock);
                 for i in [0, 1] {
                     assert_eq!(actual.players[i].hand, expected.players[i].hand);
@@ -424,10 +413,7 @@ mod tests {
                 let unarranged = Game::raw_deal(seed, RuleSet::House, DealSize::new(n).unwrap());
                 let (g, draws) = fixture(seed, n, ["all", "two"]);
                 assert!(draws[0] <= 16 && draws[1] <= 2);
-                assert_eq!(
-                    g.stock.len() + draws.iter().sum::<usize>(),
-                    unarranged.stock.len()
-                );
+                assert_eq!(g.stock.len() + draws.iter().sum::<usize>(), unarranged.stock.len());
                 let mut deck = g.stock.clone();
                 let mut first = None;
                 for i in [0, 1] {
@@ -445,19 +431,8 @@ mod tests {
                     for c in &unarranged.players[i].open {
                         assert!(p.open.contains(c) || k.known_opponent_hand.contains(c));
                     }
-                    assert_eq!(
-                        k.unknown.len(),
-                        g.stock.len() + 2 * n as usize + k.unknown_opponent_hand
-                    );
-                    first = first
-                        .into_iter()
-                        .chain(
-                            p.hand
-                                .iter()
-                                .filter(|c| c.rank != Rank::Two)
-                                .map(|c| (c.rank, i)),
-                        )
-                        .min();
+                    assert_eq!(k.unknown.len(), g.stock.len() + 2 * n as usize + k.unknown_opponent_hand);
+                    first = first.into_iter().chain(p.hand.iter().filter(|c| c.rank != Rank::Two).map(|c| (c.rank, i))).min();
                 }
                 deck.sort_by_key(|c| c.deck_index());
                 assert_eq!(deck, Card::deck().collect::<Vec<_>>());
@@ -483,9 +458,7 @@ mod tests {
 
     #[test]
     fn move_is_the_archived_l10() {
-        for name in [
-            "one", "two", "reorder", "deep", "all", "pairs", "runs", "mixed",
-        ] {
+        for name in ["one", "two", "reorder", "deep", "all", "pairs", "runs", "mixed"] {
             for n in [3, 4] {
                 let (mut g, _) = fixture(117, n, [name, name]);
                 let mut a = [policy(name, 0), policy(name, 1)];
@@ -507,12 +480,7 @@ mod tests {
     fn reset_is_between_seven_and_eight() {
         use crate::Suit;
         for n in [3, 4] {
-            let cards = |ranks: &[u8]| {
-                ranks
-                    .iter()
-                    .map(|&r| Card::new(Rank::try_from(r).unwrap(), Suit::Hearts))
-                    .collect::<Vec<_>>()
-            };
+            let cards = |ranks: &[u8]| ranks.iter().map(|&r| Card::new(Rank::try_from(r).unwrap(), Suit::Hearts)).collect::<Vec<_>>();
             let row = cards(&[2, 10, 14, 13][..n]);
             for threshold in [7, 8] {
                 let hand = cards(&[threshold, 3, 4, 5][..n]);
@@ -520,9 +488,7 @@ mod tests {
                 assert_eq!(candidate.contains(&row[0]), threshold == 7);
                 assert_eq!(candidate.contains(&hand[0]), threshold == 8);
                 assert!(candidate.contains(&row[1]));
-                assert!(Plan::from_name("two", n)
-                    .arrange(&hand, &row, n)
-                    .contains(&row[0]));
+                assert!(Plan::from_name("two", n).arrange(&hand, &row, n).contains(&row[0]));
             }
         }
     }
@@ -530,12 +496,7 @@ mod tests {
     #[test]
     fn deep_supports_both_sizes_and_preserves_surplus_clears() {
         use crate::Suit;
-        let hand = |ranks: &[u8], suit| {
-            ranks
-                .iter()
-                .map(|&r| Card::new(Rank::try_from(r).unwrap(), suit))
-                .collect::<Vec<_>>()
-        };
+        let hand = |ranks: &[u8], suit| ranks.iter().map(|&r| Card::new(Rank::try_from(r).unwrap(), suit)).collect::<Vec<_>>();
         let row = |a: &[u8], b: &[u8]| {
             Plan::from_name("deep", a.len())
                 .arrange(&hand(a, Suit::Hearts), &hand(b, Suit::Spades), a.len())
@@ -544,10 +505,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(row(&[10, 12, 11], &[10, 13, 14]), vec![12, 13, 14]);
-        assert_eq!(
-            row(&[10, 12, 11, 8], &[10, 13, 14, 9]),
-            vec![12, 13, 14, 10]
-        );
+        assert_eq!(row(&[10, 12, 11, 8], &[10, 13, 14, 9]), vec![12, 13, 14, 10]);
         assert_eq!(row(&[2, 3, 4], &[5, 6, 8]), vec![3, 4, 2]);
         assert_eq!(row(&[10, 12, 8], &[10, 13, 6]), vec![12, 13, 10]);
         assert_eq!(row(&[9, 7, 5], &[7, 3, 4]), vec![7, 7, 9]);
@@ -555,13 +513,7 @@ mod tests {
 
     #[test]
     fn legal_run_score() {
-        for (r, expected) in [
-            ([2, 3, 4], 1),
-            ([8, 9, 10], 0),
-            ([9, 11, 12], 0),
-            ([11, 12, 13], 1),
-            ([12, 13, 14], 1),
-        ] {
+        for (r, expected) in [([2, 3, 4], 1), ([8, 9, 10], 0), ([9, 11, 12], 0), ([11, 12, 13], 1), ([12, 13, 14], 1)] {
             let mut c = [0; 15];
             for i in r {
                 c[i] += 1;

@@ -7,15 +7,8 @@ fn count_natural_coverage() {
     let bin = std::env::var("PALACE_OBS_TABLE").expect("path to generated table");
     let table = Table::open(std::fs::read(bin).unwrap()).unwrap();
     for n in [3, 4] {
-        let (
-            mut qualifying,
-            mut hit,
-            mut discovered,
-            mut stockless,
-            mut reserve_empty,
-            mut clear_epoch,
-            mut hidden_hits,
-        ) = (0, 0, 0, 0, 0, 0, 0);
+        let (mut qualifying, mut hit, mut discovered, mut stockless, mut reserve_empty, mut clear_epoch, mut hidden_hits) =
+            (0, 0, 0, 0, 0, 0, 0);
         let mut games = 0;
         let mut caps = 0;
         let mut unique = std::collections::BTreeSet::new();

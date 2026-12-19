@@ -14,10 +14,7 @@ fn fit(area: Option<(i32, i32)>) -> (i32, i32) {
     // Preserve the table's aspect ratio. Leave room for decorations and keep
     // the window easy to move, including on small and portrait displays.
     let scale = (width as f32 / super::W).min(height as f32 / super::H) * 0.9;
-    (
-        (super::W * scale).round().max(1.) as i32,
-        (super::H * scale).round().max(1.) as i32,
-    )
+    ((super::W * scale).round().max(1.) as i32, (super::H * scale).round().max(1.) as i32)
 }
 
 #[cfg(target_os = "linux")]
@@ -38,8 +35,7 @@ fn work_area() -> Option<(i32, i32)> {
         if atom == x11rb::NONE {
             return None;
         }
-        let reply = conn.get_property(false, root, atom, AtomEnum::CARDINAL, offset, count)
-            .ok()?.reply().ok()?;
+        let reply = conn.get_property(false, root, atom, AtomEnum::CARDINAL, offset, count).ok()?.reply().ok()?;
         let data: Vec<_> = reply.value32()?.collect();
         (data.len() == count as usize).then_some(data)
     };
@@ -48,30 +44,24 @@ fn work_area() -> Option<(i32, i32)> {
     // Prefer the primary, otherwise use the monitor containing the pointer.
     let monitors = randr::get_monitors(&conn, root, true).ok().and_then(|r| r.reply().ok());
     let monitor = monitors.as_ref().and_then(|r| {
-        r.monitors.iter().find(|m| m.primary).or_else(|| {
-            let pointer = conn.query_pointer(root).ok()?.reply().ok()?;
-            r.monitors.iter().find(|m| {
-                let dx = i32::from(pointer.root_x) - i32::from(m.x);
-                let dy = i32::from(pointer.root_y) - i32::from(m.y);
-                (0..i32::from(m.width)).contains(&dx) && (0..i32::from(m.height)).contains(&dy)
+        r.monitors
+            .iter()
+            .find(|m| m.primary)
+            .or_else(|| {
+                let pointer = conn.query_pointer(root).ok()?.reply().ok()?;
+                r.monitors.iter().find(|m| {
+                    let dx = i32::from(pointer.root_x) - i32::from(m.x);
+                    let dy = i32::from(pointer.root_y) - i32::from(m.y);
+                    (0..i32::from(m.width)).contains(&dx) && (0..i32::from(m.height)).contains(&dy)
+                })
             })
-        }).or_else(|| r.monitors.first())
+            .or_else(|| r.monitors.first())
     });
     let bounds = match monitor {
-        Some(m) => (
-            i32::from(m.x),
-            i32::from(m.y),
-            i32::from(m.width),
-            i32::from(m.height),
-        ),
+        Some(m) => (i32::from(m.x), i32::from(m.y), i32::from(m.width), i32::from(m.height)),
         // Without RandR, the root may span several monitors. Bound the
         // fallback independently of any large virtual desktop.
-        None => (
-            0,
-            0,
-            i32::from(screen.width_in_pixels).min(1600),
-            i32::from(screen.height_in_pixels).min(1000),
-        ),
+        None => (0, 0, i32::from(screen.width_in_pixels).min(1600), i32::from(screen.height_in_pixels).min(1000)),
     };
     // EWMH work areas are per virtual desktop, not per monitor.
     let desktop = read(b"_NET_CURRENT_DESKTOP", 0, 1).map_or(0, |d| d[0]);
