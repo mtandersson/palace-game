@@ -11,7 +11,9 @@ struct Set<'a> {
 /// A same-rank play that would *not* retain the lead. Never break a run,
 /// a ten, or the fourth contiguous card. No effect during blind play.
 fn expendable_lead<'a>(v: &Observation, incumbent: &'a Action) -> Option<Set<'a>> {
-    if v.rules != RuleSet::House || v.stock_count == 0 || v.phase != Phase::Play(Zone::Hand)
+    if v.rules != RuleSet::House
+        || v.stock_count == 0
+        || v.phase != Phase::Play(Zone::Hand)
         || !matches!(v.players[v.seat].hidden_count, 3 | 4)
     {
         return None;
@@ -29,7 +31,9 @@ fn expendable_lead<'a>(v: &Observation, incumbent: &'a Action) -> Option<Set<'a>
 /// card is harder to replace once the stock runs out, but unlike a ten
 /// we never surrender a fourth-card burn to protect it.
 pub fn keep_courts(v: &Observation, incumbent: &Action) -> Option<Action> {
-    if v.stock_count < 5 { return None; }
+    if v.stock_count < 5 {
+        return None;
+    }
     let set = expendable_lead(v, incumbent)?;
     (set.rank >= Rank::King && v.legal_actions.contains(&Action::Gamble)).then_some(Action::Gamble)
 }
@@ -38,10 +42,17 @@ pub fn keep_courts(v: &Observation, incumbent: &Action) -> Option<Action> {
 /// still be refilled. Preserve the previous policy for low or mixed cards.
 pub fn split_reserve(v: &Observation, incumbent: &Action) -> Option<Action> {
     let set = expendable_lead(v, incumbent)?;
-    if set.rank < Rank::Eight || set.slots.len() < 2 { return None; }
-    v.legal_actions.iter().find(|a| matches!(a,
-        Action::Play { from: VisibleZone::Hand, slots } if slots.as_slice() == &set.slots[..1]
-    )).cloned()
+    if set.rank < Rank::Eight || set.slots.len() < 2 {
+        return None;
+    }
+    v.legal_actions
+        .iter()
+        .find(|a| {
+            matches!(a,
+                Action::Play { from: VisibleZone::Hand, slots } if slots.as_slice() == &set.slots[..1]
+            )
+        })
+        .cloned()
 }
 
 #[cfg(test)]
@@ -103,8 +114,7 @@ mod tests {
     #[test]
     fn neither_override_breaks_a_run() {
         let mut v = kings();
-        v.own_hand = [Rank::Ace, Rank::Queen, Rank::King]
-            .map(|r| Card::new(r, Suit::Hearts)).to_vec();
+        v.own_hand = [Rank::Ace, Rank::Queen, Rank::King].map(|r| Card::new(r, Suit::Hearts)).to_vec();
         let run = play(&[0, 1, 2]);
         v.legal_actions.push(run.clone());
         assert_eq!(keep_courts(&v, &run), None);

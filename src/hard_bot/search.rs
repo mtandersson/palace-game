@@ -44,15 +44,7 @@ fn public_relead(view: &Observation) -> bool {
         && view.stock_count != 0
         && view.pile.is_empty()
         && view.legal_actions.contains(&Action::Gamble)
-        && view.legal_actions.iter().any(|a| {
-            matches!(
-                a,
-                Action::Play {
-                    from: VisibleZone::Hand,
-                    ..
-                }
-            )
-        })
+        && view.legal_actions.iter().any(|a| matches!(a, Action::Play { from: VisibleZone::Hand, .. }))
         && match view.history.last() {
             Some(PublicEvent::Cleared { seat, .. }) => *seat == view.seat,
             Some(PublicEvent::PickedUp { seat, .. }) => *seat != view.seat,
@@ -68,11 +60,7 @@ pub(super) struct Search {
 
 impl Search {
     pub(super) fn new(incumbent: CapacityGuard, seed: u64) -> Self {
-        Self {
-            incumbent,
-            random: seed ^ 0x6ab63eff24bb5c71,
-            hints: HintMemory::new(),
-        }
+        Self { incumbent, random: seed ^ 0x6ab63eff24bb5c71, hints: HintMemory::new() }
     }
 
     pub(super) fn choose(&mut self, view: &Observation) -> Option<Action> {
@@ -89,12 +77,8 @@ impl Search {
         };
         if Instant::now() >= expires
             || view.legal_actions.len() <= 1
-            || view
-                .legal_actions
-                .iter()
-                .all(|a| matches!(a, Action::RevealBlind { .. }))
-            || !(post_clear
-                || (view.stock_count == 0 && view.card_knowledge.unknown.len() <= MAX_UNKNOWN))
+            || view.legal_actions.iter().all(|a| matches!(a, Action::RevealBlind { .. }))
+            || !(post_clear || (view.stock_count == 0 && view.card_knowledge.unknown.len() <= MAX_UNKNOWN))
         {
             return Some(fallback);
         }
@@ -102,12 +86,7 @@ impl Search {
             return Some(fallback);
         };
         let mut options = vec![fallback.clone()];
-        options.extend(
-            view.legal_actions
-                .iter()
-                .filter(|a| **a != fallback)
-                .cloned(),
-        );
+        options.extend(view.legal_actions.iter().filter(|a| **a != fallback).cloned());
         if let Some(i) = hint.and_then(|hint| options.iter().position(|a| *a == hint)) {
             if i > 1 {
                 let preferred = options.remove(i);
@@ -119,14 +98,8 @@ impl Search {
         let own = &view.players[view.seat];
         if view.stock_count == 0 && own.hidden_count == 0 {
             if let Some(win) = options.iter().find(|action| match action {
-                Action::Play {
-                    from: VisibleZone::Hand,
-                    slots,
-                } => own.open.is_empty() && slots.len() == own.hand_count,
-                Action::Play {
-                    from: VisibleZone::Open,
-                    slots,
-                } => slots.len() == own.open.len(),
+                Action::Play { from: VisibleZone::Hand, slots } => own.open.is_empty() && slots.len() == own.hand_count,
+                Action::Play { from: VisibleZone::Open, slots } => slots.len() == own.open.len(),
                 _ => false,
             }) {
                 self.incumbent.reconcile_choice(view, win);
@@ -157,15 +130,8 @@ impl Search {
                 let mut reference_world_value = 0.0;
                 for (i, action) in options.iter().enumerate() {
                     let collect = collect_hints && horizon >= 2;
-                    let Some((value, suggestion, frontier)) = trajectory(
-                        world.clone(),
-                        action,
-                        view.seat,
-                        horizon,
-                        s,
-                        expires,
-                        collect,
-                    ) else {
+                    let Some((value, suggestion, frontier)) = trajectory(world.clone(), action, view.seat, horizon, s, expires, collect)
+                    else {
                         break 'search;
                     };
                     any_frontier |= frontier;
@@ -210,18 +176,11 @@ impl Search {
                 let n = denom as f64;
                 let diff = totals[i] - totals[0];
                 let mean = diff / n;
-                let paired_std_error =
-                    ((squared[i] - diff * diff / n).max(0.) / ((n - 1.) * n)).sqrt();
+                let paired_std_error = ((squared[i] - diff * diff / n).max(0.) / ((n - 1.) * n)).sqrt();
                 // Conservative override heuristic, not a significance test.
                 mean >= 0.06 && mean - 2.5 * paired_std_error > 0.02
             };
-            selected = (0..totals.len()).fold(0, |best, i| {
-                if totals[i] > totals[best] + 1e-12 && eligible(i) {
-                    i
-                } else {
-                    best
-                }
-            });
+            selected = (0..totals.len()).fold(0, |best, i| if totals[i] > totals[best] + 1e-12 && eligible(i) { i } else { best });
             best_lines = std::mem::take(&mut lines[selected]);
             if any_frontier {
                 horizon = horizon.saturating_mul(2);
@@ -256,10 +215,8 @@ impl<'a> Worlds<'a> {
         let k = &v.card_knowledge;
         if k.stock_count != v.stock_count
             || k.hidden_count != v.players.each_ref().map(|p| p.hidden_count)
-            || k.unknown.len()
-                != v.stock_count + k.hidden_count.iter().sum::<usize>() + k.unknown_opponent_hand
-            || k.known_opponent_hand.len() + k.unknown_opponent_hand
-                != v.players[1 - v.seat].hand_count
+            || k.unknown.len() != v.stock_count + k.hidden_count.iter().sum::<usize>() + k.unknown_opponent_hand
+            || k.known_opponent_hand.len() + k.unknown_opponent_hand != v.players[1 - v.seat].hand_count
             || v.own_hand.len() != v.players[v.seat].hand_count
             || k.pile != v.pile
             || k.cleared.len() != v.discarded_count
@@ -285,26 +242,15 @@ impl<'a> Worlds<'a> {
         if all.count_ones() as usize != Card::DECK_SIZE {
             return None;
         }
-        let eligible = k
-            .odds(Concealed::OpponentHand)
-            .iter()
-            .fold(0, |mask, p| mask | bit(&p.card));
+        let eligible = k.odds(Concealed::OpponentHand).iter().fold(0, |mask, p| mask | bit(&p.card));
         if (eligible.count_ones() as usize) < k.unknown_opponent_hand {
             return None;
         }
         // While stock remains there can be no face-down plays. Once empty,
         // n cannot affect simulated successors via refill.
         let n = k.hidden_count.iter().copied().max().unwrap_or(0);
-        let size = if v.stock_count == 0 {
-            DealSize::STANDARD
-        } else {
-            DealSize::new(n.try_into().ok()?)?
-        };
-        Some(Self {
-            view: v,
-            eligible,
-            size,
-        })
+        let size = if v.stock_count == 0 { DealSize::STANDARD } else { DealSize::new(n.try_into().ok()?)? };
+        Some(Self { view: v, eligible, size })
     }
 
     fn sample(&self, mut rng: u64) -> Option<Game> {
@@ -315,10 +261,7 @@ impl<'a> Worlds<'a> {
             let j = crate::choose(&mut rng, i + 1);
             deck.swap(i, j);
         }
-        let mut players: [Player; 2] = std::array::from_fn(|i| Player {
-            open: v.players[i].open.clone(),
-            ..Default::default()
-        });
+        let mut players: [Player; 2] = std::array::from_fn(|i| Player { open: v.players[i].open.clone(), ..Default::default() });
         players[v.seat].hand.clone_from(&v.own_hand);
         let rival = 1 - v.seat;
         players[rival].hand.clone_from(&k.known_opponent_hand);
@@ -335,8 +278,8 @@ impl<'a> Worlds<'a> {
         if need != 0 {
             return None;
         }
-        for i in 0..2 {
-            players[i].hidden.extend(deck.drain(..k.hidden_count[i]));
+        for (player, &count) in players.iter_mut().zip(&k.hidden_count) {
+            player.hidden.extend(deck.drain(..count));
         }
         let mut memory = PublicMemory::default();
         memory.picked_up(rival, &k.known_opponent_hand);
@@ -346,9 +289,7 @@ impl<'a> Worlds<'a> {
         for event in &v.history {
             match event {
                 PublicEvent::PickedUp { seat, cards } if *seat == v.seat => exposed.extend(cards),
-                PublicEvent::Played { seat, cards, .. } if *seat == v.seat => {
-                    exposed.retain(|c| !cards.contains(c))
-                }
+                PublicEvent::Played { seat, cards, .. } if *seat == v.seat => exposed.retain(|c| !cards.contains(c)),
                 _ => {}
             }
         }
@@ -369,7 +310,8 @@ impl<'a> Worlds<'a> {
             discarded: k.cleared.clone(),
             memory,
             setup_stacked: false,
-            empty_slots: 0, setup_extras: Vec::new(),
+            empty_slots: 0,
+            setup_extras: Vec::new(),
             observer_setup: None,
             rng,
             forced_lead: None,
@@ -379,13 +321,7 @@ impl<'a> Worlds<'a> {
         };
         if v.history.is_empty() && v.pile.is_empty() && g.legal_actions() != v.legal_actions {
             g.forced_lead = v.legal_actions.iter().find_map(|action| match action {
-                Action::Play {
-                    from: VisibleZone::Hand,
-                    slots,
-                } => slots
-                    .iter()
-                    .filter_map(|&i| v.own_hand.get(i).map(|c| c.rank))
-                    .min(),
+                Action::Play { from: VisibleZone::Hand, slots } => slots.iter().filter_map(|&i| v.own_hand.get(i).map(|c| c.rank)).min(),
                 _ => None,
             });
         }
@@ -408,14 +344,8 @@ fn add_events(g: &Game, a: &Action, events: &mut Vec<PublicEvent>) {
     // reveal can append one additional Cleared or PickedUp event. A
     // direct pickup itself appends exactly one.
     let pair = matches!(g.history.back(), Some(PublicEvent::Cleared { .. }))
-        || (matches!(a, Action::RevealBlind { .. } | Action::Gamble)
-            && matches!(g.history.back(), Some(PublicEvent::PickedUp { .. })));
-    events.extend(
-        g.history
-            .iter()
-            .skip(g.history.len().saturating_sub(if pair { 2 } else { 1 }))
-            .cloned(),
-    );
+        || (matches!(a, Action::RevealBlind { .. } | Action::Gamble) && matches!(g.history.back(), Some(PublicEvent::PickedUp { .. })));
+    events.extend(g.history.iter().skip(g.history.len().saturating_sub(if pair { 2 } else { 1 })).cloned());
 }
 
 fn trajectory(
@@ -430,7 +360,6 @@ fn trajectory(
     if Instant::now() >= expires || !g.apply_action(action) {
         return None;
     }
-    let mut plies = 1;
     let mut events = Vec::new();
     let mut waiting = collect;
     let mut hint = None;
@@ -439,11 +368,8 @@ fn trajectory(
     }
     // Simulated rival observes its own sampled hand but never this actor's
     // authoritative hand; likewise its hidden row is never passed to a bot.
-    let mut bots = [
-        HouseV2::new(seed ^ 0xa72338, HouseV2Profile::Guard),
-        HouseV2::new(seed ^ 0x924e43, HouseV2Profile::Guard),
-    ];
-    for _ in 1..horizon {
+    let mut bots = [HouseV2::new(seed ^ 0xa72338, HouseV2Profile::Guard), HouseV2::new(seed ^ 0x924e43, HouseV2Profile::Guard)];
+    for plies in 1..horizon {
         if g.is_finished() {
             break;
         }
@@ -465,7 +391,6 @@ fn trajectory(
                 add_events(&g, &selected, &mut events);
             }
         }
-        plies += 1;
     }
     if Instant::now() >= expires {
         return None;
@@ -520,10 +445,7 @@ mod tests {
                 assert_eq!(first.stock, second.stock);
                 assert_eq!(first.legal_actions(), view.legal_actions);
                 assert_eq!(first.players[view.seat].hand, view.own_hand);
-                assert_eq!(
-                    first.players.each_ref().map(|p| &p.hidden),
-                    second.players.each_ref().map(|p| &p.hidden)
-                );
+                assert_eq!(first.players.each_ref().map(|p| &p.hidden), second.players.each_ref().map(|p| &p.hidden));
             }
         }
     }
@@ -534,11 +456,7 @@ mod tests {
             let mut found = false;
             for seed in 0..50 {
                 let mut game = deal(seed, size);
-                let Some(play) = game
-                    .legal_actions()
-                    .into_iter()
-                    .find(|a| matches!(a, Action::Play { .. }))
-                else {
+                let Some(play) = game.legal_actions().into_iter().find(|a| matches!(a, Action::Play { .. })) else {
                     continue;
                 };
                 if !game.apply_action(&play) || !game.apply_action(&Action::PickUp) {
@@ -576,10 +494,7 @@ mod tests {
                 let view = deal(seed, n).observation();
                 assert!(!public_relead(&view) && view.stock_count > 0);
                 let mut bot = Search::new(setup::policy("deep", view.seat), 1);
-                assert_eq!(
-                    bot.choose(&view),
-                    setup::policy("deep", view.seat).choose(&view)
-                );
+                assert_eq!(bot.choose(&view), setup::policy("deep", view.seat).choose(&view));
             }
         }
     }

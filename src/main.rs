@@ -7,9 +7,9 @@ mod typography;
 mod window_size;
 
 use controller::{Input, Table};
-use palace::hard_bot::download::{self, Status};
 use deck::Deck;
 use macroquad::prelude::*;
+use palace::hard_bot::download::{self, Status};
 use typography::Fonts;
 
 const W: f32 = 1000.;
@@ -67,12 +67,8 @@ fn config() -> Conf {
 /// miniquad's logo. Regenerate the PNGs with `packaging/icons.sh`.
 fn window_icon() -> miniquad::conf::Icon {
     fn rgba<const N: usize>(png: &[u8]) -> [u8; N] {
-        let image = Image::from_file_with_format(png, Some(ImageFormat::Png))
-            .expect("the bundled window icon is a valid PNG");
-        image
-            .bytes
-            .try_into()
-            .expect("the bundled window icon has the right size")
+        let image = Image::from_file_with_format(png, Some(ImageFormat::Png)).expect("the bundled window icon is a valid PNG");
+        image.bytes.try_into().expect("the bundled window icon has the right size")
     }
     miniquad::conf::Icon {
         small: rgba(include_bytes!("../assets/icon/icon-16.png")),
@@ -93,10 +89,7 @@ fn ease(t: f32) -> f32 {
 /// A quiet corner note while the optional House move table is fetched.
 fn table_note(status: Status) -> Option<String> {
     match status {
-        Status::Downloading(bytes) => Some(format!(
-            "Downloading House move table… {}%",
-            bytes * 100 / download::BYTES,
-        )),
+        Status::Downloading(bytes) => Some(format!("Downloading House move table… {}%", bytes * 100 / download::BYTES,)),
         Status::Verifying => Some("Verifying House move table…".into()),
         Status::Checking | Status::Ready | Status::Unavailable => None,
     }

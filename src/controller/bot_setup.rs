@@ -32,7 +32,9 @@ pub(super) fn summary(game: &Game, hard: Option<&palace::hard_bot::HardSetupTrac
         let final_state = trace.final_state();
         let draws = trace.initial.stock_count - final_state.stock_count;
         let returns = returned_cards(final_state.known_hand.iter().copied());
-        return if draws == 0 { returns } else {
+        return if draws == 0 {
+            returns
+        } else {
             let cards = if draws == 1 { "card" } else { "cards" };
             let description = format!("Computer drew {draws} {cards} during setup.");
             Some(returns.map_or(description.clone(), |line| format!("{description} {line}")))
@@ -42,10 +44,13 @@ pub(super) fn summary(game: &Game, hard: Option<&palace::hard_bot::HardSetupTrac
 }
 
 fn returned_cards(cards: impl IntoIterator<Item = Card>) -> Option<String> {
-    let names = cards.into_iter().map(|c| {
-        let suit = c.suit.label().chars().next().unwrap_or('?').to_ascii_uppercase();
-        format!("{}{suit}", c.rank.label())
-    }).collect::<Vec<_>>();
+    let names = cards
+        .into_iter()
+        .map(|c| {
+            let suit = c.suit.label().chars().next().unwrap_or('?').to_ascii_uppercase();
+            format!("{}{suit}", c.rank.label())
+        })
+        .collect::<Vec<_>>();
     (!names.is_empty()).then(|| format!("Computer returned to its hand: {}.", names.join(", ")))
 }
 
@@ -54,8 +59,10 @@ impl Table {
         let elapsed = if self.bot_prep_skipped || !self.game.setup {
             motion::DEAL_DURATION
         } else {
-            self.hard_setup.as_ref().map(super::hard_prep::end).unwrap_or_else(||
-                self.game.public_bot_setup().map_or(motion::DEAL_DURATION, end))
+            self.hard_setup
+                .as_ref()
+                .map(super::hard_prep::end)
+                .unwrap_or_else(|| self.game.public_bot_setup().map_or(motion::DEAL_DURATION, end))
         };
         self.deal_began + elapsed
     }
@@ -69,14 +76,15 @@ impl Table {
         }
         let trace = self.game.public_bot_setup()?;
         let points = self.board_row(1, false);
-        let mut open: Vec<_> = trace.initial_open.iter().copied().zip(points.iter().copied())
-            .map(Some).collect();
+        let mut open: Vec<_> = trace.initial_open.iter().copied().zip(points.iter().copied()).map(Some).collect();
         let mut known = Vec::new();
         let mut moving = Vec::new();
         let after_pause = now - self.deal_began - motion::DEAL_DURATION - PAUSE;
         for (i, change) in trace.swaps.iter().enumerate() {
             let time = after_pause - i as f64 * STEP;
-            if time < 0. { break; }
+            if time < 0. {
+                break;
+            }
             let at = points[change.slot];
             if time < FLIGHT {
                 let p = (time / FLIGHT) as f32;
@@ -114,13 +122,14 @@ mod tests {
     use palace::{DealSize, RuleSet};
 
     fn deal(rules: RuleSet, size: DealSize, reduced: bool) -> Table {
-        (0..256).map(|seed| Table::from_seed(10., reduced, rules, size, seed))
-            .find(|t| !t.game.public_bot_setup().unwrap().swaps.is_empty()).unwrap()
+        (0..256)
+            .map(|seed| Table::from_seed(10., reduced, rules, size, seed))
+            .find(|t| !t.game.public_bot_setup().unwrap().swaps.is_empty())
+            .unwrap()
     }
 
     fn row_faces(t: &Table, now: f64, y: f32) -> Vec<Card> {
-        t.frame(Vec2::ZERO, now).cards.into_iter()
-            .filter(|card| card.at.y == y).filter_map(|card| card.face).collect()
+        t.frame(Vec2::ZERO, now).cards.into_iter().filter(|card| card.at.y == y).filter_map(|card| card.face).collect()
     }
 
     #[test]
@@ -139,8 +148,7 @@ mod tests {
                 assert!(t.game.setup && t.selected.is_empty());
 
                 let air = t.frame(Vec2::ZERO, start + 0.1);
-                assert_eq!(air.flights.iter().map(|card| card.face).collect::<Vec<_>>(),
-                    [Some(first.outgoing), None]);
+                assert_eq!(air.flights.iter().map(|card| card.face).collect::<Vec<_>>(), [Some(first.outgoing), None]);
                 assert!(!air.cards.iter().any(|c| c.face == Some(first.incoming)));
                 assert!(row_faces(&t, start + 0.1, 107.).is_empty());
                 let at = start + FLIGHT + 0.02;
@@ -149,8 +157,7 @@ mod tests {
                 assert!(!t.frame(Vec2::ZERO, at).controls.play.enabled);
                 let final_at = t.bot_prep_end() + 0.01;
                 assert_eq!(row_faces(&t, final_at, 214.), t.game.players[1].open);
-                assert_eq!(row_faces(&t, final_at, 107.),
-                    t.game.card_knowledge(0).unwrap().known_opponent_hand);
+                assert_eq!(row_faces(&t, final_at, 107.), t.game.card_knowledge(0).unwrap().known_opponent_hand);
                 let settled = t.frame(Vec2::ZERO, final_at);
                 assert!(settled.controls.play.enabled);
                 assert!(!settled.message.starts_with("Computer returned to its hand:"));

@@ -30,8 +30,12 @@ impl HousePolicy {
     }
 }
 
-fn ordinary(rank: u8) -> bool { Rank::try_from(rank).is_ok_and(|r| RuleSet::House.can_finish_with(r)) }
-fn accepts(top: u8, rank: u8) -> bool { rank == 2 || rank == 10 || top == 2 || rank >= top }
+fn ordinary(rank: u8) -> bool {
+    Rank::try_from(rank).is_ok_and(|r| RuleSet::House.can_finish_with(r))
+}
+fn accepts(top: u8, rank: u8) -> bool {
+    rank == 2 || rank == 10 || top == 2 || rank >= top
+}
 fn reserve(rank: u8) -> f64 {
     match rank {
         2 => 10.,
@@ -54,31 +58,43 @@ impl<'a> View<'a> {
     fn new(given: &'a Observation) -> Self {
         let own = &given.players[given.seat];
         let opp = &given.players[1 - given.seat];
-        let last_zone = given.stock_count == 0 && own.hidden_count == 0
-            && (given.own_hand.is_empty() || own.open.is_empty());
+        let last_zone = given.stock_count == 0 && own.hidden_count == 0 && (given.own_hand.is_empty() || own.open.is_empty());
         let exact = if opp.hand_count > 0 { &given.card_knowledge.known_opponent_hand } else { &opp.open };
-        let unknown_slots = if opp.hand_count > 0 { given.card_knowledge.unknown_opponent_hand }
-            else { usize::from(opp.open.is_empty() && opp.hidden_count > 0) };
-        let active = if opp.hand_count > 0 { opp.hand_count } else if !opp.open.is_empty() { opp.open.len() }
-            else { opp.hidden_count };
+        let unknown_slots = if opp.hand_count > 0 {
+            given.card_knowledge.unknown_opponent_hand
+        } else {
+            usize::from(opp.open.is_empty() && opp.hidden_count > 0)
+        };
+        let active = if opp.hand_count > 0 {
+            opp.hand_count
+        } else if !opp.open.is_empty() {
+            opp.open.len()
+        } else {
+            opp.hidden_count
+        };
         let opp_total = opp.hand_count + opp.open.len() + opp.hidden_count;
         // Uniform allocation of *publicly unseen* cards. For House we
         // never infer that a pickup/gamble excludes any ranks.
         let mut block = [0.; 15];
         for top in 2u8..=14 {
             let can_respond = |r| accepts(top, r) && (opp_total > 1 || given.stock_count > 0 || ordinary(r));
-            if active == 0 || exact.iter().any(|c| can_respond(u8::from(c.rank))) { continue; }
+            if active == 0 || exact.iter().any(|c| can_respond(u8::from(c.rank))) {
+                continue;
+            }
             let unseen = &given.card_knowledge.unknown;
             let good = unseen.iter().filter(|c| can_respond(u8::from(c.rank))).count();
             let bad = unseen.len() - good;
             let unknown = unknown_slots.min(unseen.len());
             // Probability no such card: sample without replacement.
-            block[usize::from(top)] = (0..unknown).fold(1., |p, i|
-                p * bad.saturating_sub(i) as f64 / (unseen.len() - i) as f64);
+            block[usize::from(top)] = (0..unknown).fold(1., |p, i| p * bad.saturating_sub(i) as f64 / (unseen.len() - i) as f64);
         }
         Self {
-            given, own: if given.own_hand.is_empty() { &own.open } else { &given.own_hand },
-            last_zone, opp_count: opp_total, block, top: given.pile.last().map_or(2, |c| u8::from(c.rank)),
+            given,
+            own: if given.own_hand.is_empty() { &own.open } else { &given.own_hand },
+            last_zone,
+            opp_count: opp_total,
+            block,
+            top: given.pile.last().map_or(2, |c| u8::from(c.rank)),
         }
     }
 
@@ -96,8 +112,7 @@ impl<'a> View<'a> {
     }
 
     fn retained_turn(&self, high: u8, tail: usize) -> bool {
-        high == 10 || 4 <= tail + self.given.pile.iter().rev()
-            .take_while(|c| u8::from(c.rank) == high).take(4).count()
+        high == 10 || 4 <= tail + self.given.pile.iter().rev().take_while(|c| u8::from(c.rank) == high).take(4).count()
     }
 
     fn move_stats(&self, from: VisibleZone, slots: &[usize]) -> (u8, u8, bool, f64) {
@@ -112,25 +127,37 @@ impl<'a> View<'a> {
     }
 
     fn result(&self, from: VisibleZone, slots: &[usize]) -> u8 {
-        if !self.last_zone { return 0; }
+        if !self.last_zone {
+            return 0;
+        }
         let cards = self.pos_from(from);
-        if slots.len() == cards.len() { return 3; }
+        if slots.len() == cards.len() {
+            return 3;
+        }
         let (_, high, clear, _) = self.move_stats(from, slots);
-        if !can_finish_in_one(cards.iter().enumerate()
-            .filter_map(|(i, c)| (!slots.contains(&i)).then_some(u8::from(c.rank)))) {
+        if !can_finish_in_one(cards.iter().enumerate().filter_map(|(i, c)| (!slots.contains(&i)).then_some(u8::from(c.rank)))) {
             return 0;
         }
         // A clear retains the turn. Otherwise a 100% public exclusion
         // means the other player cannot make a legal reply; their pickup
         // (or unsuccessful blind reveal) gives us an empty pile.
-        if clear { 2 } else if self.block[usize::from(high)] == 1. { 1 } else { 0 }
+        if clear {
+            2
+        } else if self.block[usize::from(high)] == 1. {
+            1
+        } else {
+            0
+        }
     }
 
     fn avoid_immediate_loss(&self, from: VisibleZone, slots: &[usize]) -> bool {
-        if self.given.stock_count != 0 || self.opp_count != 1 { return false; }
+        if self.given.stock_count != 0 || self.opp_count != 1 {
+            return false;
+        }
         let (_, high, clear, _) = self.move_stats(from, slots);
-        if self.last_zone && !self.pos_from(from).iter().enumerate()
-            .any(|(i, c)| !slots.contains(&i) && ordinary(u8::from(c.rank))) { return false; }
+        if self.last_zone && !self.pos_from(from).iter().enumerate().any(|(i, c)| !slots.contains(&i) && ordinary(u8::from(c.rank))) {
+            return false;
+        }
         clear || self.block[usize::from(high)] == 1.
     }
 
@@ -144,17 +171,20 @@ impl<'a> View<'a> {
         // exhausting high cards/wilds. Only extend a short ordinary
         // play into a materially longer low-rank run, or use a two-led
         // run if it sheds blocked cards rather than a high singleton.
-        let eligible = (low >= 3 && low <= old_low && high <= 9)
-            || (low == 2 && old_low >= 11 && high <= 8 && self.given.stock_count == 0);
+        let eligible = (low >= 3 && low <= old_low && high <= 9) || (low == 2 && old_low >= 11 && high <= 8 && self.given.stock_count == 0);
         (!old_clear && low != high && eligible).then_some((slots.len(), 14 - high))
     }
 
     fn gamble(&self, elective: bool) -> f64 {
         let count = self.given.pile.len();
         let odds = self.given.card_knowledge.odds(Concealed::Stock);
-        if odds.is_empty() { return if elective { f64::NEG_INFINITY } else { 0. }; }
+        if odds.is_empty() {
+            return if elective { f64::NEG_INFINITY } else { 0. };
+        }
         let hit: f64 = odds.iter().filter(|p| accepts(self.top, u8::from(p.card.rank))).map(|p| p.probability).sum();
-        if elective && (hit < 0.70 || count > 4 || self.opp_count <= 3) { return f64::NEG_INFINITY; }
+        if elective && (hit < 0.70 || count > 4 || self.opp_count <= 3) {
+            return f64::NEG_INFINITY;
+        }
         let mut value = 0.;
         for odd in odds {
             let r = u8::from(odd.card.rank);
@@ -167,7 +197,9 @@ impl<'a> View<'a> {
             };
             value += reward * odd.probability;
         }
-        if !self.own.iter().any(|c| ordinary(u8::from(c.rank))) && count <= 3 { value += 6.; }
+        if !self.own.iter().any(|c| ordinary(u8::from(c.rank))) && count <= 3 {
+            value += 6.;
+        }
         value
     }
 
@@ -177,8 +209,7 @@ impl<'a> View<'a> {
         if elective {
             // Deliberately gain an ordinary finisher only if we've no such
             // card left, no further reserve cards, and no stock to draw.
-            if !self.last_zone || has_finisher || self.opp_count < 3 || pile.len() > 3
-                || !pile.iter().any(|c| ordinary(u8::from(c.rank))) {
+            if !self.last_zone || has_finisher || self.opp_count < 3 || pile.len() > 3 || !pile.iter().any(|c| ordinary(u8::from(c.rank))) {
                 return f64::NEG_INFINITY;
             }
             return 55. - 4. * pile.len() as f64;
@@ -196,12 +227,15 @@ fn can_finish_in_one(ranks: impl Iterator<Item = u8>) -> bool {
         mask |= 1_u16 << rank;
         count += 1;
     }
-    if count == 0 || count > 8 { return false; }
+    if count == 0 || count > 8 {
+        return false;
+    }
     let low = mask.trailing_zeros();
     let high = 15 - mask.leading_zeros();
-    if !ordinary(high as u8) { return false; }
-    (low == high && count <= 4) || (count >= 3 && count == high - low + 1
-        && count == mask.count_ones() && mask & (1 << 10) == 0)
+    if !ordinary(high as u8) {
+        return false;
+    }
+    (low == high && count <= 4) || (count >= 3 && count == high - low + 1 && count == mask.count_ones() && mask & (1 << 10) == 0)
 }
 
 impl Bot for HousePolicy {
@@ -219,12 +253,17 @@ impl Bot for HousePolicy {
         let mut defense = None;
         if let Action::Play { from, slots } = &baseline {
             let from = *from;
-            if tactical { winner = p.result(from, slots); }
-            let consider_defense = self.profile == HouseProfile::TacticalWithDefense
-                && !p.avoid_immediate_loss(from, slots);
+            if tactical {
+                winner = p.result(from, slots);
+            }
+            let consider_defense = self.profile == HouseProfile::TacticalWithDefense && !p.avoid_immediate_loss(from, slots);
             for action in &view.legal_actions {
-                let Action::Play { from: other, slots: next } = action else { continue; };
-                if *other != from { continue; }
+                let Action::Play { from: other, slots: next } = action else {
+                    continue;
+                };
+                if *other != from {
+                    continue;
+                }
                 let candidate = if tactical { p.result(from, next) } else { 0 };
                 if candidate > winner {
                     best = action.clone();
@@ -232,7 +271,11 @@ impl Bot for HousePolicy {
                 }
                 if winner == 0 && consider_defense && p.avoid_immediate_loss(from, next) {
                     let (low, _, _, cost) = p.move_stats(from, next);
-                    let key = (std::cmp::Reverse(crate::reserve_value(Rank::try_from(low).expect("valid rank"))), next.len(), std::cmp::Reverse((100. * cost) as u16));
+                    let key = (
+                        std::cmp::Reverse(crate::reserve_value(Rank::try_from(low).expect("valid rank"))),
+                        next.len(),
+                        std::cmp::Reverse((100. * cost) as u16),
+                    );
                     if defense.is_none_or(|old| key > old) {
                         defense = Some(key);
                         best = action.clone();
@@ -255,28 +298,39 @@ impl Bot for HousePolicy {
                     // Gamble only instead of surrendering a valuable
                     // singleton; a run/ordinary shedding or a clear on a
                     // meaningful pile is preferred.
-                    if slots.len() == 1 && (cost >= 9. || (clear && view.pile.len() == 1))
+                    if slots.len() == 1
+                        && (cost >= 9. || (clear && view.pile.len() == 1))
                         && p.gamble(true) > 17. - cost + p.pressure(high, view.pile.len() + 1)
-                        && low != 2 {
+                        && low != 2
+                    {
                         best = Action::Gamble;
                     }
                 }
             }
-        } else if self.profile == HouseProfile::Full && baseline == Action::Gamble
+        } else if self.profile == HouseProfile::Full
+            && baseline == Action::Gamble
             && view.legal_actions.contains(&Action::PickUp)
-            && p.pickup(false) > p.gamble(false) {
+            && p.pickup(false) > p.gamble(false)
+        {
             best = Action::PickUp;
         }
         Some(best)
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HouseV2Profile {
+    Cycle,
+    Guard,
+    Regroup,
+    Adaptive,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum HouseV2Profile { Cycle, Guard, Regroup, Adaptive }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Choice { Play(u8, u8, usize), Other }
+enum Choice {
+    Play(u8, u8, usize),
+    Other,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Position {
@@ -292,7 +346,9 @@ struct Position {
 
 fn histogram(cards: &[Card]) -> [u8; 15] {
     let mut ranks = [0; 15];
-    for c in cards { ranks[usize::from(u8::from(c.rank))] += 1; }
+    for c in cards {
+        ranks[usize::from(u8::from(c.rank))] += 1;
+    }
     ranks
 }
 
@@ -301,11 +357,14 @@ impl Position {
         let own = &v.players[v.seat];
         let rival = &v.players[1 - v.seat];
         Self {
-            hand: histogram(&v.own_hand), open: histogram(&own.open),
+            hand: histogram(&v.own_hand),
+            open: histogram(&own.open),
             rival_open: histogram(&rival.open),
             rival_known: histogram(&v.card_knowledge.known_opponent_hand),
-            rival_hand: rival.hand_count, hidden: [own.hidden_count, rival.hidden_count],
-            pile_ranks: v.pile.iter().map(|c| u8::from(c.rank)).collect(), cleared: v.discarded_count,
+            rival_hand: rival.hand_count,
+            hidden: [own.hidden_count, rival.hidden_count],
+            pile_ranks: v.pile.iter().map(|c| u8::from(c.rank)).collect(),
+            cleared: v.discarded_count,
         }
     }
 }
@@ -324,8 +383,14 @@ pub struct HouseV2 {
 
 impl HouseV2 {
     pub fn new(seed: u64, profile: HouseV2Profile) -> Self {
-        Self { original: HousePolicy::new(seed, HouseProfile::Full), profile,
-            recent: VecDeque::new(), cycle_changes: 0, defense_changes: 0, regroup_changes: 0 }
+        Self {
+            original: HousePolicy::new(seed, HouseProfile::Full),
+            profile,
+            recent: VecDeque::new(),
+            cycle_changes: 0,
+            defense_changes: 0,
+            regroup_changes: 0,
+        }
     }
 }
 
@@ -333,25 +398,37 @@ fn action_shape(p: &View<'_>, a: &Action) -> Choice {
     if let Action::Play { from, slots } = a {
         let (low, high, _, _) = p.move_stats(*from, slots);
         Choice::Play(low, high, slots.len())
-    } else { Choice::Other }
+    } else {
+        Choice::Other
+    }
 }
 
 fn keep_finisher(p: &View<'_>, from: VisibleZone, slots: &[usize]) -> bool {
-    if !p.last_zone { return true; }
+    if !p.last_zone {
+        return true;
+    }
     let cards = p.pos_from(from);
-    slots.len() == cards.len() || !cards.iter().any(|c| ordinary(u8::from(c.rank)))
+    slots.len() == cards.len()
+        || !cards.iter().any(|c| ordinary(u8::from(c.rank)))
         || cards.iter().enumerate().any(|(i, c)| !slots.contains(&i) && ordinary(u8::from(c.rank)))
 }
 
 fn known_win(p: &View<'_>, a: &Action) -> u8 {
-    let Action::Play { from, slots } = a else { return 0; };
+    let Action::Play { from, slots } = a else {
+        return 0;
+    };
     let value = p.result(*from, slots);
-    if value > 0 { return value; }
+    if value > 0 {
+        return value;
+    }
     let own = &p.given.players[p.given.seat];
-    if *from == VisibleZone::Hand && p.given.stock_count == 0 && own.hidden_count == 0
+    if *from == VisibleZone::Hand
+        && p.given.stock_count == 0
+        && own.hidden_count == 0
         && slots.len() == p.given.own_hand.len()
         && p.move_stats(*from, slots).2
-        && can_finish_in_one(own.open.iter().map(|c| u8::from(c.rank))) {
+        && can_finish_in_one(own.open.iter().map(|c| u8::from(c.rank)))
+    {
         return 2;
     }
     0
@@ -360,16 +437,19 @@ fn known_win(p: &View<'_>, a: &Action) -> u8 {
 impl Bot for HouseV2 {
     fn choose(&mut self, v: &Observation) -> Option<Action> {
         let original = self.original.choose(v)?;
-        if v.rules != RuleSet::House || v.stock_count != 0
-            || !matches!(v.phase, Phase::Play(Zone::Hand | Zone::Open)) {
+        if v.rules != RuleSet::House || v.stock_count != 0 || !matches!(v.phase, Phase::Play(Zone::Hand | Zone::Open)) {
             return Some(original);
         }
         let p = View::new(v);
         let winning = v.legal_actions.iter().map(|a| (a, known_win(&p, a))).max_by_key(|(_, q)| *q);
         if let Some((a, q)) = winning {
             let original_quality = known_win(&p, &original);
-            if q > original_quality { return Some(a.clone()); }
-            if q > 0 { return Some(original); }
+            if q > original_quality {
+                return Some(a.clone());
+            }
+            if q > 0 {
+                return Some(original);
+            }
         }
         let old_shape = action_shape(&p, &original);
         let pos = Position::new(v);
@@ -382,26 +462,43 @@ impl Bot for HouseV2 {
         // a move, try other rank-equivalent choices at this same position.
         if looping {
             for a in &v.legal_actions {
-                let Action::Play { from, slots } = a else { continue; };
-                if !keep_finisher(&p, *from, slots) || visited(action_shape(&p, a)) > 0 { continue; }
+                let Action::Play { from, slots } = a else {
+                    continue;
+                };
+                if !keep_finisher(&p, *from, slots) || visited(action_shape(&p, a)) > 0 {
+                    continue;
+                }
                 let (low, high, clear, cost) = p.move_stats(*from, slots);
                 let safe = clear || (p.opp_count == 1 && p.block[usize::from(high)] == 1.);
-                let score = i64::from(safe) * 90 + slots.len() as i64 * 24
-                    - cost as i64 - i64::from(low);
-                if score > best { best = score; action = a.clone(); }
+                let score = i64::from(safe) * 90 + slots.len() as i64 * 24 - cost as i64 - i64::from(low);
+                if score > best {
+                    best = score;
+                    action = a.clone();
+                }
             }
-            if action != original { self.cycle_changes += 1; }
+            if action != original {
+                self.cycle_changes += 1;
+            }
         }
         let defense = matches!(self.profile, HouseV2Profile::Guard | HouseV2Profile::Adaptive);
         if action == original && defense && p.opp_count == 1 {
-            let mut candidates = v.legal_actions.iter().filter(|a| matches!(a,
-                Action::Play { from, slots } if p.avoid_immediate_loss(*from, slots)));
+            let mut candidates = v.legal_actions.iter().filter(|a| {
+                matches!(a,
+                Action::Play { from, slots } if p.avoid_immediate_loss(*from, slots))
+            });
             let safe_old = matches!(&original, Action::Play { from, slots } if p.avoid_immediate_loss(*from, slots));
             if !safe_old {
-                let preferred = candidates.find(|a| matches!(a, Action::Play { from, slots }
-                    if p.move_stats(*from, slots).2))
-                    .or_else(|| v.legal_actions.iter().find(|a| matches!(a,
-                        Action::Play { from, slots } if p.avoid_immediate_loss(*from, slots))));
+                let preferred = candidates
+                    .find(|a| {
+                        matches!(a, Action::Play { from, slots }
+                    if p.move_stats(*from, slots).2)
+                    })
+                    .or_else(|| {
+                        v.legal_actions.iter().find(|a| {
+                            matches!(a,
+                        Action::Play { from, slots } if p.avoid_immediate_loss(*from, slots))
+                        })
+                    });
                 if let Some(a) = preferred.filter(|a| !looping || visited(action_shape(&p, a)) == 0) {
                     action = a.clone();
                     self.defense_changes += 1;
@@ -414,26 +511,34 @@ impl Bot for HouseV2 {
                 let (base_low, _, base_clear, _) = p.move_stats(*from, slots);
                 if !base_clear && p.own.len() >= 5 {
                     for a in &v.legal_actions {
-                        let Action::Play { from, slots: run } = a else { continue; };
-                        if run.len() < slots.len() + 2 || !keep_finisher(&p, *from, run)
-                            || (looping && visited(action_shape(&p, a)) > 0) { continue; }
+                        let Action::Play { from, slots: run } = a else {
+                            continue;
+                        };
+                        if run.len() < slots.len() + 2 || !keep_finisher(&p, *from, run) || (looping && visited(action_shape(&p, a)) > 0) {
+                            continue;
+                        }
                         let (low, high, _, _) = p.move_stats(*from, run);
                         if low != high && low >= 3 && high <= 9 && low <= base_low + 3 {
                             let score = 20 * run.len() as i64 - i64::from(high);
-                            if score > best { best = score; action = a.clone(); }
+                            if score > best {
+                                best = score;
+                                action = a.clone();
+                            }
                         }
                     }
-                    if action != original { self.regroup_changes += 1; }
+                    if action != original {
+                        self.regroup_changes += 1;
+                    }
                 }
             }
         }
-        if self.recent.len() >= 48 { self.recent.pop_front(); }
+        if self.recent.len() >= 48 {
+            self.recent.pop_front();
+        }
         self.recent.push_back((pos, action_shape(&p, &action)));
         Some(action)
     }
 }
-
-
 
 #[derive(Clone, Debug)]
 pub struct SearchGuard {
@@ -455,21 +560,31 @@ impl Bot for SearchGuard {
         }
         let (action, watchdog) = super::ladder_endgame::endgame_measured(view, &baseline);
         self.search_watchdogs += usize::from(watchdog);
-        let Some(action) = action else { return Some(baseline); };
+        let Some(action) = action else {
+            return Some(baseline);
+        };
         let p = View::new(view);
-        if known_win(&p, &baseline) > 0 { return Some(baseline); }
+        if known_win(&p, &baseline) > 0 {
+            return Some(baseline);
+        }
         let key = Position::new(view);
         if let Some((pos, sign)) = self.guard.recent.back_mut() {
-            if *pos == key { *sign = action_shape(&p, &action); }
+            if *pos == key {
+                *sign = action_shape(&p, &action);
+            }
         }
         self.search_changes += 1;
         Some(action)
     }
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StockVersion { EarlyTens, SearchTens, SearchAces, SearchHigh }
+pub enum StockVersion {
+    EarlyTens,
+    SearchTens,
+    SearchAces,
+    SearchHigh,
+}
 
 #[derive(Clone, Debug)]
 pub struct StockGuard {
@@ -481,9 +596,12 @@ pub struct StockGuard {
 
 impl StockGuard {
     pub fn new(seed: u64, version: StockVersion) -> Self {
-        Self { guard: HouseV2::new(seed, HouseV2Profile::Guard),
+        Self {
+            guard: HouseV2::new(seed, HouseV2Profile::Guard),
             search: (version != StockVersion::EarlyTens).then(|| SearchGuard::new(seed)),
-            version, stock_changes: 0 }
+            version,
+            stock_changes: 0,
+        }
     }
 
     pub fn search_watchdogs(&self) -> usize {
@@ -497,8 +615,7 @@ impl StockGuard {
 
 impl Bot for StockGuard {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
-        let baseline = if let Some(search) = &mut self.search { search.choose(view)? }
-            else { self.guard.choose(view)? };
+        let baseline = if let Some(search) = &mut self.search { search.choose(view)? } else { self.guard.choose(view)? };
         // Stock policies are disjoint from the search and cycle memory,
         // which activate only after stock is gone.
         let alternate = match self.version {
@@ -509,13 +626,18 @@ impl Bot for StockGuard {
         if let Some(action) = alternate.filter(|a| a != &baseline && view.legal_actions.contains(a)) {
             self.stock_changes += 1;
             Some(action)
-        } else { Some(baseline) }
+        } else {
+            Some(baseline)
+        }
     }
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ShapeVersion { Crown, Split, Both }
+pub enum ShapeVersion {
+    Crown,
+    Split,
+    Both,
+}
 
 #[derive(Clone, Debug)]
 pub struct ShapeGuard {
@@ -526,12 +648,17 @@ pub struct ShapeGuard {
 
 impl ShapeGuard {
     pub fn new(seed: u64, version: ShapeVersion) -> Self {
-        Self { stock: StockGuard::new(seed, StockVersion::SearchTens),
-            version, shape_changes: 0 }
+        Self { stock: StockGuard::new(seed, StockVersion::SearchTens), version, shape_changes: 0 }
     }
-    pub fn search_watchdogs(&self) -> usize { self.stock.search_watchdogs() }
-    pub fn search_changes(&self) -> usize { self.stock.search_changes() }
-    pub fn stock_changes(&self) -> usize { self.stock.stock_changes }
+    pub fn search_watchdogs(&self) -> usize {
+        self.stock.search_watchdogs()
+    }
+    pub fn search_changes(&self) -> usize {
+        self.stock.search_changes()
+    }
+    pub fn stock_changes(&self) -> usize {
+        self.stock.stock_changes
+    }
 }
 
 impl Bot for ShapeGuard {
@@ -542,16 +669,16 @@ impl Bot for ShapeGuard {
         let alternate = match self.version {
             ShapeVersion::Crown => reserve::keep_courts(view, &baseline),
             ShapeVersion::Split => reserve::split_reserve(view, &baseline),
-            ShapeVersion::Both => reserve::keep_courts(view, &baseline)
-                .or_else(|| reserve::split_reserve(view, &baseline)),
+            ShapeVersion::Both => reserve::keep_courts(view, &baseline).or_else(|| reserve::split_reserve(view, &baseline)),
         };
         if let Some(action) = alternate.filter(|a| a != &baseline && view.legal_actions.contains(a)) {
             self.shape_changes += 1;
             Some(action)
-        } else { Some(baseline) }
+        } else {
+            Some(baseline)
+        }
     }
 }
-
 
 #[derive(Clone, Debug)]
 pub struct TempoGuard {
@@ -563,24 +690,31 @@ impl TempoGuard {
     pub fn new(seed: u64) -> Self {
         Self { shape: ShapeGuard::new(seed, ShapeVersion::Both), tempo_changes: 0 }
     }
-    pub fn search_watchdogs(&self) -> usize { self.shape.search_watchdogs() }
-    pub fn search_changes(&self) -> usize { self.shape.search_changes() }
-    pub fn stock_changes(&self) -> usize { self.shape.stock_changes() }
-    pub fn shape_changes(&self) -> usize { self.shape.shape_changes }
+    pub fn search_watchdogs(&self) -> usize {
+        self.shape.search_watchdogs()
+    }
+    pub fn search_changes(&self) -> usize {
+        self.shape.search_changes()
+    }
+    pub fn stock_changes(&self) -> usize {
+        self.shape.stock_changes()
+    }
+    pub fn shape_changes(&self) -> usize {
+        self.shape.shape_changes
+    }
 }
 
 impl Bot for TempoGuard {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
         let baseline = self.shape.choose(view)?;
-        if let Some(action) = tempo::high_run(view, &baseline)
-            .filter(|a| a != &baseline && view.legal_actions.contains(a))
-        {
+        if let Some(action) = tempo::high_run(view, &baseline).filter(|a| a != &baseline && view.legal_actions.contains(a)) {
             self.tempo_changes += 1;
             Some(action)
-        } else { Some(baseline) }
+        } else {
+            Some(baseline)
+        }
     }
 }
-
 
 #[derive(Clone, Debug)]
 pub struct BroaderTempoGuard {
@@ -593,11 +727,21 @@ impl BroaderTempoGuard {
     pub fn new(seed: u64) -> Self {
         Self { parent: TempoGuard::new(seed), broader_changes: 0, broader_watchdogs: 0 }
     }
-    pub fn search_watchdogs(&self) -> usize { self.parent.search_watchdogs() + self.broader_watchdogs }
-    pub fn search_changes(&self) -> usize { self.parent.search_changes() }
-    pub fn stock_changes(&self) -> usize { self.parent.stock_changes() }
-    pub fn shape_changes(&self) -> usize { self.parent.shape_changes() }
-    pub fn tempo_changes(&self) -> usize { self.parent.tempo_changes }
+    pub fn search_watchdogs(&self) -> usize {
+        self.parent.search_watchdogs() + self.broader_watchdogs
+    }
+    pub fn search_changes(&self) -> usize {
+        self.parent.search_changes()
+    }
+    pub fn stock_changes(&self) -> usize {
+        self.parent.stock_changes()
+    }
+    pub fn shape_changes(&self) -> usize {
+        self.parent.shape_changes()
+    }
+    pub fn tempo_changes(&self) -> usize {
+        self.parent.tempo_changes
+    }
 }
 
 impl Bot for BroaderTempoGuard {
@@ -609,21 +753,25 @@ impl Bot for BroaderTempoGuard {
 
 impl BroaderTempoGuard {
     fn refine(&mut self, view: &Observation, baseline: Action) -> Option<Action> {
-        if view.rules != RuleSet::House || view.stock_count != 0
-            || view.card_knowledge.hidden_count == [0, 0] {
+        if view.rules != RuleSet::House || view.stock_count != 0 || view.card_knowledge.hidden_count == [0, 0] {
             return Some(baseline);
         }
         let (choice, watchdog) = super::ladder_reserves::reserves_measured(view, &baseline);
         self.broader_watchdogs += usize::from(watchdog);
-        let Some(choice) = choice.filter(|a| a != &baseline && view.legal_actions.contains(a))
-            else { return Some(baseline); };
+        let Some(choice) = choice.filter(|a| a != &baseline && view.legal_actions.contains(a)) else {
+            return Some(baseline);
+        };
         if matches!(view.phase, Phase::Play(Zone::Hand | Zone::Open)) {
             let p = View::new(view);
-            if known_win(&p, &baseline) > 0 { return Some(baseline); }
+            if known_win(&p, &baseline) > 0 {
+                return Some(baseline);
+            }
             let key = Position::new(view);
             if let Some(search) = &mut self.parent.shape.stock.search {
                 if let Some((pos, sign)) = search.guard.recent.back_mut() {
-                    if *pos == key { *sign = action_shape(&p, &choice); }
+                    if *pos == key {
+                        *sign = action_shape(&p, &choice);
+                    }
                 }
             }
         }
@@ -643,10 +791,11 @@ mod tests {
             for seed in 0..24 {
                 let mut g = Game::with_observed_setup(seed, RuleSet::House, DealSize::new(size).unwrap());
                 g.start();
-                let mut guard = [HouseV2::new(seed, HouseV2Profile::Guard),
-                    HouseV2::new(seed.wrapping_add(1), HouseV2Profile::Guard)];
+                let mut guard = [HouseV2::new(seed, HouseV2Profile::Guard), HouseV2::new(seed.wrapping_add(1), HouseV2Profile::Guard)];
                 for _ in 0..512 {
-                    if g.is_finished() { break; }
+                    if g.is_finished() {
+                        break;
+                    }
                     let actor = g.turn;
                     let v = g.observation();
                     assert!(v.legal_actions.contains(&g.bot_turn_with(&mut guard[actor]).unwrap()));
@@ -703,24 +852,23 @@ impl CapacityGuard {
         let options: &[ReservePlay] = match self.version {
             Capacity::DensePair => &[ReservePlay::DensePair],
             Capacity::DenseRun => &[ReservePlay::DensePair, ReservePlay::DenseRun],
-            Capacity::SeparateTens | Capacity::ExtendedProof =>
-                &[ReservePlay::DensePair, ReservePlay::DenseRun, ReservePlay::SeparateTens],
+            Capacity::SeparateTens | Capacity::ExtendedProof => &[ReservePlay::DensePair, ReservePlay::DenseRun, ReservePlay::SeparateTens],
         };
-        let (index, action) = options.iter().enumerate().find_map(|(i, &option)|
-            refill::propose(view, baseline, option).map(|a| (i, a)))?;
+        let (index, action) =
+            options.iter().enumerate().find_map(|(i, &option)| refill::propose(view, baseline, option).map(|a| (i, a)))?;
         if view.stock_count == 0 {
             // Tempo's guard just recorded this position. Never suppress
             // cycle escapes. Keep the actual, not proposed, move in memory.
             let recent = &mut self.parent.parent.shape.stock.search.as_mut()?.guard.recent;
             let position = Position::new(view);
             let public = View::new(view);
-            if known_win(&public, baseline) > 0
-                || recent.iter().rev().skip(1).any(|(k, _)| k == &position)
-            {
+            if known_win(&public, baseline) > 0 || recent.iter().rev().skip(1).any(|(k, _)| k == &position) {
                 return None;
             }
             let (last, played) = recent.back_mut()?;
-            if *last != position { return None; }
+            if *last != position {
+                return None;
+            }
             *played = action_shape(&public, &action);
         }
         self.modifications[index] += 1;
@@ -751,21 +899,18 @@ mod capacity_tests {
         game.start();
         let mut v = game.observation();
         v.stock_count = 0;
-        v.own_hand = [Rank::Eight, Rank::Eight, Rank::Two, Rank::King]
-            .into_iter().zip(Suit::ALL).map(|(r,s)| Card::new(r,s)).collect();
+        v.own_hand = [Rank::Eight, Rank::Eight, Rank::Two, Rank::King].into_iter().zip(Suit::ALL).map(|(r, s)| Card::new(r, s)).collect();
         v.players[v.seat].hand_count = v.own_hand.len();
-        let pair = Action::Play { from: VisibleZone::Hand, slots: vec![0,1] };
+        let pair = Action::Play { from: VisibleZone::Hand, slots: vec![0, 1] };
         let single = Action::Play { from: VisibleZone::Hand, slots: vec![0] };
         v.legal_actions = vec![single.clone(), pair.clone()];
         let mut bot = CapacityGuard::new(1, Capacity::DensePair);
         let insert = |b: &mut CapacityGuard| {
-            b.parent.parent.shape.stock.search.as_mut().unwrap().guard.recent
-                .push_back((Position::new(&v), Choice::Play(8, 8, 2)));
+            b.parent.parent.shape.stock.search.as_mut().unwrap().guard.recent.push_back((Position::new(&v), Choice::Play(8, 8, 2)));
         };
         insert(&mut bot);
         assert_eq!(bot.keep_reserve(&v, &pair), Some(single));
-        assert_eq!(bot.parent.parent.shape.stock.search.as_ref().unwrap()
-            .guard.recent.back().unwrap().1, Choice::Play(8, 8, 1));
+        assert_eq!(bot.parent.parent.shape.stock.search.as_ref().unwrap().guard.recent.back().unwrap().1, Choice::Play(8, 8, 1));
         insert(&mut bot);
         assert_eq!(bot.keep_reserve(&v, &pair), None);
         assert_eq!(bot.modifications, [1, 0, 0]);
@@ -774,18 +919,21 @@ mod capacity_tests {
     #[test]
     fn public_menu_only_for_both_deals_and_both_seats() {
         for size in [3, 4] {
-            for policy in [Capacity::DensePair, Capacity::DenseRun,
-                Capacity::SeparateTens, Capacity::ExtendedProof] {
+            for policy in [Capacity::DensePair, Capacity::DenseRun, Capacity::SeparateTens, Capacity::ExtendedProof] {
                 for seed in 0..8 {
                     let mut g = Game::with_observed_setup(seed, RuleSet::House, DealSize::new(size).unwrap());
                     g.start();
                     let mut bots = [CapacityGuard::new(10, policy), CapacityGuard::new(30, policy)];
                     for _ in 0..512 {
-                        if g.is_finished() { break; }
+                        if g.is_finished() {
+                            break;
+                        }
                         let v = g.observation();
                         let mut changed = g.clone();
                         changed.stock.reverse();
-                        for seat in 0..2 { changed.players[seat].hidden.reverse(); }
+                        for player in &mut changed.players {
+                            player.hidden.reverse();
+                        }
                         let b = &mut bots[g.turn];
                         let before = b.clone().choose(&changed.observation());
                         let played = g.bot_turn_with(b).unwrap();
@@ -801,11 +949,17 @@ mod capacity_tests {
 impl CapacityGuard {
     /// Record the move actually chosen by the experimental wrapper.
     pub(crate) fn reconcile_choice(&mut self, view: &Observation, action: &Action) {
-        if view.stock_count != 0 || !matches!(view.phase, Phase::Play(Zone::Hand | Zone::Open)) { return; }
-        let Some(search) = self.parent.parent.shape.stock.search.as_mut() else { return; };
+        if view.stock_count != 0 || !matches!(view.phase, Phase::Play(Zone::Hand | Zone::Open)) {
+            return;
+        }
+        let Some(search) = self.parent.parent.shape.stock.search.as_mut() else {
+            return;
+        };
         let key = Position::new(view);
         if let Some((pos, sign)) = search.guard.recent.back_mut() {
-            if *pos == key { *sign = action_shape(&View::new(view), action); }
+            if *pos == key {
+                *sign = action_shape(&View::new(view), action);
+            }
         }
     }
 }

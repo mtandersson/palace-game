@@ -15,12 +15,7 @@ fn index(face: Option<Card>) -> usize {
 // around every tile, so linear filtering never samples another card.
 fn source(index: usize, width: f32) -> Rect {
     let height = width * 1.4;
-    Rect::new(
-        (index % 8) as f32 * (width + 4.) + 2.,
-        (index / 8) as f32 * (height + 4.) + 2.,
-        width,
-        height,
-    )
+    Rect::new((index % 8) as f32 * (width + 4.) + 2., (index / 8) as f32 * (height + 4.) + 2., width, height)
 }
 
 pub struct Deck {
@@ -35,10 +30,7 @@ impl Deck {
             texture.set_filter(FilterMode::Linear);
             texture
         };
-        Self {
-            small: load(SMALL),
-            large: load(LARGE),
-        }
+        Self { small: load(SMALL), large: load(LARGE) }
     }
 
     pub fn draw(&self, rect: Rect, face: Option<Card>, bright: bool) {
@@ -50,11 +42,7 @@ impl Deck {
     pub fn draw_top(&self, rect: Rect, face: Option<Card>, bright: bool, portion: f32) {
         // Use the physical height, not width: a flipping card gets narrower.
         let scale = (screen_width() / super::W).min(screen_height() / super::H);
-        let (texture, width) = if rect.h / portion * scale * screen_dpi_scale() <= 132. {
-            (&self.small, 70.)
-        } else {
-            (&self.large, 200.)
-        };
+        let (texture, width) = if rect.h / portion * scale * screen_dpi_scale() <= 132. { (&self.small, 70.) } else { (&self.large, 200.) };
         draw_texture_ex(
             texture,
             rect.x,
@@ -103,7 +91,7 @@ mod tests {
                 assert!(r.x + r.w + 2. <= f32::from(atlas.width));
                 assert!(r.y + r.h + 2. <= f32::from(atlas.height));
                 let pixels = atlas.sub_image(r).bytes;
-                assert!(pixels.chunks_exact(4).any(|p| p[3] == 255));
+                assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
                 assert!(tiles.insert(pixels), "duplicate tile {i}");
             }
         }

@@ -5,7 +5,10 @@ use super::Table;
 pub(super) enum Outcome {
     #[default]
     Waiting,
-    Playing { seat: usize, began: f64 },
+    Playing {
+        seat: usize,
+        began: f64,
+    },
     Done,
 }
 
@@ -52,7 +55,11 @@ mod tests {
         p.hand.clear();
         p.open.clear();
         p.hidden = vec![Card::new(rank, Suit::Spades)];
-        if seat == 0 { t.play(Some(0), 1.) } else { t.update_bot(1.) }
+        if seat == 0 {
+            t.play(Some(0), 1.)
+        } else {
+            t.update_bot(1.)
+        }
         assert_eq!(t.game.winner, Some(seat));
         t
     }
@@ -81,9 +88,8 @@ mod tests {
         let mut t = Table::new(0., false);
         t.game.setup = false;
         t.game.turn = 0;
-        t.game.players[0].hand = vec![
-            Card::new(Rank::Six, Suit::Spades), Card::new(Rank::Four, Suit::Hearts), Card::new(Rank::Five, Suit::Spades),
-        ];
+        t.game.players[0].hand =
+            vec![Card::new(Rank::Six, Suit::Spades), Card::new(Rank::Four, Suit::Hearts), Card::new(Rank::Five, Suit::Spades)];
         t.game.pile = vec![Card::new(Rank::King, Suit::Clubs)];
         t.game.stock = vec![Card::new(Rank::Three, Suit::Diamonds)];
         let before = t.hand_row(0);

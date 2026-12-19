@@ -4,8 +4,8 @@
 pub(crate) mod house_ladder;
 mod ladder_endgame;
 mod ladder_reserves;
-use crate::counting::CardKnowledge;
 use super::{choose, reserve_value, Card, Game, Rank, ReserveValue, RuleSet, Zone};
+use crate::counting::CardKnowledge;
 
 /// Maximum number of recent public events in a policy observation.
 pub const HISTORY_LIMIT: usize = 64;
@@ -19,7 +19,10 @@ pub enum Phase {
 
 /// A zone whose cards the acting player is allowed to see.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum VisibleZone { Hand, Open }
+pub enum VisibleZone {
+    Hand,
+    Open,
+}
 
 /// A legal action identifies current slot indices, never private card IDs.
 /// Visible selections use strictly increasing indices. Blind slots are
@@ -34,10 +37,16 @@ pub enum Action {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RevealSource { Blind, Stock }
+pub enum RevealSource {
+    Blind,
+    Stock,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ClearReason { Ten, FourOfAKind }
+pub enum ClearReason {
+    Ten,
+    FourOfAKind,
+}
 
 /// No secret draws, private swaps, hidden identities or blind slot IDs.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,12 +104,16 @@ pub struct HeuristicBot {
 }
 
 impl HeuristicBot {
-    pub fn new(seed: u64) -> Self { Self { rng: seed } }
+    pub fn new(seed: u64) -> Self {
+        Self { rng: seed }
+    }
 }
 
 impl Bot for HeuristicBot {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
-        if view.legal_actions.is_empty() { return None; }
+        if view.legal_actions.is_empty() {
+            return None;
+        }
         if view.phase == Phase::Play(Zone::Hidden) {
             let i = choose(&mut self.rng, view.legal_actions.len());
             return Some(view.legal_actions[i].clone());
@@ -109,31 +122,38 @@ impl Bot for HeuristicBot {
         // and then have to pick it up again. Keep a legal finisher if
         // the only remaining zone is this visible hand or face-up row.
         let seat = &view.players[view.seat];
-        let last_zone = view.rules == RuleSet::House && view.stock_count == 0
-            && seat.hidden_count == 0 && (view.own_hand.is_empty() || seat.open.is_empty());
-        let ordinary = if last_zone {
-            view.own_hand.iter().chain(&seat.open).filter(|c| view.rules.can_finish_with(c.rank)).count()
-        } else { 0 };
-        let best = view.legal_actions.iter().filter_map(|action| {
-            let Action::Play { from, slots } = action else { return None; };
-            let cards = match from {
-                VisibleZone::Hand => &view.own_hand,
-                VisibleZone::Open => &view.players[view.seat].open,
-            };
-            // Slots are in index order, not necessarily in straight order.
-            let mut cost = ReserveValue::Withhold;
-            let mut ordinary_played = 0;
-            for &i in slots {
-                let rank = cards.get(i)?.rank;
-                cost = cost.min(reserve_value(rank));
-                ordinary_played += usize::from(view.rules.can_finish_with(rank));
-            }
-            if last_zone && ordinary > 0 && ordinary_played == ordinary && slots.len() < cards.len() {
-                cost = ReserveValue::Withhold;
-            }
-            Some((action, cost, std::cmp::Reverse(slots.len())))
-        }).min_by_key(|(_, value, length)| (*value, *length))
-          .map(|(action, _, _)| (*action).clone());
+        let last_zone = view.rules == RuleSet::House
+            && view.stock_count == 0
+            && seat.hidden_count == 0
+            && (view.own_hand.is_empty() || seat.open.is_empty());
+        let ordinary =
+            if last_zone { view.own_hand.iter().chain(&seat.open).filter(|c| view.rules.can_finish_with(c.rank)).count() } else { 0 };
+        let best = view
+            .legal_actions
+            .iter()
+            .filter_map(|action| {
+                let Action::Play { from, slots } = action else {
+                    return None;
+                };
+                let cards = match from {
+                    VisibleZone::Hand => &view.own_hand,
+                    VisibleZone::Open => &view.players[view.seat].open,
+                };
+                // Slots are in index order, not necessarily in straight order.
+                let mut cost = ReserveValue::Withhold;
+                let mut ordinary_played = 0;
+                for &i in slots {
+                    let rank = cards.get(i)?.rank;
+                    cost = cost.min(reserve_value(rank));
+                    ordinary_played += usize::from(view.rules.can_finish_with(rank));
+                }
+                if last_zone && ordinary > 0 && ordinary_played == ordinary && slots.len() < cards.len() {
+                    cost = ReserveValue::Withhold;
+                }
+                Some((action, cost, std::cmp::Reverse(slots.len())))
+            })
+            .min_by_key(|(_, value, length)| (*value, *length))
+            .map(|(action, _, _)| (*action).clone());
         best.or_else(|| view.legal_actions.iter().find(|action| **action == Action::Gamble).cloned())
             .or_else(|| view.legal_actions.iter().find(|action| **action == Action::PickUp).cloned())
             .or_else(|| view.legal_actions.iter().find(|action| **action == Action::Pass).cloned())
@@ -141,7 +161,9 @@ impl Bot for HeuristicBot {
 }
 
 fn subsets(from: VisibleZone, remaining: &[usize], limit: usize, picked: &mut Vec<usize>, actions: &mut Vec<Action>) {
-    if picked.len() == limit { return; }
+    if picked.len() == limit {
+        return;
+    }
     for (offset, slot) in remaining.iter().copied().enumerate() {
         picked.push(slot);
         actions.push(Action::Play { from, slots: picked.clone() });
@@ -153,8 +175,12 @@ fn subsets(from: VisibleZone, remaining: &[usize], limit: usize, picked: &mut Ve
 impl Game {
     /// Build the canonical move menu without looking up concealed values.
     pub fn legal_actions(&self) -> Vec<Action> {
-        if self.setup || self.is_finished() { return Vec::new(); }
-        if self.can_pass() { return vec![Action::Pass]; }
+        if self.setup || self.is_finished() {
+            return Vec::new();
+        }
+        if self.can_pass() {
+            return vec![Action::Pass];
+        }
         let p = &self.players[self.turn];
         let (from, cards) = match self.zone() {
             Zone::Hand => (VisibleZone::Hand, &p.hand),
@@ -169,7 +195,9 @@ impl Game {
         }
         let mut actions = Vec::new();
         for (rank, group) in Rank::ALL.into_iter().zip(&by_rank) {
-            if group.is_empty() { continue; }
+            if group.is_empty() {
+                continue;
+            }
             // The complete group can be forbidden even though each
             // singleton is legal. Keep every smaller legal subset.
             let limit = if self.finish_allowed(rank, group.len()) { 4 } else { group.len() - 1 };
@@ -179,14 +207,17 @@ impl Game {
         // all visible ranks, even those blocked individually after a high
         // pile (a starting two can make them legal in the same play).
         for (low, high) in self.runs() {
-            let mut slots: Vec<_> = low.through(high).map(|rank| {
-                cards.iter().position(|c| c.rank == rank).expect("run rank exists")
-            }).collect();
+            let mut slots: Vec<_> =
+                low.through(high).map(|rank| cards.iter().position(|c| c.rank == rank).expect("run rank exists")).collect();
             slots.sort_unstable();
             actions.push(Action::Play { from, slots });
         }
-        if self.can_gamble() { actions.push(Action::Gamble); }
-        if self.can_pickup() { actions.push(Action::PickUp); }
+        if self.can_gamble() {
+            actions.push(Action::Gamble);
+        }
+        if self.can_pickup() {
+            actions.push(Action::PickUp);
+        }
         actions
     }
 
@@ -195,8 +226,13 @@ impl Game {
         Observation {
             seat: self.turn,
             rules: self.rules(),
-            phase: if self.is_finished() { Phase::Finished } else if self.setup { Phase::Setup }
-                else { Phase::Play(self.zone()) },
+            phase: if self.is_finished() {
+                Phase::Finished
+            } else if self.setup {
+                Phase::Setup
+            } else {
+                Phase::Play(self.zone())
+            },
             winner: self.winner,
             own_hand: self.players[self.turn].hand.clone(),
             players: std::array::from_fn(|seat| {
@@ -215,11 +251,12 @@ impl Game {
     /// Apply a typed proposal against the live rules. Rejection never advances
     /// the turn, draws a card or records an event.
     pub fn apply_action(&mut self, action: &Action) -> bool {
-        if self.setup || self.is_finished() { return false; }
+        if self.setup || self.is_finished() {
+            return false;
+        }
         match action {
             Action::Play { from, slots } => {
-                let same_zone = matches!((*from, self.zone()),
-                    (VisibleZone::Hand, Zone::Hand) | (VisibleZone::Open, Zone::Open));
+                let same_zone = matches!((*from, self.zone()), (VisibleZone::Hand, Zone::Hand) | (VisibleZone::Open, Zone::Open));
                 same_zone && slots.windows(2).all(|w| w[0] < w[1]) && self.play(slots)
             }
             Action::RevealBlind { slot } => self.zone() == Zone::Hidden && self.play(&[*slot]),
@@ -233,13 +270,21 @@ impl Game {
     /// fallback is performed if a policy does not supply a legal action.
     pub fn bot_turn_with(&mut self, bot: &mut (impl Bot + ?Sized)) -> Result<Action, BotTurnError> {
         let view = self.observation();
-        if view.legal_actions.is_empty() { return Err(BotTurnError::NoLegalActions); }
+        if view.legal_actions.is_empty() {
+            return Err(BotTurnError::NoLegalActions);
+        }
         let action = bot.choose(&view).ok_or(BotTurnError::NoDecision)?;
-        if self.apply_action(&action) { Ok(action) } else { Err(BotTurnError::IllegalAction(action)) }
+        if self.apply_action(&action) {
+            Ok(action)
+        } else {
+            Err(BotTurnError::IllegalAction(action))
+        }
     }
 
     pub(crate) fn record_public(&mut self, event: PublicEvent) {
-        if self.history.len() >= HISTORY_LIMIT { self.history.pop_front(); }
+        if self.history.len() >= HISTORY_LIMIT {
+            self.history.pop_front();
+        }
         self.history.push_back(event);
     }
 }
@@ -247,7 +292,9 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::try_from((rank, suit)).unwrap()
+    }
     fn scenario(hand: Vec<Card>, open: Vec<Card>, hidden: Vec<Card>) -> Game {
         let mut game = Game::new(1);
         game.setup = false;
@@ -257,7 +304,9 @@ mod tests {
         game.players[0].hidden = hidden;
         game
     }
-    fn hand(slots: Vec<usize>) -> Action { Action::Play { from: VisibleZone::Hand, slots } }
+    fn hand(slots: Vec<usize>) -> Action {
+        Action::Play { from: VisibleZone::Hand, slots }
+    }
     // Independent copy of the pre-interface decision rule, not a call to
     // the new baseline policy from a second wrapper.
     fn legacy_turn(game: &mut Game) -> bool {
@@ -271,13 +320,14 @@ mod tests {
                 return game.play(&[i]);
             }
         };
-        let rank = source.iter().enumerate().filter(|(i, _)| game.can_play(*i))
-            .min_by_key(|(_, c)| reserve_value(c.rank)).map(|(_, c)| c.rank);
+        let rank =
+            source.iter().enumerate().filter(|(i, _)| game.can_play(*i)).min_by_key(|(_, c)| reserve_value(c.rank)).map(|(_, c)| c.rank);
         if let Some(rank) = rank {
-            let slots: Vec<_> = source.iter().enumerate()
-                .filter_map(|(i, c)| (c.rank == rank).then_some(i)).collect();
+            let slots: Vec<_> = source.iter().enumerate().filter_map(|(i, c)| (c.rank == rank).then_some(i)).collect();
             game.play(&slots)
-        } else { game.gamble() || game.pickup() }
+        } else {
+            game.gamble() || game.pickup()
+        }
     }
 
     #[test]
@@ -289,8 +339,7 @@ mod tests {
             game.turn = seat;
             let observation = game.observation();
             assert_eq!(observation.card_knowledge, game.card_knowledge(seat).unwrap());
-            assert_eq!(observation.card_knowledge.known_opponent_hand,
-                if seat == 1 { vec![exposed] } else { Vec::new() });
+            assert_eq!(observation.card_knowledge.known_opponent_hand, if seat == 1 { vec![exposed] } else { Vec::new() });
         }
     }
 
@@ -308,7 +357,9 @@ mod tests {
             let v = g.observation();
             assert_eq!(v.rules, RuleSet::House);
             assert_eq!(v.legal_actions, [hand(vec![0]), Action::Gamble, Action::PickUp]);
-            for action in &v.legal_actions { assert!(g.clone().apply_action(action)); }
+            for action in &v.legal_actions {
+                assert!(g.clone().apply_action(action));
+            }
             assert!(g.apply_action(&Action::Gamble));
             assert_eq!(g.turn, seat); // a voluntary ten still clears and grants another turn
             assert_eq!(g.discarded_count(), 2);
@@ -338,7 +389,9 @@ mod tests {
         let menu = game.legal_actions();
         assert_eq!(menu.len(), 13 * 15 + 24); // 15 sets per rank and 24 intervals
         assert!(menu.contains(&hand(vec![0, 4, 8, 12, 16, 20, 24, 28])));
-        for action in &menu { assert!(game.clone().apply_action(action)); }
+        for action in &menu {
+            assert!(game.clone().apply_action(action));
+        }
         assert!(game.apply_action(&hand(vec![1, 6, 11]))); // human suit choice
         assert_eq!(game.last_card, Some(c(4, 3)));
         let mut game = scenario(vec![c(4, 2), c(3, 0), c(2, 1)], vec![], vec![]);
@@ -356,7 +409,9 @@ mod tests {
             let mut game = scenario(vec![c(4, 1)], vec![], vec![c(14, 0)]);
             game.rules = RuleSet::House;
             game.pile = vec![c(9, 3)];
-            if has_stock { game.stock.push(c(12, 0)); }
+            if has_stock {
+                game.stock.push(c(12, 0));
+            }
             let expected = if has_stock { Action::Gamble } else { Action::PickUp };
             assert!(game.observation().legal_actions.contains(&expected));
             assert_eq!(game.bot_turn_with(&mut HeuristicBot::new(0)), Ok(expected));
@@ -390,7 +445,9 @@ mod tests {
             for _ in 0..50_000 {
                 let v = plugin.observation();
                 assert_eq!(v, plain.observation());
-                if v.phase == Phase::Finished { break; }
+                if v.phase == Phase::Finished {
+                    break;
+                }
                 let choice = plugin.bot_turn_with(&mut bot).expect("bot has a legal action");
                 assert!(v.legal_actions.contains(&choice));
                 assert!(legacy_turn(&mut plain));
@@ -431,20 +488,22 @@ mod tests {
         game.pile = vec![c(13, 0)];
         game.stock = vec![c(4, 0), c(5, 0), c(6, 0)];
         assert!(game.apply_action(&hand(vec![0])));
-        assert_eq!(game.history.iter().cloned().collect::<Vec<_>>(), vec![
-            PublicEvent::Played { seat: 0, from: VisibleZone::Hand, cards: vec![c(10, 0)] },
-            PublicEvent::Cleared { seat: 0, reason: ClearReason::Ten, count: 2 },
-        ]);
+        assert_eq!(
+            game.history.iter().cloned().collect::<Vec<_>>(),
+            vec![
+                PublicEvent::Played { seat: 0, from: VisibleZone::Hand, cards: vec![c(10, 0)] },
+                PublicEvent::Cleared { seat: 0, reason: ClearReason::Ten, count: 2 },
+            ]
+        );
         assert_eq!(game.players[0].hand.len(), 3); // Refill happened; no card names in history.
         game.players[0].hand.clear();
         game.pile = vec![c(14, 0)];
         assert!(game.apply_action(&Action::RevealBlind { slot: 0 }));
-        assert_eq!(game.history.get(2), Some(&PublicEvent::Revealed {
-            seat: 0, from: RevealSource::Blind, card: c(3, 0), accepted: false,
-        }));
-        assert_eq!(game.history.get(3), Some(&PublicEvent::PickedUp {
-            seat: 0, cards: vec![c(14, 0), c(3, 0)],
-        }));
+        assert_eq!(
+            game.history.get(2),
+            Some(&PublicEvent::Revealed { seat: 0, from: RevealSource::Blind, card: c(3, 0), accepted: false })
+        );
+        assert_eq!(game.history.get(3), Some(&PublicEvent::PickedUp { seat: 0, cards: vec![c(14, 0), c(3, 0)] }));
     }
 
     #[test]
@@ -454,32 +513,40 @@ mod tests {
         game.stock.push(c(5, 0));
         assert_eq!(game.legal_actions(), vec![Action::Gamble, Action::PickUp]);
         assert!(game.apply_action(&Action::Gamble));
-        assert_eq!(game.history.front(), Some(&PublicEvent::Revealed {
-            seat: 0, from: RevealSource::Stock, card: c(5, 0), accepted: false,
-        }));
+        assert_eq!(
+            game.history.front(),
+            Some(&PublicEvent::Revealed { seat: 0, from: RevealSource::Stock, card: c(5, 0), accepted: false })
+        );
         for count in 0..70 {
             game.record_public(PublicEvent::Cleared { seat: 0, reason: ClearReason::FourOfAKind, count });
         }
         let history = game.observation().history;
         assert_eq!(history.len(), HISTORY_LIMIT);
-        assert_eq!(history.first(), Some(&PublicEvent::Cleared {
-            seat: 0, reason: ClearReason::FourOfAKind, count: 6,
-        }));
+        assert_eq!(history.first(), Some(&PublicEvent::Cleared { seat: 0, reason: ClearReason::FourOfAKind, count: 6 }));
     }
 
     #[test]
     fn fabricated_and_missing_proposals_do_not_change_state() {
         struct Fixed(Option<Action>);
         impl Bot for Fixed {
-            fn choose(&mut self, _: &Observation) -> Option<Action> { self.0.clone() }
+            fn choose(&mut self, _: &Observation) -> Option<Action> {
+                self.0.clone()
+            }
         }
         let mut game = scenario(vec![c(4, 0), c(5, 0)], vec![], vec![c(7, 0)]);
         game.stock.push(c(6, 0));
         game.pile.push(c(3, 0));
         let before = format!("{game:?}");
-        for invalid in [hand(vec![]), hand(vec![99]), hand(vec![0, 0]), hand(vec![0, 1]),
+        for invalid in [
+            hand(vec![]),
+            hand(vec![99]),
+            hand(vec![0, 0]),
+            hand(vec![0, 1]),
             Action::Play { from: VisibleZone::Open, slots: vec![0] },
-            Action::RevealBlind { slot: 0 }, Action::Gamble, Action::PickUp] {
+            Action::RevealBlind { slot: 0 },
+            Action::Gamble,
+            Action::PickUp,
+        ] {
             let result = game.bot_turn_with(&mut Fixed(Some(invalid.clone())));
             assert_eq!(result, Err(BotTurnError::IllegalAction(invalid)));
             assert_eq!(format!("{game:?}"), before);

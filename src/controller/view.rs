@@ -1,11 +1,11 @@
 //! Immutable, observer-safe display projection. No draw calls, polling or
 //! rule mutations; never forward a Game, a private slot, or a pending reveal.
-use super::{input::Controls, tooltip::CountHover, Difficulty, Flight, NewGame, PileClear, Table, row};
-pub(crate) use super::tooltip::{PileGroup, Tooltip, Ranks};
+pub(crate) use super::tooltip::{PileGroup, Ranks, Tooltip};
+use super::{input::Controls, row, tooltip::CountHover, Difficulty, Flight, NewGame, PileClear, Table};
 use crate::{box_rect, motion, CLEARED, CW, PILE, STOCK};
 use macroquad::prelude::{vec2, Rect, Vec2};
-use palace::{Card, DrawReason, RuleSet, Zone};
 use palace::counting::Concealed;
+use palace::{Card, DrawReason, RuleSet, Zone};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Frame<'a> {
@@ -50,7 +50,10 @@ pub(crate) struct CardView {
 }
 
 #[derive(Debug, PartialEq)]
-pub(crate) enum Marker { Available, Focus }
+pub(crate) enum Marker {
+    Available,
+    Focus,
+}
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct DragView {
@@ -92,8 +95,7 @@ impl Flight {
 
 impl PileClear {
     fn project(&self, now: f64) -> Sweep {
-        let p = ((now - self.began - Self::HOLD) / (Self::DURATION - Self::HOLD))
-            .clamp(0., 1.) as f32;
+        let p = ((now - self.began - Self::HOLD) / (Self::DURATION - Self::HOLD)).clamp(0., 1.) as f32;
         Sweep { elapsed: (now - self.began) as f32, progress: p, count: self.count, top: self.top }
     }
 }
@@ -119,12 +121,17 @@ impl Table {
         let current_zone = t.game.zone();
         // Hold new info and odds until the play and subsequent draws finish,
         // but keep showing faces that were already known before the motion.
-        let knowledge = (t.counting && !t.help && !t.in_motion(now))
-            .then(|| t.game.card_knowledge(0)).flatten();
+        let knowledge = (t.counting && !t.help && !t.in_motion(now)).then(|| t.game.card_knowledge(0)).flatten();
         let prep = t.bot_prep(now);
         let known_hand = if let Some(ref prep) = prep {
-            if t.counting && !t.help { prep.known.as_slice() } else { &[] }
-        } else { t.presented_opponent_hand(now, knowledge.as_ref()) };
+            if t.counting && !t.help {
+                prep.known.as_slice()
+            } else {
+                &[]
+            }
+        } else {
+            t.presented_opponent_hand(now, knowledge.as_ref())
+        };
         let mut hover = None;
         // Every face-down table card has the same odds. Show them on the
         // opponent's, and on yours only once the opponent has none left.
@@ -139,11 +146,18 @@ impl Table {
                 let (points, zone) = match z {
                     0 => (t.board_row(who, true), Zone::Hidden),
                     1 => (t.board_row(who, false), Zone::Open),
-                    _ => (if who == 1 {
-                        if let Some(prep) = &prep {
-                            row(prep.opponent_hand, 500., 107., 718., super::HAND_STEP)
-                        } else { t.visible_opponent_row() }
-                    } else { t.hand_row(0) }, Zone::Hand),
+                    _ => (
+                        if who == 1 {
+                            if let Some(prep) = &prep {
+                                row(prep.opponent_hand, 500., 107., 718., super::HAND_STEP)
+                            } else {
+                                t.visible_opponent_row()
+                            }
+                        } else {
+                            t.hand_row(0)
+                        },
+                        Zone::Hand,
+                    ),
                 };
                 let staged_opponent = if who == 1 { prep.as_ref() } else { None };
                 let staged_count = staged_opponent.and_then(|prep| match zone {
@@ -155,55 +169,81 @@ impl Table {
                 let order = staged_count.map_or_else(|| t.display_order(who, zone), |n| (0..n).collect());
                 for (slot, &i) in order.iter().enumerate() {
                     let swap = t.setup_swap.as_ref();
-                    if i >= shown || swap.is_some_and(|s| s.hides(who, zone, i))
+                    if i >= shown
+                        || swap.is_some_and(|s| s.hides(who, zone, i))
                         || drag.is_some_and(|g| g.hides(who, zone, i))
-                        || playing_drag.is_some_and(|g| g.hides(who, zone, i)) { continue; }
-                    if zone == Zone::Open && t.game.setup
-                        && t.flight.iter().chain(&t.setup_open_moves)
-                            .any(|f| f.face == player.open.get(i).copied()) { continue; }
+                        || playing_drag.is_some_and(|g| g.hides(who, zone, i))
+                    {
+                        continue;
+                    }
+                    if zone == Zone::Open
+                        && t.game.setup
+                        && t.flight.iter().chain(&t.setup_open_moves).any(|f| f.face == player.open.get(i).copied())
+                    {
+                        continue;
+                    }
                     let staged_open = if who == 1 && zone == Zone::Open {
                         if let Some(ref prep) = prep {
                             match prep.open.get(i).copied().flatten() {
                                 Some(card) => Some(card),
                                 None => continue,
                             }
-                        } else { None }
-                    } else { None };
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     let center = match swap {
                         Some(s) if who == 0 && zone == Zone::Hand => s.hand_at(i, now),
                         _ => staged_open.map_or_else(|| points[i], |(_, at)| at),
                     };
-                    let selectable = unlocked && !dragging && swap.is_none() && (who == 0 || (t.game.setup && t.stacking && z == 1)) && mine
+                    let selectable = unlocked
+                        && !dragging
+                        && swap.is_none()
+                        && (who == 0 || (t.game.setup && t.stacking && z == 1))
+                        && mine
                         && (if t.game.setup {
-                            z == 2 || (z == 1 &&
-                                ((who == 0 && t.game.setup_slot(i).is_some())
-                                    || t.selected.first().is_some_and(|&hand| t.allows_hand_drop(hand, who, i))))
-                        } else { match (&zone, &current_zone) {
-                            (Zone::Hidden, Zone::Hidden) => true,
-                            (Zone::Hand, Zone::Hand) | (Zone::Open, Zone::Open) => {
-                                t.game.can_play(i) || t.game.can_mark_run(&[i])
-                            },
+                            z == 2
+                                || (z == 1
+                                    && ((who == 0 && t.game.setup_slot(i).is_some())
+                                        || t.selected.first().is_some_and(|&hand| t.allows_hand_drop(hand, who, i))))
+                        } else {
+                            match (&zone, &current_zone) {
+                                (Zone::Hidden, Zone::Hidden) => true,
+                                (Zone::Hand, Zone::Hand) | (Zone::Open, Zone::Open) => t.game.can_play(i) || t.game.can_mark_run(&[i]),
+                                _ => false,
+                            }
+                        });
+                    let selected = !dragging
+                        && who == 0
+                        && mine
+                        && match (&zone, &current_zone) {
+                            (Zone::Hand, _) if t.game.setup => t.selected.contains(&i),
+                            (Zone::Hand, Zone::Hand) | (Zone::Open, Zone::Open) if !t.game.setup => t.selected.contains(&i),
                             _ => false,
-                        } });
-                    let selected = !dragging && who == 0 && mine && match (&zone, &current_zone) {
-                        (Zone::Hand, _) if t.game.setup => t.selected.contains(&i),
-                        (Zone::Hand, Zone::Hand) | (Zone::Open, Zone::Open) if !t.game.setup => t.selected.contains(&i),
-                        _ => false,
-                    };
+                        };
                     let delta = if selected { 8. } else { 0. };
                     let pos = center - vec2(0., delta);
                     let over = hovered == Some((who, zone, i));
-                    let focused = unlocked && mine && who == 0 && !t.game.setup && t.keyboard_nav
-                        && t.focus == slot && zone == current_zone;
+                    let focused =
+                        unlocked && mine && who == 0 && !t.game.setup && t.keyboard_nav && t.focus == slot && zone == current_zone;
                     // The opponent row in counting mode is a display of set
                     // membership, not a reconstruction of actual hand slots.
-                    let face = if is_hidden { None }
-                        else if z == 1 { staged_open.map(|(card, _)| card).or_else(|| player.open.get(i).copied()) }
-                        else if who == 0 { player.hand.get(i).copied() }
-                        else { remembered_face(known_hand, slot) };
+                    let face = if is_hidden {
+                        None
+                    } else if z == 1 {
+                        staged_open.map(|(card, _)| card).or_else(|| player.open.get(i).copied())
+                    } else if who == 0 {
+                        player.hand.get(i).copied()
+                    } else {
+                        remembered_face(known_hand, slot)
+                    };
                     let (a, face, width, settled) = if dealing {
                         motion::deal(pos, 2 * (z * deal_size + slot) + who, 6 * deal_size, now - t.deal_began, face)
-                    } else { (pos, face, CW, true) };
+                    } else {
+                        (pos, face, CW, true)
+                    };
                     if knowledge.is_some() && settled && box_rect(a).contains(m) {
                         hover = match (is_hidden, who, z, face.is_some()) {
                             (true, 0, _, _) if theirs_left => None,
@@ -221,7 +261,9 @@ impl Table {
                             Some(Marker::Available)
                         } else if focused && !selectable {
                             Some(Marker::Focus)
-                        } else { None };
+                        } else {
+                            None
+                        };
                         cards.push(CardView {
                             at: a,
                             face,
@@ -238,60 +280,89 @@ impl Table {
         }
         let (shown_count, shown_top) = t.displayed_pile_at(now);
         // Never project a pickup until the public stack actually lifts.
-        let pickup = t.flight.as_ref().and_then(|f| f.pickup_at(now))
-            .map(|(at, stack)| (at, stack.count, stack.top));
+        let pickup = t.flight.as_ref().and_then(|f| f.pickup_at(now)).map(|(at, stack)| (at, stack.count, stack.top));
         let sweeping = t.flight.is_none() && t.pile_clear.is_some();
         let pile = (shown_count, if sweeping { None } else { shown_top });
         if let Some(k) = &knowledge {
-            if !k.cleared.is_empty() && CLEARED.contains(m) { hover = Some(CountHover::Cleared); }
-            if !k.pile.is_empty() && box_rect(PILE).contains(m) { hover = Some(CountHover::Pile); }
-            if k.stock_count != 0 && box_rect(STOCK).contains(m) { hover = Some(CountHover::Unknown(Concealed::Stock)); }
+            if !k.cleared.is_empty() && CLEARED.contains(m) {
+                hover = Some(CountHover::Cleared);
+            }
+            if !k.pile.is_empty() && box_rect(PILE).contains(m) {
+                hover = Some(CountHover::Pile);
+            }
+            if k.stock_count != 0 && box_rect(STOCK).contains(m) {
+                hover = Some(CountHover::Unknown(Concealed::Stock));
+            }
         }
         let tooltip = if let (false, Some(k), Some(target)) = (dragging, &knowledge, hover) {
             Tooltip::project(target, k, t.game.gamble_outcomes(0))
-        } else { None };
+        } else {
+            None
+        };
         // Wait until the move in flight lands, so the list never reveals it early.
-        let pile_moves = (!dragging && !t.game.setup && !t.help && !t.in_motion(now)
-            && box_rect(PILE).contains(m))
+        let pile_moves = (!dragging && !t.game.setup && !t.help && !t.in_motion(now) && box_rect(PILE).contains(m))
             .then(|| {
                 let mut groups = super::tooltip::pile_groups(&t.game.pile, t.game.public_history());
                 // Buried cards are a memory aid: only card counting shows them.
-                if !t.counting { groups.truncate(1); }
+                if !t.counting {
+                    groups.truncate(1);
+                }
                 (groups, t.counting)
             })
             .filter(|(groups, _)| !groups.is_empty());
 
         // Do not announce a result while the decisive card is still face down or in flight.
         let resolving = !t.game.setup && t.in_motion(now);
-        let heading = if !t.setup_returns.is_empty() { "Returning cards…" }
-        else if resolving { "Playing…" }
-        else if let Some(winner) = t.game.winner {
-            if winner == 0 { "You won!" } else { "Computer wins" }
-        } else if t.game.is_draw() { "Draw" }
-        else if t.game.setup { "Before we start" }
-        else if t.game.turn == 1 { "Computer's turn" }
-        else { "Your turn" };
+        let heading = if !t.setup_returns.is_empty() {
+            "Returning cards…"
+        } else if resolving {
+            "Playing…"
+        } else if let Some(winner) = t.game.winner {
+            if winner == 0 {
+                "You won!"
+            } else {
+                "Computer wins"
+            }
+        } else if t.game.is_draw() {
+            "Draw"
+        } else if t.game.setup {
+            "Before we start"
+        } else if t.game.turn == 1 {
+            "Computer's turn"
+        } else {
+            "Your turn"
+        };
         let passing = mine && t.game.can_pass();
-        let stage = if resolving || !t.setup_returns.is_empty() { "" }
-        else if let Some(reason) = t.game.draw_reason() {
+        let stage = if resolving || !t.setup_returns.is_empty() {
+            ""
+        } else if let Some(reason) = t.game.draw_reason() {
             match reason {
                 DrawReason::NoFinishers => "Only twos, tens and aces remain.",
                 DrawReason::ThreefoldRepetition => "Same position three times.",
             }
-        }
-        else if t.game.winner.is_some() { "Start a new game any time." }
-        else if t.game.setup && house { "Stack or replace cards to prepare." }
-        else if t.game.setup && t.stacking { "Stack matching cards." }
-        else if t.game.setup { "Swap cards to prepare." }
-        else if passing { "No legal finish. Pass this turn." }
-        else if mine && house && !t.has_play() && t.game.stock.is_empty() { "No legal play. Take the pile." }
-        else if t.can_gamble() && t.has_play() { "Play a card or click the stock" }
-        else if t.can_gamble() { "Click the stock to draw blind" }
-        else { match t.game.zone() {
-            Zone::Hand => "Play from your hand",
-            Zone::Open => "Play your face-up cards",
-            Zone::Hidden => "Play your hidden cards",
-        } };
+        } else if t.game.winner.is_some() {
+            "Start a new game any time."
+        } else if t.game.setup && house {
+            "Stack or replace cards to prepare."
+        } else if t.game.setup && t.stacking {
+            "Stack matching cards."
+        } else if t.game.setup {
+            "Swap cards to prepare."
+        } else if passing {
+            "No legal finish. Pass this turn."
+        } else if mine && house && !t.has_play() && t.game.stock.is_empty() {
+            "No legal play. Take the pile."
+        } else if t.can_gamble() && t.has_play() {
+            "Play a card or click the stock"
+        } else if t.can_gamble() {
+            "Click the stock to draw blind"
+        } else {
+            match t.game.zone() {
+                Zone::Hand => "Play from your hand",
+                Zone::Open => "Play your face-up cards",
+                Zone::Hidden => "Play your hidden cards",
+            }
+        };
 
         if let Some(ref prep) = prep {
             for &(at, face) in &prep.moving {
@@ -308,7 +379,9 @@ impl Table {
                 flights.push(MovingCard { at, face: Some(face), width: CW, emphasized: true, marked: true });
             }
         } else if let Some(f) = &t.flight {
-            if pickup.is_none() { f.project(now, &mut flights); }
+            if pickup.is_none() {
+                f.project(now, &mut flights);
+            }
         } else if let Some(clear) = &t.pile_clear {
             sweep = Some(clear.project(now));
         } else if let Some(draw) = t.moving_refill() {
@@ -318,13 +391,20 @@ impl Table {
         let hidden_turn = matches!(t.game.zone(), Zone::Hidden);
         let input = mine && unlocked && !dragging;
         let shown = if prep.is_some() {
-            if dealing { "Dealing cards…" } else { "The computer is arranging its face-up cards." }
-        }
-        else if let Some(grab) = drag { grab.hint(t) }
-        else if let Some(g) = playing_drag { g.hint() }
-        else if t.flight.as_ref().is_some_and(|f| f.is_revealing(now)) {
+            if dealing {
+                "Dealing cards…"
+            } else {
+                "The computer is arranging its face-up cards."
+            }
+        } else if let Some(grab) = drag {
+            grab.hint(t)
+        } else if let Some(g) = playing_drag {
+            g.hint()
+        } else if t.flight.as_ref().is_some_and(|f| f.is_revealing(now)) {
             "Revealing a card…"
-        } else { t.message.as_str() };
+        } else {
+            t.message.as_str()
+        };
         let hint = if dragging {
             "Release over a highlighted target   ·   Esc or right-click to cancel"
         } else if t.game.setup && house {
@@ -341,11 +421,18 @@ impl Table {
             } else {
                 "Click a match or drag a marked card to play the group   ·   Enter: play marked"
             }
-        } else { "Enter: play   ·   P: pick up   ·   H: rules   ·   M: reduce motion" };
+        } else {
+            "Enter: play   ·   P: pick up   ·   H: rules   ·   M: reduce motion"
+        };
         let drag_view = drag.map(|grab| grab.preview(t, m)).or_else(|| playing_drag.map(|grab| grab.preview(m)));
-        let endgame_score = if knowledge.is_some() && active && t.game.turn == 0
-            && house && matches!(deal_size, 3 | 4) && t.new_game.is_none()
-            && t.game.stock.is_empty() && t.game.pile.is_empty()
+        let endgame_score = if knowledge.is_some()
+            && active
+            && t.game.turn == 0
+            && house
+            && matches!(deal_size, 3 | 4)
+            && t.new_game.is_none()
+            && t.game.stock.is_empty()
+            && t.game.pile.is_empty()
             && (46..=50).contains(&t.game.discarded_count())
         {
             t.endgame_score.borrow_mut().points(&t.game.observation())
@@ -394,12 +481,18 @@ mod tests {
         let mut table = Table::from_seed(0., true, RuleSet::House, DealSize::new(3).unwrap(), 10);
         table.step(Input { confirm: true, ..Input::default() }, 5.);
         let over_pile = PILE + vec2(CW / 2., 20.);
-        let moves = |table: &Table| table.frame(over_pile, 100.).pile_moves
-            .map(|(groups, whole)| (groups.len(), groups.iter().map(|g| g.cards.len()).sum::<usize>(), whole));
+        let moves = |table: &Table| {
+            table
+                .frame(over_pile, 100.)
+                .pile_moves
+                .map(|(groups, whole)| (groups.len(), groups.iter().map(|g| g.cards.len()).sum::<usize>(), whole))
+        };
         // Play until the pile holds at least two moves.
         for _ in 0..200 {
             table.counting = true;
-            if moves(&table).is_some_and(|(n, _, _)| n >= 2) { break; }
+            if moves(&table).is_some_and(|(n, _, _)| n >= 2) {
+                break;
+            }
             assert!(table.game.bot_turn());
         }
         let (n, cards, whole) = moves(&table).expect("pile panel while hovering");
@@ -415,13 +508,14 @@ mod tests {
         table.step(Input { confirm: true, ..Input::default() }, 5.);
         table.counting = true;
         let hidden_at = |table: &Table, who: usize| table.zone_row(who, Zone::Hidden)[0] + vec2(CW / 2., 4.); // Above the face-up card.
-        let odds = |table: &Table, at: Vec2| table.frame(at, 100.).tooltip
-            .is_some_and(|tip| matches!(tip.ranks, super::super::tooltip::Ranks::Chances(_)));
+        let odds = |table: &Table, at: Vec2| {
+            table.frame(at, 100.).tooltip.is_some_and(|tip| matches!(tip.ranks, super::super::tooltip::Ranks::Chances(_)))
+        };
         let (mine, theirs) = (hidden_at(&table, 0), hidden_at(&table, 1));
         assert!(odds(&table, theirs), "the opponent's face-down card shows odds");
         assert!(!odds(&table, mine), "your own face-down card adds nothing while theirs remain");
         // Keep every card accounted for, so the odds stay valid.
-        let gone: Vec<_> = table.game.players[1].hidden.drain(..).collect();
+        let gone: Vec<_> = std::mem::take(&mut table.game.players[1].hidden);
         table.game.pile.extend(gone);
         assert!(odds(&table, mine), "your own shows odds once theirs are gone");
     }
@@ -433,7 +527,9 @@ mod tests {
             table.step(Input { confirm: true, ..Input::default() }, 5.);
             // A complete seeded deal with two ordinary policies up to the
             // last pickup. The human then presses P through the normal UI.
-            for _ in 0..63 { assert!(table.game.bot_turn()); }
+            for _ in 0..63 {
+                assert!(table.game.bot_turn());
+            }
             assert!(table.controls(10.).take.unwrap().enabled);
             table.step(Input { pickup: true, ..Input::default() }, 10.);
             assert_eq!(table.game.draw_reason(), Some(DrawReason::ThreefoldRepetition));

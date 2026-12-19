@@ -4,9 +4,8 @@ use crate::controller::new_game::{size_rect, CANCEL, DEAL, PICK_EASY, PICK_HARD,
 use crate::controller::view::{Frame, Marker, PileGroup, Ranks, Sweep, Tooltip};
 use crate::controller::{Difficulty, NewGame};
 use crate::{
-    box_rect, ease, motion, Deck, Fonts, BELT, BG, CH, CLEARED, CLOSE, COUNTING,
-    CW, FELT, GOLD, H, HELP, HOUSE, INK, IVORY, LINE, MINT, PAPER_DIM, PILE, PLAY,
-    AUTO_DRAW, RESTART, STANDARD, STOCK, TAKE, W,
+    box_rect, ease, motion, Deck, Fonts, AUTO_DRAW, BELT, BG, CH, CLEARED, CLOSE, COUNTING, CW, FELT, GOLD, H, HELP, HOUSE, INK, IVORY,
+    LINE, MINT, PAPER_DIM, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W,
 };
 use macroquad::prelude::*;
 use palace::{Card, DealSize, Rank, RuleSet, Suit};
@@ -25,14 +24,26 @@ fn button(fonts: &Fonts, r: Rect, label: &str, m: Vec2, enabled: bool, primary: 
     let c = if !enabled {
         BELT
     } else if primary {
-        if r.contains(m) { IVORY } else if r == PLAY { GOLD } else { MINT }
+        if r.contains(m) {
+            IVORY
+        } else if r == PLAY {
+            GOLD
+        } else {
+            MINT
+        }
     } else if r.contains(m) {
         LINE
     } else {
         FELT
     };
     rounded(r, 8., c);
-    let tc = if enabled && primary { INK } else if enabled { IVORY } else { MINT };
+    let tc = if enabled && primary {
+        INK
+    } else if enabled {
+        IVORY
+    } else {
+        MINT
+    };
     fonts.bold.label(label, 17).fit(r.w - 16.).center(r.x + r.w / 2., r.y + r.h / 2. + 6., tc);
 }
 
@@ -81,8 +92,7 @@ fn card_surface(r: Rect, color: Color) {
     // shadow. It uses the same outer rectangle as the click target.
     const EDGE: f32 = 1.5;
     rounded(r, radius, INK);
-    rounded(Rect::new(r.x + EDGE, r.y + EDGE, r.w - 2. * EDGE, r.h - 2. * EDGE),
-        (radius - EDGE).max(0.5), color);
+    rounded(Rect::new(r.x + EDGE, r.y + EDGE, r.w - 2. * EDGE, r.h - 2. * EDGE), (radius - EDGE).max(0.5), color);
 }
 
 fn card(deck: &Deck, at: Vec2, value: Option<Card>, emphasized: bool, marked: bool, width: f32) {
@@ -90,7 +100,11 @@ fn card(deck: &Deck, at: Vec2, value: Option<Card>, emphasized: bool, marked: bo
     let r = Rect::new(at.x + (CW - width) / 2., at.y, width, CH);
     rounded(Rect::new(r.x + 2., r.y + 4., r.w, r.h), 6.0_f32.min(width / 3.), Color::new(0.02, 0.10, 0.07, 0.6));
     let bg = if value.is_some() {
-        if emphasized || marked { IVORY } else { PAPER_DIM }
+        if emphasized || marked {
+            IVORY
+        } else {
+            PAPER_DIM
+        }
     } else if emphasized || marked {
         MINT
     } else {
@@ -200,7 +214,11 @@ fn who_tag(fonts: &Fonts, s: &str, x: f32, y: f32, active: bool) {
 }
 
 fn percent(p: f64) -> String {
-    if p == 0. { "–".to_owned() } else { format!("{:.1}%", p * 100.) }
+    if p == 0. {
+        "–".to_owned()
+    } else {
+        format!("{:.1}%", p * 100.)
+    }
 }
 
 fn draw_count_tooltip(fonts: &Fonts, data: &Tooltip, m: Vec2) {
@@ -224,7 +242,9 @@ fn draw_count_tooltip(fonts: &Fonts, data: &Tooltip, m: Vec2) {
     for value in Rank::ALL {
         let i = value.index();
         let row = y + 94. + i as f32 * 19.;
-        if i % 2 == 0 { draw_rectangle(x + 10., row - 14., w - 20., 19., FELT); }
+        if i % 2 == 0 {
+            draw_rectangle(x + 10., row - 14., w - 20., 19., FELT);
+        }
         fonts.bold.label(value.label(), 15).draw(x + 17., row, IVORY);
         match &data.ranks {
             Ranks::Counts(counts) => {
@@ -269,8 +289,14 @@ fn draw_pile_moves(fonts: &Fonts, deck: &Deck, groups: &[PileGroup], whole: bool
     fonts.regular.label(subtitle, 14).draw(x + 17., y + 48., MINT);
     for (i, group) in groups[..shown].iter().enumerate() {
         let top = y + 58. + i as f32 * ROW;
-        if i % 2 == 0 { draw_rectangle(x + 10., top, w - 20., ROW - 2., FELT); }
-        let color = match group.who { "You" => MINT, "Computer" => GOLD, _ => PAPER_DIM };
+        if i % 2 == 0 {
+            draw_rectangle(x + 10., top, w - 20., ROW - 2., FELT);
+        }
+        let color = match group.who {
+            "You" => MINT,
+            "Computer" => GOLD,
+            _ => PAPER_DIM,
+        };
         let (label, note) = if group.note.is_empty() { (top + 26., 0.) } else { (top + 18., top + 34.) };
         fonts.bold.label(group.who, 15).draw(x + 17., label, color);
         if !group.note.is_empty() {
@@ -313,7 +339,9 @@ fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
 
     fonts.bold.label("Opponent", 17).draw(216., 428., IVORY);
     let advanced = config.advanced_available();
-    for (level, rect) in [(Difficulty::Easy, PICK_EASY), (Difficulty::Medium, PICK_MEDIUM), (Difficulty::Hard, PICK_HARD), (Difficulty::Neural, PICK_NEURAL)] {
+    for (level, rect) in
+        [(Difficulty::Easy, PICK_EASY), (Difficulty::Medium, PICK_MEDIUM), (Difficulty::Hard, PICK_HARD), (Difficulty::Neural, PICK_NEURAL)]
+    {
         let enabled = match level {
             Difficulty::Easy => true,
             Difficulty::Neural => config.neural_available(),
@@ -334,7 +362,9 @@ fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
     fonts.regular.label(detail, 16).fit(390.).draw(394., 469., MINT);
 
     draw_rectangle(216., 514., 568., 1., LINE);
-    if config.can_cancel { button(fonts, CANCEL, "Cancel", m, true, false); }
+    if config.can_cancel {
+        button(fonts, CANCEL, "Cancel", m, true, false);
+    }
     button(fonts, DEAL, "Deal cards", m, true, true);
 }
 
@@ -359,8 +389,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
         button(fonts, STANDARD, "Standard", m, true, !house);
         button(fonts, HOUSE, "House", m, true, house);
     } else {
-        fonts.bold.label(if house { "House rules" } else { "Standard rules" }, 16)
-            .center(460., 50., MINT);
+        fonts.bold.label(if house { "House rules" } else { "Standard rules" }, 16).center(460., 50., MINT);
     }
     button(fonts, COUNTING, if t.counting { "Card counting: On" } else { "Card counting: Off" }, m, true, t.counting);
     button(fonts, HELP, "Rules", m, true, false);
@@ -381,22 +410,32 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
         }
         card(deck, a, c.face, c.emphasized, c.marked, CW);
         if let Some(marker) = &c.marker {
-            let color = match marker { Marker::Available => GOLD, Marker::Focus => LINE };
+            let color = match marker {
+                Marker::Available => GOLD,
+                Marker::Focus => LINE,
+            };
             draw_circle(a.x + CW - 10., a.y + 9., 3., color);
         }
     }
     let stock = t.stock;
-    if stock == 0 { placeholder(STOCK); }
-    else {
-        if stock > 5 { card(deck, STOCK - vec2(4., 3.), None, false, false, CW); }
+    if stock == 0 {
+        placeholder(STOCK);
+    } else {
+        if stock > 5 {
+            card(deck, STOCK - vec2(4., 3.), None, false, false, CW);
+        }
         let drawable = t.controls.stock;
         card(deck, STOCK, None, true, drawable && box_rect(STOCK).contains(m), CW);
-        if drawable { draw_circle(STOCK.x + CW - 10., STOCK.y + 9., 3., GOLD); }
+        if drawable {
+            draw_circle(STOCK.x + CW - 10., STOCK.y + 9., 3., GOLD);
+        }
     }
     let (shown_count, shown_top) = t.pile;
     if let Some(top) = shown_top {
         draw_pile(deck, PILE, shown_count, top, CW, false);
-    } else { placeholder(PILE); }
+    } else {
+        placeholder(PILE);
+    }
     fonts.regular.label(&format!("Stock · {}", stock), 14).center(STOCK.x + CW / 2., 413., MINT);
     let pile_label_count = t.pickup.map_or(shown_count, |(_, count, _)| count);
     fonts.regular.label(&format!("Pile · {}", pile_label_count), 14).center(PILE.x + CW / 2., 413., MINT);
@@ -410,15 +449,19 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     fonts.regular.label(t.stage, 17).draw(80., 375., MINT);
     if let Some(points) = t.endgame_score {
         let score = palace::hard_bot::EndgameScore::display_points(points);
-        fonts.bold.label(&format!("Your endgame score · {score:.2} / 2"), 16)
-            .fit(330.).draw(80., 399., GOLD);
-        fonts.regular.label("Scoring: 0 loss · 1 draw · 2 win", 13)
-            .fit(330.).draw(80., 418., MINT);
+        fonts.bold.label(&format!("Your endgame score · {score:.2} / 2"), 16).fit(330.).draw(80., 399., GOLD);
+        fonts.regular.label("Scoring: 0 loss · 1 draw · 2 win", 13).fit(330.).draw(80., 418., MINT);
     }
 
-    for f in &t.flights { card(deck, f.at, f.face, f.emphasized, f.marked, f.width); }
-    if let Some((at, count, top)) = t.pickup { draw_pile(deck, at, count, top, CW, true); }
-    if let Some(sweep) = &t.sweep { draw_sweep(deck, sweep); }
+    for f in &t.flights {
+        card(deck, f.at, f.face, f.emphasized, f.marked, f.width);
+    }
+    if let Some((at, count, top)) = t.pickup {
+        draw_pile(deck, at, count, top, CW, true);
+    }
+    if let Some(sweep) = &t.sweep {
+        draw_sweep(deck, sweep);
+    }
 
     let play = t.controls.play;
     button(fonts, PLAY, play.label, m, play.enabled, true);
@@ -428,11 +471,15 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     let width = if let Some(draw) = t.controls.standard_draw {
         button(fonts, AUTO_DRAW, draw.label, m, draw.enabled, false);
         430.
-    } else { 570. };
+    } else {
+        570.
+    };
     fonts.regular.label(t.message, 18).fit(width).draw(44., 682., IVORY);
     fonts.regular.label(t.hint, 14).fit(width).draw(44., 704., MINT);
 
-    if let Some((seat, progress)) = t.outcome { draw_outcome(seat, progress); }
+    if let Some((seat, progress)) = t.outcome {
+        draw_outcome(seat, progress);
+    }
     if let Some(drag) = &t.drag {
         if let Some(r) = drag.target_area {
             let color = if r.contains(m) { GOLD } else { MINT };
@@ -442,31 +489,47 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
             card(deck, at, face, true, true, CW);
         }
     } else {
-        if let Some(data) = &t.tooltip { draw_count_tooltip(fonts, data, m); }
-        if let Some((groups, whole)) = &t.pile_moves { draw_pile_moves(fonts, deck, groups, *whole, m); }
+        if let Some(data) = &t.tooltip {
+            draw_count_tooltip(fonts, data, m);
+        }
+        if let Some((groups, whole)) = &t.pile_moves {
+            draw_pile_moves(fonts, deck, groups, *whole, m);
+        }
     }
     if t.help {
         draw_rectangle(-W, -H, 3. * W, 3. * H, Color::new(0.03, 0.08, 0.06, 0.82));
         rounded(Rect::new(181., 133., 638., 464.), 22., BELT);
-        fonts.bold.label(if house { "How to play · House rules" } else { "How to play · Standard rules" }, 32)
-            .fit(566.).draw(216., 188., IVORY);
+        fonts
+            .bold
+            .label(if house { "How to play · House rules" } else { "How to play · Standard rules" }, 32)
+            .fit(566.)
+            .draw(216., 188., IVORY);
         for (i, line) in [
             "The first player to get rid of every card wins.",
-            if house { "Auto draw collects pairs. Drag cards to stack or replace. Fill every slot to start." }
-                else { "Auto draw swaps then stacks permanently. Or choose swap and stack manually." },
+            if house {
+                "Auto draw collects pairs. Drag cards to stack or replace. Fill every slot to start."
+            } else {
+                "Auto draw swaps then stacks permanently. Or choose swap and stack manually."
+            },
             "Click a card or drag it to the play pile. Right-click or Shift-click to mark cards.",
             "Click the last matching card or press Enter to play a group.",
             "Match or beat the pile’s top rank. Aces rank highest.",
             "Twos reset. Tens and four equal ranks clear the pile.",
             "Play your hand, then your face-up cards, then hidden cards.",
-            if house { "You may take a nonempty pile or try the stock, even to open or after a clear." }
-                else { "With no legal move, draw blind or take the pile." },
+            if house {
+                "You may take a nonempty pile or try the stock, even to open or after a clear."
+            } else {
+                "With no legal move, draw blind or take the pile."
+            },
             "If a blind card cannot be played, take the pile.",
             if house { "No finish on 2, 10 or ace. A final blind one fails." } else { "" },
             if house { "Straights: 3+ consecutive ranks from 2–9 or J–A. Any suit." } else { "" },
             if house { "The lowest must play; the highest goes on top." } else { "" },
             if house { "Empty stock: the same position three times is a draw." } else { "" },
-        ].iter().enumerate() {
+        ]
+        .iter()
+        .enumerate()
+        {
             if !line.is_empty() {
                 let step = if house { 24. } else { 33. };
                 fonts.regular.label(line, 19).fit(566.).draw(217., 225. + i as f32 * step, MINT);

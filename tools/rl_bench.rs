@@ -28,12 +28,23 @@ fn make(kind: &str, seat: usize, seed: u64) -> Box<dyn Bot + Send> {
 }
 
 #[derive(Default, Clone, Copy)]
-struct Tally { wins: [u64; 2], draws: u64, plies: u64, max_menu: usize, games: u64, pick: [Pickups; 2] }
+struct Tally {
+    wins: [u64; 2],
+    draws: u64,
+    plies: u64,
+    max_menu: usize,
+    games: u64,
+    pick: [Pickups; 2],
+}
 
 /// Pile pickups by one bot: `[stock left, stock empty]`. Voluntary means
 /// another action (a play or a gamble) was legal.
 #[derive(Default, Clone, Copy)]
-struct Pickups { voluntary: [u64; 2], forced: [u64; 2], cards: [u64; 2] }
+struct Pickups {
+    voluntary: [u64; 2],
+    forced: [u64; 2],
+    cards: [u64; 2],
+}
 
 impl Pickups {
     fn add(self, o: Self) -> Self {
@@ -47,42 +58,57 @@ impl Pickups {
 fn duel(a: &str, b: &str, seeds: u64, threads: usize) -> Tally {
     let per = seeds.div_ceil(threads as u64);
     let parts: Vec<Tally> = std::thread::scope(|s| {
-        (0..threads as u64).map(|t| s.spawn(move || {
-            let mut tally = Tally::default();
-            for seed in t * per..((t + 1) * per).min(seeds) {
-                for a_seat in [0, 1] {
-                    let mut g = two_seat_deal(seed, size()).unwrap();
-                    let mut bots = [make(a, a_seat, seed), make(b, 1 - a_seat, seed ^ 0x55)];
-                    if a_seat == 1 { bots.swap(0, 1); }
-                    let mut plies = 0;
-                    while !g.is_finished() && plies < palace::rl::MAX_PLIES {
-                        tally.max_menu = tally.max_menu.max(g.legal_actions().len());
-                        let legal = g.legal_actions();
-                        let (seat, pile, late) = (g.turn, g.pile.len() as u64, usize::from(g.stock.is_empty()));
-                        let action = g.bot_turn_with(bots[seat].as_mut()).unwrap();
-                        if action == palace::bot::Action::PickUp {
-                            let p = &mut tally.pick[usize::from(seat != a_seat)];
-                            if legal.iter().any(|a| *a != palace::bot::Action::PickUp) { p.voluntary[late] += 1 } else { p.forced[late] += 1 }
-                            p.cards[late] += pile;
-                        }
+        (0..threads as u64)
+            .map(|t| {
+                s.spawn(move || {
+                    let mut tally = Tally::default();
+                    for seed in t * per..((t + 1) * per).min(seeds) {
+                        for a_seat in [0, 1] {
+                            let mut g = two_seat_deal(seed, size()).unwrap();
+                            let mut bots = [make(a, a_seat, seed), make(b, 1 - a_seat, seed ^ 0x55)];
+                            if a_seat == 1 {
+                                bots.swap(0, 1);
+                            }
+                            let mut plies = 0;
+                            while !g.is_finished() && plies < palace::rl::MAX_PLIES {
+                                tally.max_menu = tally.max_menu.max(g.legal_actions().len());
+                                let legal = g.legal_actions();
+                                let (seat, pile, late) = (g.turn, g.pile.len() as u64, usize::from(g.stock.is_empty()));
+                                let action = g.bot_turn_with(bots[seat].as_mut()).unwrap();
+                                if action == palace::bot::Action::PickUp {
+                                    let p = &mut tally.pick[usize::from(seat != a_seat)];
+                                    if legal.iter().any(|a| *a != palace::bot::Action::PickUp) {
+                                        p.voluntary[late] += 1
+                                    } else {
+                                        p.forced[late] += 1
+                                    }
+                                    p.cards[late] += pile;
+                                }
 
-                        plies += 1;
+                                plies += 1;
+                            }
+                            tally.plies += u64::from(plies);
+                            tally.games += 1;
+                            match g.winner {
+                                Some(w) => tally.wins[usize::from(w != a_seat)] += 1,
+                                None => tally.draws += 1,
+                            }
+                        }
                     }
-                    tally.plies += u64::from(plies);
-                    tally.games += 1;
-                    match g.winner {
-                        Some(w) => tally.wins[usize::from(w != a_seat)] += 1,
-                        None => tally.draws += 1,
-                    }
-                }
-            }
-            tally
-        })).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect()
+                    tally
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect()
     });
     parts.into_iter().fold(Tally::default(), |x, y| Tally {
         wins: [x.wins[0] + y.wins[0], x.wins[1] + y.wins[1]],
-        draws: x.draws + y.draws, plies: x.plies + y.plies,
-        max_menu: x.max_menu.max(y.max_menu), games: x.games + y.games,
+        draws: x.draws + y.draws,
+        plies: x.plies + y.plies,
+        max_menu: x.max_menu.max(y.max_menu),
+        games: x.games + y.games,
         pick: [x.pick[0].add(y.pick[0]), x.pick[1].add(y.pick[1])],
     })
 }
@@ -96,7 +122,15 @@ fn report(a: &str, b: &str, seeds: u64, threads: usize) {
     let se = (score * (1. - score) / n).sqrt();
     println!(
         "{a:>6} vs {b:<6} {:>7} games {:>9.0} games/s  {a} score {:.3} ±{:.3}  W/L/D {}/{}/{}  plies/game {:.1}  max menu {}",
-        r.games, n / secs, score, 1.96 * se, r.wins[0], r.wins[1], r.draws, r.plies as f64 / n, r.max_menu,
+        r.games,
+        n / secs,
+        score,
+        1.96 * se,
+        r.wins[0],
+        r.wins[1],
+        r.draws,
+        r.plies as f64 / n,
+        r.max_menu,
     );
     for (name, p) in [(a, r.pick[0]), (b, r.pick[1])] {
         let per = |x: u64| x as f64 / n;
@@ -116,8 +150,8 @@ fn main() {
         return;
     }
     let seeds: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(20_000);
-    let threads: usize = args.get(2).and_then(|s| s.parse().ok())
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+    let threads: usize =
+        args.get(2).and_then(|s| s.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
     println!("House, 3 per row, deep opening for both seats, {threads} threads, duplicate deals");
     println!("dims: obs {OBS_DIM}, action {ACT_DIM}, privileged {PRIV_DIM}");
 
@@ -136,16 +170,22 @@ fn main() {
     while t.elapsed().as_secs_f64() < 5. {
         let b = env.observe();
         actions += b.offsets[n] as u64;
-        let picks: Vec<usize> = (0..n).map(|i| {
-            rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
-            (rng % (b.offsets[i + 1] - b.offsets[i]) as u64) as usize
-        }).collect();
+        let picks: Vec<usize> = (0..n)
+            .map(|i| {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                (rng % (b.offsets[i + 1] - b.offsets[i]) as u64) as usize
+            })
+            .collect();
         games += env.step(&picks).iter().filter(|r| r.done).count() as u64;
         steps += n as u64;
     }
     let secs = t.elapsed().as_secs_f64();
     println!(
         "VecEnv self-play (random picks, n={n}): {:.0} decisions/s, {:.0} games/s, {:.1} legal actions/decision",
-        steps as f64 / secs, games as f64 / secs, actions as f64 / steps as f64,
+        steps as f64 / secs,
+        games as f64 / secs,
+        actions as f64 / steps as f64,
     );
 }

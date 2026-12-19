@@ -55,11 +55,17 @@ struct Linear {
 impl Linear {
     fn apply(&self, x: &[f32], relu: bool) -> Vec<f32> {
         debug_assert_eq!(x.len(), self.inp);
-        (0..self.out).map(|o| {
-            let row = &self.weight[o * self.inp..(o + 1) * self.inp];
-            let v = row.iter().zip(x).map(|(w, x)| w * x).sum::<f32>() + self.bias[o];
-            if relu { v.max(0.) } else { v }
-        }).collect()
+        (0..self.out)
+            .map(|o| {
+                let row = &self.weight[o * self.inp..(o + 1) * self.inp];
+                let v = row.iter().zip(x).map(|(w, x)| w * x).sum::<f32>() + self.bias[o];
+                if relu {
+                    v.max(0.)
+                } else {
+                    v
+                }
+            })
+            .collect()
     }
 }
 
@@ -96,18 +102,22 @@ impl Network {
             Some(body) => (body, false),
             None => (bytes.strip_prefix(b"PALNET2\0")?, true),
         };
-        let u32_at = |i: usize| -> Option<usize> {
-            Some(u32::from_le_bytes(body.get(i * 4..i * 4 + 4)?.try_into().ok()?) as usize)
-        };
+        let u32_at = |i: usize| -> Option<usize> { Some(u32::from_le_bytes(body.get(i * 4..i * 4 + 4)?.try_into().ok()?) as usize) };
         let (hidden, layers, obs, act) = (u32_at(0)?, u32_at(1)?, u32_at(2)?, u32_at(3)?);
-        if obs != OBS_DIM || act != ACT_DIM || hidden == 0 || layers == 0 { return None; }
+        if obs != OBS_DIM || act != ACT_DIM || hidden == 0 || layers == 0 {
+            return None;
+        }
         let data = body.get(16..)?;
         let mut floats: Box<dyn Iterator<Item = f32>> = if half {
-            if data.len() % 2 != 0 { return None; }
-            Box::new(data.chunks_exact(2).map(|c| f16_to_f32(u16::from_le_bytes([c[0], c[1]]))))
+            if data.len() % 2 != 0 {
+                return None;
+            }
+            Box::new(data.as_chunks::<2>().0.iter().map(|c| f16_to_f32(u16::from_le_bytes([c[0], c[1]]))))
         } else {
-            if data.len() % 4 != 0 { return None; }
-            Box::new(data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])))
+            if data.len() % 4 != 0 {
+                return None;
+            }
+            Box::new(data.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])))
         };
         let mut take = |inp: usize, out: usize| -> Option<Linear> {
             let weight: Vec<f32> = floats.by_ref().take(inp * out).collect();
@@ -120,7 +130,9 @@ impl Network {
         let state = tower(obs, &mut take)?;
         let action = tower(act, &mut take)?;
         let action_out = take(hidden, hidden + 1)?;
-        if floats.next().is_some() { return None; }
+        if floats.next().is_some() {
+            return None;
+        }
         Some(Self { hidden, state, action, action_out })
     }
 
@@ -135,11 +147,14 @@ impl Network {
         let s = Self::embed(&self.state, &obs);
         let scale = (self.hidden as f32).sqrt();
         let mut feat = [0f32; ACT_DIM];
-        view.legal_actions.iter().map(|a| {
-            encode_action(view, a, &mut feat);
-            let e = self.action_out.apply(&Self::embed(&self.action, &feat), false);
-            e[..self.hidden].iter().zip(&s).map(|(a, b)| a * b).sum::<f32>() / scale + e[self.hidden]
-        }).collect()
+        view.legal_actions
+            .iter()
+            .map(|a| {
+                encode_action(view, a, &mut feat);
+                let e = self.action_out.apply(&Self::embed(&self.action, &feat), false);
+                e[..self.hidden].iter().zip(&s).map(|(a, b)| a * b).sum::<f32>() / scale + e[self.hidden]
+            })
+            .collect()
     }
 }
 
@@ -160,12 +175,12 @@ impl SetupNet {
 
     fn parse(bytes: &[u8]) -> Option<Self> {
         let body = bytes.strip_prefix(b"PALSET1\0")?;
-        let u32_at = |i: usize| -> Option<usize> {
-            Some(u32::from_le_bytes(body.get(i * 4..i * 4 + 4)?.try_into().ok()?) as usize)
-        };
+        let u32_at = |i: usize| -> Option<usize> { Some(u32::from_le_bytes(body.get(i * 4..i * 4 + 4)?.try_into().ok()?) as usize) };
         let (hidden, layers, dim) = (u32_at(0)?, u32_at(1)?, u32_at(2)?);
-        if dim != crate::rl::SETUP_DIM || hidden == 0 || layers == 0 { return None; }
-        let mut floats = body.get(12..)?.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+        if dim != crate::rl::SETUP_DIM || hidden == 0 || layers == 0 {
+            return None;
+        }
+        let mut floats = body.get(12..)?.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
         let mut take = |inp: usize, out: usize| -> Option<Linear> {
             let weight: Vec<f32> = floats.by_ref().take(inp * out).collect();
             let bias: Vec<f32> = floats.by_ref().take(out).collect();
@@ -173,7 +188,9 @@ impl SetupNet {
         };
         let hidden_layers = (0..layers).map(|i| take(if i == 0 { dim } else { hidden }, hidden)).collect::<Option<Vec<_>>>()?;
         let out = take(hidden, 1)?;
-        if floats.next().is_some() { return None; }
+        if floats.next().is_some() {
+            return None;
+        }
         Some(Self { layers: hidden_layers, out })
     }
 
@@ -217,7 +234,9 @@ impl NeuralBot {
 
 impl Bot for NeuralBot {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
-        if view.legal_actions.len() <= 1 { return view.legal_actions.first().cloned(); }
+        if view.legal_actions.len() <= 1 {
+            return view.legal_actions.first().cloned();
+        }
         let logits = self.net.logits(view);
         let mut obs = [0f32; OBS_DIM];
         encode_observation(view, &mut obs);
@@ -228,8 +247,16 @@ impl Bot for NeuralBot {
             let top = logits[best];
             let weights: Vec<f32> = logits.iter().map(|l| (l - top).exp()).collect();
             let mut r = self.uniform() * weights.iter().sum::<f32>();
-            weights.iter().position(|w| { r -= w; r <= 0. }).unwrap_or(best)
-        } else { best };
+            weights
+                .iter()
+                .position(|w| {
+                    r -= w;
+                    r <= 0.
+                })
+                .unwrap_or(best)
+        } else {
+            best
+        };
         view.legal_actions.get(pick).cloned()
     }
 }
@@ -237,19 +264,29 @@ impl Bot for NeuralBot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{hard_bot::{two_seat_deal, HardBot}, DealSize};
+    use crate::{
+        hard_bot::{two_seat_deal, HardBot},
+        DealSize,
+    };
 
     fn tiny() -> Network {
         let (h, layers) = (8usize, 2usize);
         let mut bytes = b"PALNET1\0".to_vec();
-        for v in [h, layers, OBS_DIM, ACT_DIM] { bytes.extend((v as u32).to_le_bytes()); }
+        for v in [h, layers, OBS_DIM, ACT_DIM] {
+            bytes.extend((v as u32).to_le_bytes());
+        }
         let mut n = 0u32;
-        let mut push = |count: usize, bytes: &mut Vec<u8>| for _ in 0..count {
-            n = n.wrapping_mul(1_103_515_245).wrapping_add(12345);
-            bytes.extend((((n >> 16) % 200) as f32 / 1000. - 0.1).to_le_bytes());
+        let mut push = |count: usize, bytes: &mut Vec<u8>| {
+            for _ in 0..count {
+                n = n.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                bytes.extend((((n >> 16) % 200) as f32 / 1000. - 0.1).to_le_bytes());
+            }
         };
         for first in [OBS_DIM, ACT_DIM] {
-            for i in 0..layers { let inp = if i == 0 { first } else { h }; push(inp * h + h, &mut bytes); }
+            for i in 0..layers {
+                let inp = if i == 0 { first } else { h };
+                push(inp * h + h, &mut bytes);
+            }
         }
         push(h * (h + 1) + h + 1, &mut bytes);
         Network::parse(&bytes).expect("valid tiny network")
@@ -259,7 +296,9 @@ mod tests {
     fn rejects_truncated_or_foreign_files() {
         assert!(Network::parse(b"nope").is_none());
         let mut bytes = b"PALNET1\0".to_vec();
-        for v in [8u32, 2, OBS_DIM as u32, ACT_DIM as u32] { bytes.extend(v.to_le_bytes()); }
+        for v in [8u32, 2, OBS_DIM as u32, ACT_DIM as u32] {
+            bytes.extend(v.to_le_bytes());
+        }
         assert!(Network::parse(&bytes).is_none());
     }
 
@@ -271,7 +310,11 @@ mod tests {
             let mut medium = HardBot::medium_for_seat(1);
             let mut plies = 0;
             while !game.is_finished() && plies < 2000 {
-                if game.turn == 0 { game.bot_turn_with(&mut net).unwrap(); } else { game.bot_turn_with(&mut medium).unwrap(); }
+                if game.turn == 0 {
+                    game.bot_turn_with(&mut net).unwrap();
+                } else {
+                    game.bot_turn_with(&mut medium).unwrap();
+                }
                 plies += 1;
             }
         }
@@ -279,7 +322,16 @@ mod tests {
 
     #[test]
     fn converts_half_precision() {
-        for (h, f) in [(0x0000u16, 0.), (0x3c00, 1.), (0xc000, -2.), (0x3555, 0.333_251_95), (0x7bff, 65504.), (0x0001, 5.960_464_5e-8), (0x03ff, 6.097_555e-5), (0x8400, -6.103_515_6e-5)] {
+        for (h, f) in [
+            (0x0000u16, 0.),
+            (0x3c00, 1.),
+            (0xc000, -2.),
+            (0x3555, 0.333_251_95),
+            (0x7bff, 65504.),
+            (0x0001, 5.960_464_5e-8),
+            (0x03ff, 6.097_555e-5),
+            (0x8400, -6.103_515_6e-5),
+        ] {
             assert_eq!(f16_to_f32(h), f, "{h:#06x}");
         }
         assert_eq!(f16_to_f32(0x7c00), f32::INFINITY);
@@ -297,7 +349,11 @@ mod tests {
             let mut medium = HardBot::medium_for_seat(1);
             let mut plies = 0;
             while !game.is_finished() && plies < 2000 {
-                if game.turn == 0 { game.bot_turn_with(&mut bot).unwrap(); } else { game.bot_turn_with(&mut medium).unwrap(); }
+                if game.turn == 0 {
+                    game.bot_turn_with(&mut bot).unwrap();
+                } else {
+                    game.bot_turn_with(&mut medium).unwrap();
+                }
                 plies += 1;
             }
             wins += usize::from(game.winner == Some(0));

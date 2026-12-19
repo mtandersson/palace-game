@@ -42,9 +42,12 @@ impl Table {
         let t = self;
         if t.new_game.is_some() {
             return Controls {
-                can_interact: false, mine: false,
+                can_interact: false,
+                mine: false,
                 play: Button { label: "Deal cards", enabled: false },
-                take: None, standard_draw: None, stock: false,
+                take: None,
+                standard_draw: None,
+                stock: false,
             };
         }
         let house = t.game.rules() == RuleSet::House;
@@ -58,26 +61,34 @@ impl Table {
         let stock = input && t.can_gamble();
         let selection_ok = !t.selected.is_empty() && t.game.selected_top(&t.selected).is_some();
         let run = !t.selected.is_empty() && t.game.can_mark_run(&t.selected);
-        let play_text = if resolving { "Playing…" }
-            else if t.game.setup { "Start game" } else if passing { "Pass" } else if hidden_turn { "Reveal card" }
-            else if t.selected.is_empty() && stock { "Draw blind" }
-            else if run && !selection_ok { "Add to run" }
-            else if run && t.selected.len() >= 3 { "Play straight" } else { "Play selected" };
-        let playable = input && (!t.game.setup || t.game.setup_ready()) && (t.game.setup || passing || hidden_turn || selection_ok
-            || (t.selected.is_empty() && stock));
+        let play_text = if resolving {
+            "Playing…"
+        } else if t.game.setup {
+            "Start game"
+        } else if passing {
+            "Pass"
+        } else if hidden_turn {
+            "Reveal card"
+        } else if t.selected.is_empty() && stock {
+            "Draw blind"
+        } else if run && !selection_ok {
+            "Add to run"
+        } else if run && t.selected.len() >= 3 {
+            "Play straight"
+        } else {
+            "Play selected"
+        };
+        let playable = input
+            && (!t.game.setup || t.game.setup_ready())
+            && (t.game.setup || passing || hidden_turn || selection_ok || (t.selected.is_empty() && stock));
         let take = if !t.game.setup {
             Some(Button { label: "Pick up pile", enabled: input && t.game.can_pickup() })
         } else if house {
             Some(Button { label: "Auto draw", enabled: input })
         } else {
-            Some(Button {
-                label: if t.stacking { "Mode: stack" } else { "Mode: swap" },
-                enabled: input && t.can_change_mode(),
-            })
+            Some(Button { label: if t.stacking { "Mode: stack" } else { "Mode: swap" }, enabled: input && t.can_change_mode() })
         };
-        let standard_draw = (t.game.setup && !house).then_some(Button {
-            label: "Auto draw", enabled: input,
-        });
+        let standard_draw = (t.game.setup && !house).then_some(Button { label: "Auto draw", enabled: input });
         Controls { can_interact, mine, stock, standard_draw, play: Button { label: play_text, enabled: playable }, take }
     }
 
@@ -92,15 +103,16 @@ impl Table {
             t.open_new_game(true);
             return;
         }
-        if click || right_click { t.keyboard_nav = false; }
+        if click || right_click {
+            t.keyboard_nav = false;
+        }
 
         t.advance_motion(now);
         let cancel_play = (right_click || keys.cancel) && t.play_grab.take().is_some();
         if click || keys.help || keys.motion || keys.confirm || keys.pickup || keys.mark {
             t.play_grab = None;
         }
-        if click || right_click || keys.cancel || keys.help
-            || keys.motion || keys.confirm {
+        if click || right_click || keys.cancel || keys.help || keys.motion || keys.confirm {
             t.grab = None;
         }
         if keys.motion {
@@ -113,12 +125,16 @@ impl Table {
             t.setup_open_moves.clear();
             t.pile_clear = None;
             t.refills.clear();
-            if t.reduced_motion { t.advance_auto_draw(now); }
+            if t.reduced_motion {
+                t.advance_auto_draw(now);
+            }
             t.message = if t.reduced_motion && t.game.setup {
-                super::bot_setup::summary(&t.game, t.hard_setup.as_ref())
-                    .unwrap_or_else(|| "Reduced motion is on.".into())
-            } else if t.reduced_motion { "Reduced motion is on.".into() }
-            else { "Animations are on.".into() };
+                super::bot_setup::summary(&t.game, t.hard_setup.as_ref()).unwrap_or_else(|| "Reduced motion is on.".into())
+            } else if t.reduced_motion {
+                "Reduced motion is on.".into()
+            } else {
+                "Animations are on.".into()
+            };
         }
         if keys.help || (!t.help && click && HELP.contains(m)) {
             t.help = !t.help;
@@ -126,13 +142,13 @@ impl Table {
             t.help = false;
         } else if !t.help && click && COUNTING.contains(m) {
             t.counting = !t.counting;
-        } else if !t.help && t.can_change_rules() && click
-            && (STANDARD.contains(m) || HOUSE.contains(m))
-        {
+        } else if !t.help && t.can_change_rules() && click && (STANDARD.contains(m) || HOUSE.contains(m)) {
             let rules = if HOUSE.contains(m) { RuleSet::House } else { RuleSet::Standard };
             t.choose_rules(rules, now);
         } else if t.controls(now).can_interact {
-            if keys.cancel && !cancel_play { t.selected.clear(); }
+            if keys.cancel && !cancel_play {
+                t.selected.clear();
+            }
             let zone = t.game.zone();
             let controls = t.controls(now);
             // Enter also explains a partial straight, unlike a disabled button.
@@ -140,8 +156,7 @@ impl Table {
                 t.play(None, now);
             } else if click && AUTO_DRAW.contains(m) && controls.standard_draw.is_some_and(|b| b.enabled) {
                 t.auto_draw(now);
-            } else if controls.take.is_some_and(|button| button.enabled)
-                && ((click && TAKE.contains(m)) || (!t.game.setup && keys.pickup))
+            } else if controls.take.is_some_and(|button| button.enabled) && ((click && TAKE.contains(m)) || (!t.game.setup && keys.pickup))
             {
                 if !t.game.setup {
                     t.pickup(now);
@@ -152,23 +167,34 @@ impl Table {
                     t.selected.clear();
                     t.message = if t.stacking {
                         "Drag a hand card onto any matching face-up card."
-                    } else { "Drag a hand card onto one of your face-up cards." }.into();
+                    } else {
+                        "Drag a hand card onto one of your face-up cards."
+                    }
+                    .into();
                 }
             } else if t.game.setup {
-                t.setup_pointer(m, click, keys.down,
-                    keys.release, now);
+                t.setup_pointer(m, click, keys.down, keys.release, now);
             } else {
                 let order = t.display_order(0, zone);
-                if !order.is_empty() && keys.right { t.keyboard_nav = true; t.focus = (t.focus + 1) % order.len(); }
-                if !order.is_empty() && keys.left { t.keyboard_nav = true; t.focus = (t.focus + order.len() - 1) % order.len(); }
+                if !order.is_empty() && keys.right {
+                    t.keyboard_nav = true;
+                    t.focus = (t.focus + 1) % order.len();
+                }
+                if !order.is_empty() && keys.left {
+                    t.keyboard_nav = true;
+                    t.focus = (t.focus + order.len() - 1) % order.len();
+                }
                 if cancel_play {
                     // Esc or right-click cancels the gesture without changing marks.
                 } else if right_click || (click && zone != Zone::Hidden && keys.shift) {
                     t.click_in_play(m, true, now);
                 } else if keys.mark && !order.is_empty() {
                     let i = order[t.focus.min(order.len() - 1)];
-                    if matches!(zone, Zone::Hidden) { t.play(Some(i), now); }
-                    else { t.choose(i); }
+                    if matches!(zone, Zone::Hidden) {
+                        t.play(Some(i), now);
+                    } else {
+                        t.choose(i);
+                    }
                 } else {
                     t.play_pointer(m, click, keys.down, keys.release, now);
                 }
@@ -192,7 +218,9 @@ mod tests {
 
     struct Fixed(Action);
     impl Bot for Fixed {
-        fn choose(&mut self, _: &Observation) -> Option<Action> { Some(self.0.clone()) }
+        fn choose(&mut self, _: &Observation) -> Option<Action> {
+            Some(self.0.clone())
+        }
     }
 
     fn house() -> Table {
@@ -318,7 +346,9 @@ mod tests {
             let mut returns = 0;
             let mut draws = 0;
             for frame in 1..100 {
-                if t.auto_draw_run.is_none() { break; }
+                if t.auto_draw_run.is_none() {
+                    break;
+                }
                 let now = 10. + frame as f64;
                 assert!(!t.controls(now).play.enabled);
                 assert!(!t.can_change_rules());
@@ -332,7 +362,9 @@ mod tests {
             assert_eq!(returns > 0, rules == RuleSet::House);
             assert_eq!(t.game.stock, expected.stock);
             assert_eq!(t.game.players[0].hand, expected.players[0].hand);
-            for i in 0..2 { assert_eq!(t.game.players[i].open, expected.players[i].open); }
+            for i in 0..2 {
+                assert_eq!(t.game.players[i].open, expected.players[i].open);
+            }
         }
     }
 
@@ -340,9 +372,7 @@ mod tests {
     fn auto_draw_requires_manual_placement_and_help_blocks_start() {
         let mut t = house();
         assert_eq!(t.controls(1.).take.unwrap().label, "Auto draw");
-        let hit = |r: macroquad::prelude::Rect| Input {
-            pointer: vec2(r.x + 5., r.y + 5.), click: true, ..Input::default()
-        };
+        let hit = |r: macroquad::prelude::Rect| Input { pointer: vec2(r.x + 5., r.y + 5.), click: true, ..Input::default() };
         t.step(hit(TAKE), 1.);
         assert!(!t.stacking);
         assert!(t.auto_draw_run.is_some());
