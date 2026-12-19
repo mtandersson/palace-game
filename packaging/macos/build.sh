@@ -15,7 +15,7 @@ contents="$app/Contents"
 mkdir -p "$contents"/{MacOS,Frameworks,Resources/fonts} dist
 ditto "$sdk/Sparkle.framework" "$contents/Frameworks/Sparkle.framework"
 cp target/release/palace "$contents/MacOS/Palace"
-cp LICENSE "$contents/Resources/"
+cp LICENSE packaging/macos/Palace.icns "$contents/Resources/"
 cp "$sdk/LICENSE" "$contents/Resources/Sparkle-LICENSE"
 cp assets/fonts/{LICENSE.txt,README.md} "$contents/Resources/fonts/"
 python3 packaging/macos/plist.py "$contents/Info.plist"
