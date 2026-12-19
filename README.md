@@ -18,8 +18,8 @@ separate setting. **Cancel** returns to the current game without redealing.
 
 ## Install on macOS
 
-Download `Palace-macOS-ARM64.zip` from [GitHub Releases](https://github.com/mtandersson/palace-game/releases)
-on Apple Silicon with macOS 12 or later. Extract it and move `Palace.app` to
+Download `Palace-macOS-ARM64.dmg` from [GitHub Releases](https://github.com/mtandersson/palace-game/releases)
+on Apple Silicon with macOS 12 or later. Open it and drag `Palace.app` to
 Applications. The app is ad-hoc signed and has not been notarized by Apple.
 Gatekeeper may block the first launch.
 
@@ -221,11 +221,11 @@ PR with the proposed Rust version and `CHANGELOG.md`. Follow the
 
 Review the version, player-facing notes and breaking changes before merging.
 Merging the release PR creates a `vX.Y.Z` tag and publishes the GitHub Release.
-The release workflow then builds and attaches a Linux tar archive, a macOS app ZIP,
-a Windows ZIP, a Flatpak and an AppImage. Check the upload job before announcing
+The release workflow then builds and attaches a Linux tar archive, a macOS DMG and
+app ZIP, a Windows ZIP, a Flatpak and an AppImage. Check the upload job before announcing
 the release. Keep the Actions secret `SPARKLE_PRIVATE_KEY` paired with
 `packaging/macos/public-key.txt`. Replacing the key without a migration plan
-can break updates for installed copies. The upload job signs the ZIP and
+can break updates for installed copies. The upload job signs the macOS ZIP, which Sparkle uses for updates, and
 publishes `appcast.xml` after the packages.
 
 ## License
