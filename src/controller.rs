@@ -46,6 +46,16 @@ fn compact_card(value: Card) -> String {
     value.to_string()
 }
 
+/// Names every card of a public play, and the card it was played on, so a
+/// group or straight is not mistaken for its top card alone.
+fn describe_play(cards: &[Card], on: Option<Card>) -> String {
+    let what = tooltip::play_summary(cards);
+    match on {
+        Some(top) => format!("{what} on {}", compact_card(top)),
+        None => what,
+    }
+}
+
 struct Flight {
     from: Vec2,
     to: Vec2,
@@ -826,7 +836,14 @@ impl Table {
                 if let Some((count, top)) = pickup {
                     self.animate_bot_pickup(count, top, false);
                 }
-                self.message = "The computer picked up the pile.".into();
+                // House allows taking the pile at will. Say so without
+                // revealing whether the computer had a playable card.
+                self.message = match pickup {
+                    Some((count, _)) if self.game.rules() == RuleSet::House =>
+                        format!("The computer chose to pick up the pile ({count} cards). House rules allow it any time."),
+                    Some((count, _)) => format!("The computer picked up the pile ({count} cards)."),
+                    None => "The computer picked up the pile.".into(),
+                };
             }
             Action::Gamble | Action::RevealBlind { .. } | Action::Play { .. } => {
                 let value = self.game.last_card;
@@ -860,11 +877,20 @@ impl Table {
                 if let Some((count, top)) = pickup {
                     self.animate_bot_pickup(count, top, true);
                 }
+                let source = if action == Action::Gamble { "tried the top stock card" } else { "revealed a hidden card" };
+                let on = |top: Option<Card>| top.map(|t| format!(" on {}", compact_card(t))).unwrap_or_default();
+                let played = self.game.last_public_play();
                 self.message = match value {
-                    Some(c) if pickup.is_some() => format!("The computer revealed {} and picked up the pile.", compact_card(c)),
-                    Some(c) if self.game.pile.is_empty() => format!("The computer played {} and cleared the pile.", compact_card(c)),
-                    Some(c) if blind => format!("The computer revealed {}.", compact_card(c)),
-                    Some(c) => format!("The computer played {}.", compact_card(c)),
+                    Some(c) if pickup.is_some() => format!(
+                        "The computer {source}: {}{}. It failed, so it picked up the pile.", compact_card(c), on(old_top)),
+                    Some(c) if blind && self.game.pile.is_empty() => format!(
+                        "The computer {source}: {}{} and cleared the pile.", compact_card(c), on(old_top)),
+                    Some(c) if blind => format!("The computer {source}: {}{}.", compact_card(c), on(old_top)),
+                    Some(c) => {
+                        let cards = if played.is_empty() { std::slice::from_ref(&c) } else { played };
+                        let cleared = if self.game.pile.is_empty() { " and cleared the pile" } else { "" };
+                        format!("The computer played {}{cleared}.", describe_play(cards, old_top))
+                    }
                     None => "The computer played a move.".into(),
                 };
             }
@@ -1678,5 +1704,20 @@ mod stock_relead_ui_tests {
         play(&mut other, 0, 7.);
         assert_eq!(other.game.pile, [card(3)]);
         assert_eq!(other.game.players[0].hand, [card(4), card(5), card(7)]);
+    }
+}
+
+#[cfg(test)]
+mod bot_message_tests {
+    use super::*;
+
+    fn c(rank: u8, suit: u8) -> Card { Card::try_from((rank, suit)).unwrap() }
+
+    #[test]
+    fn names_every_card_of_a_group_or_straight_and_what_it_beat() {
+        let ace = c(14, 0);
+        assert_eq!(describe_play(&[c(7, 1)], Some(c(5, 2))), format!("{} on {}", c(7, 1), c(5, 2)));
+        assert_eq!(describe_play(&[c(7, 1), c(7, 2)], None), "two 7s");
+        assert_eq!(describe_play(&[c(2, 0), c(3, 1), c(4, 2)], Some(ace)), format!("the straight 2\u{2013}4 on {ace}"));
     }
 }

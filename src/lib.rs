@@ -281,6 +281,11 @@ impl Game {
         }
     }
 
+    /// Every public event still remembered, oldest first.
+    pub fn public_history(&self) -> impl DoubleEndedIterator<Item = &bot::PublicEvent> {
+        self.history.iter()
+    }
+
     /// The latest pickup is public, including the failed reveal on top.
     /// No information about the recipient's other cards is exposed.
     pub fn last_public_pickup(&self, recipient: usize) -> Option<(usize, Card)> {

@@ -1,7 +1,7 @@
 //! Native paint pass. All cards, legal controls and tooltip data are
 //! projected before drawing. No access to the session, engine, or input.
 use crate::controller::new_game::{size_rect, CANCEL, DEAL, PICK_EASY, PICK_HARD, PICK_HOUSE, PICK_MEDIUM, PICK_NEURAL, PICK_STANDARD};
-use crate::controller::view::{Frame, Marker, Ranks, Sweep, Tooltip};
+use crate::controller::view::{Frame, Marker, PileGroup, Ranks, Sweep, Tooltip};
 use crate::controller::{Difficulty, NewGame};
 use crate::{
     box_rect, ease, motion, Deck, Fonts, BELT, BG, CH, CLEARED, CLOSE, COUNTING,
@@ -236,6 +236,60 @@ fn draw_count_tooltip(fonts: &Fonts, data: &Tooltip, m: Vec2) {
     }
 }
 
+/// The top half of a card at any width: enough to read its corner index.
+fn half_card(deck: &Deck, r: Rect, value: Card) {
+    rounded(Rect::new(r.x + 1., r.y + 2., r.w, r.h), 4., Color::new(0.02, 0.10, 0.07, 0.6));
+    card_surface(r, IVORY);
+    deck.draw_top(Rect::new(r.x + 1., r.y + 1., r.w - 2., r.h - 1.5), Some(value), true, 0.5);
+}
+
+/// The current pile by move, top move first, beside the pointer and
+/// opposite the count tooltip.
+fn draw_pile_moves(fonts: &Fonts, deck: &Deck, groups: &[PileGroup], whole: bool, m: Vec2) {
+    // Half of a 50-wide card (cards are 1.4 times as tall as wide).
+    const MINI: Vec2 = vec2(50., 35.);
+    const STEP: f32 = 27.; // Leaves each card's corner index visible.
+    const ROW: f32 = 44.;
+    let total: usize = groups.iter().map(|g| g.cards.len()).sum();
+    let w = 360.;
+    let fits = (((H - 16. - 62.) / ROW) as usize).max(1);
+    let (shown, hidden) = if groups.len() > fits { (fits - 1, &groups[fits - 1..]) } else { (groups.len(), &groups[..0]) };
+    let extra = if hidden.is_empty() { 0. } else { 26. };
+    let h = 62. + shown as f32 * ROW + extra;
+    let x = if m.x - w - 14. >= 8. { m.x - w - 14. } else { (m.x + 14.).min(W - w - 8.) };
+    let y = (m.y - h / 2.).clamp(8., H - h - 8.);
+    rounded(Rect::new(x + 2., y + 3., w, h), 10., BG);
+    rounded(Rect::new(x, y, w, h), 10., BELT);
+    let (title, subtitle) = if whole {
+        (format!("In the pile ({total} card{})", if total == 1 { "" } else { "s" }), "Top move first")
+    } else {
+        ("Latest move".to_owned(), "Card counting shows the whole pile")
+    };
+    fonts.bold.label(&title, 19).draw(x + 17., y + 28., GOLD);
+    fonts.regular.label(subtitle, 14).draw(x + 17., y + 48., MINT);
+    for (i, group) in groups[..shown].iter().enumerate() {
+        let top = y + 58. + i as f32 * ROW;
+        if i % 2 == 0 { draw_rectangle(x + 10., top, w - 20., ROW - 2., FELT); }
+        let color = match group.who { "You" => MINT, "Computer" => GOLD, _ => PAPER_DIM };
+        let (label, note) = if group.note.is_empty() { (top + 26., 0.) } else { (top + 18., top + 34.) };
+        fonts.bold.label(group.who, 15).draw(x + 17., label, color);
+        if !group.note.is_empty() {
+            fonts.regular.label(group.note, 12).fit(80.).draw(x + 17., note, MINT);
+        }
+        // Bottom card first, so the top of the move lies rightmost and uppermost.
+        let room = w - 120.;
+        let step = if group.cards.len() > 1 { STEP.min((room - MINI.x) / (group.cards.len() - 1) as f32) } else { 0. };
+        for (j, &value) in group.cards.iter().enumerate() {
+            half_card(deck, Rect::new(x + 104. + j as f32 * step, top + 4., MINI.x, MINI.y), value);
+        }
+    }
+    if !hidden.is_empty() {
+        let cards: usize = hidden.iter().map(|g| g.cards.len()).sum();
+        let text = format!("+ {} earlier moves ({cards} cards)", hidden.len());
+        fonts.regular.label(&text, 14).draw(x + 17., y + h - 12., MINT);
+    }
+}
+
 fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
     rounded(Rect::new(164., 104., 672., 514.), 22., LINE);
     rounded(Rect::new(166., 106., 668., 510.), 21., BELT);
@@ -387,8 +441,9 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
         for &(at, face) in &drag.cards {
             card(deck, at, face, true, true, CW);
         }
-    } else if let Some(data) = &t.tooltip {
-        draw_count_tooltip(fonts, data, m);
+    } else {
+        if let Some(data) = &t.tooltip { draw_count_tooltip(fonts, data, m); }
+        if let Some((groups, whole)) = &t.pile_moves { draw_pile_moves(fonts, deck, groups, *whole, m); }
     }
     if t.help {
         draw_rectangle(-W, -H, 3. * W, 3. * H, Color::new(0.03, 0.08, 0.06, 0.82));

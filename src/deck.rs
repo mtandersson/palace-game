@@ -42,9 +42,15 @@ impl Deck {
     }
 
     pub fn draw(&self, rect: Rect, face: Option<Card>, bright: bool) {
+        self.draw_top(rect, face, bright, 1.);
+    }
+
+    /// Draw only the top `portion` of the card into `rect`, where the corner
+    /// index sits. `rect` holds just that part.
+    pub fn draw_top(&self, rect: Rect, face: Option<Card>, bright: bool, portion: f32) {
         // Use the physical height, not width: a flipping card gets narrower.
         let scale = (screen_width() / super::W).min(screen_height() / super::H);
-        let (texture, width) = if rect.h * scale * screen_dpi_scale() <= 132. {
+        let (texture, width) = if rect.h / portion * scale * screen_dpi_scale() <= 132. {
             (&self.small, 70.)
         } else {
             (&self.large, 200.)
@@ -55,7 +61,11 @@ impl Deck {
             rect.y,
             if bright { WHITE } else { Color::new(0.86, 0.88, 0.85, 1.) },
             DrawTextureParams {
-                source: Some(source(index(face), width)),
+                source: Some({
+                    let mut part = source(index(face), width);
+                    part.h *= portion;
+                    part
+                }),
                 dest_size: Some(vec2(rect.w, rect.h)),
                 ..Default::default()
             },

@@ -1,7 +1,7 @@
 //! Immutable, observer-safe display projection. No draw calls, polling or
 //! rule mutations; never forward a Game, a private slot, or a pending reveal.
 use super::{input::Controls, tooltip::CountHover, Difficulty, Flight, NewGame, PileClear, Table, row};
-pub(crate) use super::tooltip::{Tooltip, Ranks};
+pub(crate) use super::tooltip::{PileGroup, Tooltip, Ranks};
 use crate::{box_rect, motion, CLEARED, CW, PILE, STOCK};
 use macroquad::prelude::{vec2, Rect, Vec2};
 use palace::{Card, DrawReason, RuleSet, Zone};
@@ -34,6 +34,9 @@ pub(crate) struct Frame<'a> {
     pub outcome: Option<(usize, f32)>,
     pub drag: Option<DragView>,
     pub tooltip: Option<Tooltip>,
+    /// The current pile by move, top move first, while hovering over it,
+    /// and whether that is the whole pile (card counting) or the top move.
+    pub pile_moves: Option<(Vec<PileGroup>, bool)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -243,6 +246,16 @@ impl Table {
         let tooltip = if let (false, Some(k), Some(target)) = (dragging, &knowledge, hover) {
             Tooltip::project(target, k, t.game.gamble_outcomes(0))
         } else { None };
+        // Wait until the move in flight lands, so the list never reveals it early.
+        let pile_moves = (!dragging && !t.game.setup && !t.help && !t.in_motion(now)
+            && box_rect(PILE).contains(m))
+            .then(|| {
+                let mut groups = super::tooltip::pile_groups(&t.game.pile, t.game.public_history());
+                // Buried cards are a memory aid: only card counting shows them.
+                if !t.counting { groups.truncate(1); }
+                (groups, t.counting)
+            })
+            .filter(|(groups, _)| !groups.is_empty());
 
         // Do not announce a result while the decisive card is still face down or in flight.
         let resolving = !t.game.setup && t.in_motion(now);
@@ -361,6 +374,7 @@ impl Table {
             outcome: if t.help { None } else { t.outcome.progress(now) },
             drag: drag_view,
             tooltip,
+            pile_moves,
         }
     }
 }
@@ -370,6 +384,26 @@ mod tests {
     use super::*;
     use crate::controller::Input;
     use palace::DealSize;
+
+    #[test]
+    fn pile_hover_lists_buried_moves_only_with_card_counting() {
+        let mut table = Table::from_seed(0., true, RuleSet::House, DealSize::new(3).unwrap(), 10);
+        table.step(Input { confirm: true, ..Input::default() }, 5.);
+        let over_pile = PILE + vec2(CW / 2., 20.);
+        let moves = |table: &Table| table.frame(over_pile, 100.).pile_moves
+            .map(|(groups, whole)| (groups.len(), groups.iter().map(|g| g.cards.len()).sum::<usize>(), whole));
+        // Play until the pile holds at least two moves.
+        for _ in 0..200 {
+            table.counting = true;
+            if moves(&table).is_some_and(|(n, _, _)| n >= 2) { break; }
+            assert!(table.game.bot_turn());
+        }
+        let (n, cards, whole) = moves(&table).expect("pile panel while hovering");
+        assert!(n >= 2 && whole);
+        assert_eq!(cards, table.game.pile.len());
+        table.counting = false;
+        assert_eq!(moves(&table).map(|(n, _, whole)| (n, whole)), Some((1, false)));
+    }
 
     #[test]
     fn repeated_position_draw_waits_for_the_pickup_and_resets_on_redeal() {
