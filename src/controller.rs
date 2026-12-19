@@ -901,7 +901,7 @@ impl Table {
         if played {
             let value = self.game.last_card;
             let taken =
-                (hidden || gambling) && self.game.pile.is_empty() && self.game.turn != 0 && self.game.players[0].hand.len() >= before + 1;
+                (hidden || gambling) && self.game.pile.is_empty() && self.game.turn != 0 && self.game.players[0].hand.len() > before;
             self.animate(from, PILE, value, hidden || gambling, now, counting);
             if !gambling {
                 self.queue_refills(0, old_stock);

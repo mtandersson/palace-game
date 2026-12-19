@@ -53,11 +53,11 @@ fn validate_batch(body: &[u8]) -> io::Result<()> {
 // cards. The joint format concatenates them and records their widths in
 // the key's shape. Card ranks, scores, and hand-slot masks stay unchanged.
 fn normalize(body: &[u8]) -> io::Result<Vec<Row>> {
-    if body.len() % ROW_LEN != 0 {
+    if !body.len().is_multiple_of(ROW_LEN) {
         return Err(bad("truncated five-card row"));
     }
     let mut rows = Vec::with_capacity(body.len() / ROW_LEN);
-    for old in body.chunks_exact(ROW_LEN) {
+    for old in body.as_chunks::<ROW_LEN>().0 {
         let hand = u32::from(u16::from_le_bytes([old[3], old[4]]));
         let known = u32::from(u16::from_le_bytes([old[5], old[6]]));
         let shape = rank_count(hand) | (rank_count(known) << 3) | (u32::from(u16::from_le_bytes([old[7], old[8]])) << 12);
@@ -137,8 +137,8 @@ fn read_shard(path: &Path, groups: &[u32]) -> io::Result<Vec<u8>> {
     }
     validate_batch(body)?;
     let mut prior = None;
-    for raw in body.chunks_exact(ROW_LEN) {
-        let row: &Row = raw.try_into().unwrap();
+    for raw in body.as_chunks::<ROW_LEN>().0 {
+        let row: &Row = raw;
         let k = key(row);
         let rank_multiset = u32::from_le_bytes([k.0[0], k.0[1], k.0[2], 0]);
         if groups.binary_search_by_key(&k.0, |g| g.to_le_bytes()[..3].try_into().unwrap()).is_err()
@@ -202,7 +202,7 @@ fn generate_groups(out: &Path, checkpoints: &Path, workers: usize, groups: &[u32
                         return Err(e);
                     }
                     let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if n % 16 == 0 || n == shards.len() {
+                    if n.is_multiple_of(16) || n == shards.len() {
                         eprintln!("Closed 2–5: {n}/{} checkpoints ready", shards.len());
                     }
                 })
@@ -457,7 +457,7 @@ mod tests {
         assert_eq!(generate_groups(&one, &ck, 2, &g).unwrap(), 650);
         assert_eq!(merge_checked(&joint, &[one.clone(), two.clone()], Some(parity.by_live)).unwrap(), parity);
         let wrong_count = root.0.join("wrong-count");
-        assert!(merge_checked(&wrong_count, &[one.clone()], Some([0; 7])).is_err());
+        assert!(merge_checked(&wrong_count, std::slice::from_ref(&one), Some([0; 7])).is_err());
         assert!(!wrong_count.exists());
         let mut modified = fs::read(&two).unwrap();
         let score = &mut modified[HEADER + 9..HEADER + 11];

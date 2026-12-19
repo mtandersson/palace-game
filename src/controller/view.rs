@@ -515,7 +515,7 @@ mod tests {
         assert!(odds(&table, theirs), "the opponent's face-down card shows odds");
         assert!(!odds(&table, mine), "your own face-down card adds nothing while theirs remain");
         // Keep every card accounted for, so the odds stay valid.
-        let gone: Vec<_> = table.game.players[1].hidden.drain(..).collect();
+        let gone: Vec<_> = std::mem::take(&mut table.game.players[1].hidden);
         table.game.pile.extend(gone);
         assert!(odds(&table, mine), "your own shows odds once theirs are gone");
     }

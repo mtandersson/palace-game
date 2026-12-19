@@ -176,11 +176,11 @@ impl Table {
         let len = bytes.get(8..12).ok_or("truncated header")?;
         let rows = u32::from_le_bytes(len.try_into().unwrap()) as usize;
         let data = &bytes[12..];
-        if data.len() % ROW_LEN != 0 || rows != data.len() / ROW_LEN {
+        if !data.len().is_multiple_of(ROW_LEN) || rows != data.len() / ROW_LEN {
             return Err("invalid length");
         }
         let mut prev = None;
-        for row in data.chunks_exact(ROW_LEN) {
+        for row in data.as_chunks::<ROW_LEN>().0 {
             let key = ObsKey(row[..KEY_LEN].try_into().unwrap());
             let value = u16::from_le_bytes([row[KEY_LEN], row[KEY_LEN + 1]]);
             if value > POINT * 2 || !matches!(row[KEY_LEN+2], 1..=15 | 16..=19 | PASS) || prev.is_some_and(|p| cmp(p, key).is_ge()) {

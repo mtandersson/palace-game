@@ -112,12 +112,12 @@ impl Network {
             if data.len() % 2 != 0 {
                 return None;
             }
-            Box::new(data.chunks_exact(2).map(|c| f16_to_f32(u16::from_le_bytes([c[0], c[1]]))))
+            Box::new(data.as_chunks::<2>().0.iter().map(|c| f16_to_f32(u16::from_le_bytes([c[0], c[1]]))))
         } else {
             if data.len() % 4 != 0 {
                 return None;
             }
-            Box::new(data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])))
+            Box::new(data.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])))
         };
         let mut take = |inp: usize, out: usize| -> Option<Linear> {
             let weight: Vec<f32> = floats.by_ref().take(inp * out).collect();
@@ -180,7 +180,7 @@ impl SetupNet {
         if dim != crate::rl::SETUP_DIM || hidden == 0 || layers == 0 {
             return None;
         }
-        let mut floats = body.get(12..)?.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+        let mut floats = body.get(12..)?.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
         let mut take = |inp: usize, out: usize| -> Option<Linear> {
             let weight: Vec<f32> = floats.by_ref().take(inp * out).collect();
             let bias: Vec<f32> = floats.by_ref().take(out).collect();

@@ -518,7 +518,7 @@ pub fn validate_target_rows(body: &[u8], groups: &[u32], live: usize, starting: 
 
 pub fn validate_layer_rows(body: &[u8], groups: &[u32], live: usize, starting: usize, open: bool) -> Option<usize> {
     let rows = validate_shard_rows(body, Some(groups))?;
-    for row in body.chunks_exact(ROW_LEN) {
+    for row in body.as_chunks::<ROW_LEN>().0 {
         let key = ObsKey(row[..KEY_LEN].try_into().ok()?);
         let s = key.sizes();
         if s.iter().sum::<usize>() != live || (s[2] + s[3] > 0) != open || !key.compatible_with(starting) {
@@ -528,11 +528,11 @@ pub fn validate_layer_rows(body: &[u8], groups: &[u32], live: usize, starting: u
     Some(rows)
 }
 pub fn validate_shard_rows(body: &[u8], groups: Option<&[u32]>) -> Option<usize> {
-    if body.len() % ROW_LEN != 0 {
+    if !body.len().is_multiple_of(ROW_LEN) {
         return None;
     }
     let mut prev: Option<ObsKey> = None;
-    for row in body.chunks_exact(ROW_LEN) {
+    for row in body.as_chunks::<ROW_LEN>().0 {
         let k = ObsKey(row[..KEY_LEN].try_into().ok()?);
         let value = u16::from_le_bytes(row[KEY_LEN..KEY_LEN + 2].try_into().ok()?);
         if !k.structurally_valid()
@@ -624,6 +624,7 @@ pub(crate) mod tests {
             })
             .collect()
     }
+    #[allow(clippy::too_many_arguments)]
     fn k(l: &[u8], h: &[u8], kn: &[u8], a: &[u8], b: &[u8], x: usize, y: usize, u: usize) -> ObsKey {
         key(pack(ranks(&cs(l), false)), [&cs(h), &cs(kn), &cs(a), &cs(b)], [x, y], u)
     }
