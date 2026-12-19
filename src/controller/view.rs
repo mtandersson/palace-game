@@ -126,6 +126,9 @@ impl Table {
             if t.counting && !t.help { prep.known.as_slice() } else { &[] }
         } else { t.presented_opponent_hand(now, knowledge.as_ref()) };
         let mut hover = None;
+        // Every face-down table card has the same odds. Show them on the
+        // opponent's, and on yours only once the opponent has none left.
+        let theirs_left = !t.game.players[1].hidden.is_empty();
         let mut flights = Vec::new();
         let hovered = t.hovered_card(m, now);
         let dealing = !t.reduced_motion && now < t.deal_began + motion::DEAL_DURATION;
@@ -203,6 +206,7 @@ impl Table {
                     } else { (pos, face, CW, true) };
                     if knowledge.is_some() && settled && box_rect(a).contains(m) {
                         hover = match (is_hidden, who, z, face.is_some()) {
+                            (true, 0, _, _) if theirs_left => None,
                             (true, _, _, _) => Some(CountHover::Unknown(Concealed::Board)),
                             (false, 1, 2, false) => Some(CountHover::Unknown(Concealed::OpponentHand)),
                             (false, 1, 2, true) => Some(CountHover::KnownHand),
@@ -403,6 +407,23 @@ mod tests {
         assert_eq!(cards, table.game.pile.len());
         table.counting = false;
         assert_eq!(moves(&table).map(|(n, _, whole)| (n, whole)), Some((1, false)));
+    }
+
+    #[test]
+    fn own_face_down_odds_show_only_once_the_opponent_has_none() {
+        let mut table = Table::from_seed(0., true, RuleSet::House, DealSize::new(3).unwrap(), 10);
+        table.step(Input { confirm: true, ..Input::default() }, 5.);
+        table.counting = true;
+        let hidden_at = |table: &Table, who: usize| table.zone_row(who, Zone::Hidden)[0] + vec2(CW / 2., 4.); // Above the face-up card.
+        let odds = |table: &Table, at: Vec2| table.frame(at, 100.).tooltip
+            .is_some_and(|tip| matches!(tip.ranks, super::super::tooltip::Ranks::Chances(_)));
+        let (mine, theirs) = (hidden_at(&table, 0), hidden_at(&table, 1));
+        assert!(odds(&table, theirs), "the opponent's face-down card shows odds");
+        assert!(!odds(&table, mine), "your own face-down card adds nothing while theirs remain");
+        // Keep every card accounted for, so the odds stay valid.
+        let gone: Vec<_> = table.game.players[1].hidden.drain(..).collect();
+        table.game.pile.extend(gone);
+        assert!(odds(&table, mine), "your own shows odds once theirs are gone");
     }
 
     #[test]
