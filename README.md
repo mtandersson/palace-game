@@ -8,9 +8,8 @@ and opponent before dealing. **Easy** is the original computer player.
 with its archived playing policy. **Hard** uses the same arrangement
 and adds a short search over possible card distributions in selected
 positions. **Neural** uses the same arrangement and plays with a neural
-network trained by self-play, built into the app. With 3 cards per row it
-beats Hard about 4 games in 5. It was trained on 3 cards per row only and
-is weaker with 4, where it beats Medium about 3 games in 4. Medium, Hard
+network trained by self-play, built into the app. It beats Hard about 4
+games in 5 with either 3 or 4 cards per row. Medium, Hard
 and Neural require **House** with **3 or 4 cards per row**. They use a
 compatible endgame table when available and can play without it. The
 computer's face-up exchanges and temporary stacks are public, but its

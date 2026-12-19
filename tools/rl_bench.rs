@@ -28,7 +28,19 @@ fn make(kind: &str, seat: usize, seed: u64) -> Box<dyn Bot + Send> {
 }
 
 #[derive(Default, Clone, Copy)]
-struct Tally { wins: [u64; 2], draws: u64, plies: u64, max_menu: usize, games: u64 }
+struct Tally { wins: [u64; 2], draws: u64, plies: u64, max_menu: usize, games: u64, pick: [Pickups; 2] }
+
+/// Pile pickups by one bot: `[stock left, stock empty]`. Voluntary means
+/// another action (a play or a gamble) was legal.
+#[derive(Default, Clone, Copy)]
+struct Pickups { voluntary: [u64; 2], forced: [u64; 2], cards: [u64; 2] }
+
+impl Pickups {
+    fn add(self, o: Self) -> Self {
+        let f = |a: [u64; 2], b: [u64; 2]| [a[0] + b[0], a[1] + b[1]];
+        Self { voluntary: f(self.voluntary, o.voluntary), forced: f(self.forced, o.forced), cards: f(self.cards, o.cards) }
+    }
+}
 
 /// Duplicate deals: each seed is played twice with the bots' seats swapped.
 /// `wins[0]` counts bot `a`, `wins[1]` bot `b`.
@@ -45,7 +57,15 @@ fn duel(a: &str, b: &str, seeds: u64, threads: usize) -> Tally {
                     let mut plies = 0;
                     while !g.is_finished() && plies < palace::rl::MAX_PLIES {
                         tally.max_menu = tally.max_menu.max(g.legal_actions().len());
-                        g.bot_turn_with(bots[g.turn].as_mut()).unwrap();
+                        let legal = g.legal_actions();
+                        let (seat, pile, late) = (g.turn, g.pile.len() as u64, usize::from(g.stock.is_empty()));
+                        let action = g.bot_turn_with(bots[seat].as_mut()).unwrap();
+                        if action == palace::bot::Action::PickUp {
+                            let p = &mut tally.pick[usize::from(seat != a_seat)];
+                            if legal.iter().any(|a| *a != palace::bot::Action::PickUp) { p.voluntary[late] += 1 } else { p.forced[late] += 1 }
+                            p.cards[late] += pile;
+                        }
+
                         plies += 1;
                     }
                     tally.plies += u64::from(plies);
@@ -63,6 +83,7 @@ fn duel(a: &str, b: &str, seeds: u64, threads: usize) -> Tally {
         wins: [x.wins[0] + y.wins[0], x.wins[1] + y.wins[1]],
         draws: x.draws + y.draws, plies: x.plies + y.plies,
         max_menu: x.max_menu.max(y.max_menu), games: x.games + y.games,
+        pick: [x.pick[0].add(y.pick[0]), x.pick[1].add(y.pick[1])],
     })
 }
 
@@ -77,6 +98,13 @@ fn report(a: &str, b: &str, seeds: u64, threads: usize) {
         "{a:>6} vs {b:<6} {:>7} games {:>9.0} games/s  {a} score {:.3} ±{:.3}  W/L/D {}/{}/{}  plies/game {:.1}  max menu {}",
         r.games, n / secs, score, 1.96 * se, r.wins[0], r.wins[1], r.draws, r.plies as f64 / n, r.max_menu,
     );
+    for (name, p) in [(a, r.pick[0]), (b, r.pick[1])] {
+        let per = |x: u64| x as f64 / n;
+        println!(
+            "  {name:>10} pickups/game  stock left: {:.2} voluntary + {:.2} forced, {:.1} cards   stock empty: {:.2} voluntary + {:.2} forced, {:.1} cards",
+            per(p.voluntary[0]), per(p.forced[0]), per(p.cards[0]), per(p.voluntary[1]), per(p.forced[1]), per(p.cards[1]),
+        );
+    }
 }
 
 fn main() {

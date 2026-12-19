@@ -274,7 +274,7 @@ fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
             Difficulty::Easy => "The original opponent.",
             Difficulty::Medium => "Stronger opening setup and the previous Hard strategy.",
             Difficulty::Hard => "Stronger opening setup and a short search for tricky moves.",
-            Difficulty::Neural => "Trained by self-play; beats Hard 4 games in 5 at 3 cards per row.",
+            Difficulty::Neural => "Trained by self-play; beats Hard about 4 games in 5.",
         }
     };
     fonts.regular.label(detail, 16).fit(390.).draw(394., 469., MINT);
