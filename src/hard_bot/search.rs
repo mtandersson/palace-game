@@ -278,8 +278,8 @@ impl<'a> Worlds<'a> {
         if need != 0 {
             return None;
         }
-        for i in 0..2 {
-            players[i].hidden.extend(deck.drain(..k.hidden_count[i]));
+        for (player, &count) in players.iter_mut().zip(&k.hidden_count) {
+            player.hidden.extend(deck.drain(..count));
         }
         let mut memory = PublicMemory::default();
         memory.picked_up(rival, &k.known_opponent_hand);
@@ -360,7 +360,6 @@ fn trajectory(
     if Instant::now() >= expires || !g.apply_action(action) {
         return None;
     }
-    let mut plies = 1;
     let mut events = Vec::new();
     let mut waiting = collect;
     let mut hint = None;
@@ -370,7 +369,7 @@ fn trajectory(
     // Simulated rival observes its own sampled hand but never this actor's
     // authoritative hand; likewise its hidden row is never passed to a bot.
     let mut bots = [HouseV2::new(seed ^ 0xa72338, HouseV2Profile::Guard), HouseV2::new(seed ^ 0x924e43, HouseV2Profile::Guard)];
-    for _ in 1..horizon {
+    for plies in 1..horizon {
         if g.is_finished() {
             break;
         }
@@ -392,7 +391,6 @@ fn trajectory(
                 add_events(&g, &selected, &mut events);
             }
         }
-        plies += 1;
     }
     if Instant::now() >= expires {
         return None;

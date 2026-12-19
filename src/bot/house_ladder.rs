@@ -931,8 +931,8 @@ mod capacity_tests {
                         let v = g.observation();
                         let mut changed = g.clone();
                         changed.stock.reverse();
-                        for seat in 0..2 {
-                            changed.players[seat].hidden.reverse();
+                        for player in &mut changed.players {
+                            player.hidden.reverse();
                         }
                         let b = &mut bots[g.turn];
                         let before = b.clone().choose(&changed.observation());

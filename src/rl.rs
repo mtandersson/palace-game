@@ -393,7 +393,7 @@ impl EnvSlot {
         let deal = if self.duplicate { seed >> 1 } else { seed };
         self.learner = (seed & 1) as usize;
         self.home = self.learner;
-        let (n, home, mode, rng) = (self.size.get() as usize, self.home, self.setup.clone(), seed ^ 0x5e70_95e7);
+        let (n, home, mode, rng) = (self.size.get(), self.home, self.setup.clone(), seed ^ 0x5e70_95e7);
         let mut feat = [0f32; SETUP_DIM];
         let other = self.other_setup.clone();
         let mut keep_deep = |hand: &[Card], open: &[Card], deep: Vec<Card>| other.choose(hand, open, deep, n, rng ^ 0x0de1);

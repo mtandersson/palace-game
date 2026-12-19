@@ -228,7 +228,9 @@ fn source_rows(raw: &[u8]) -> Result<Vec<SourceRow>, Error> {
         return Err(Error::Format("source rows"));
     }
     let mut out: Vec<_> = data
-        .chunks_exact(ROW_LEN)
+        .as_chunks::<ROW_LEN>()
+        .0
+        .iter()
         .map(|r| SourceRow { key: r[..KEY_LEN].try_into().unwrap(), points: u16::from_le_bytes([r[9], r[10]]), action: r[11] })
         .collect();
     out.sort_unstable_by_key(|r| r.key);
@@ -366,7 +368,7 @@ fn parse_index(bytes: &[u8], file_len: usize) -> Result<PackedIndex, Error> {
     let mut at = after;
     let mut total = 0;
     let mut frames: Vec<Frame> = Vec::with_capacity(blocks);
-    for e in index.chunks_exact(INDEX) {
+    for e in index.as_chunks::<INDEX>().0 {
         let first: Key = e[..9].try_into().unwrap();
         let offset = ext(e, 9)?;
         let stored = wide(e, 17)? as usize;
@@ -440,14 +442,14 @@ impl<'a> PackedTable<'a> {
             let n = short(&raw, 0)? as usize;
             let scores = &raw[2..2 + 2 * n];
             let mut prior = None;
-            for p in scores.chunks_exact(2) {
-                let v = u16::from_le_bytes(p.try_into().unwrap());
+            for p in scores.as_chunks::<2>().0 {
+                let v = u16::from_le_bytes(*p);
                 if v > 2 * POINT || prior.is_some_and(|x| x >= v) {
                     return Err(Error::Format("dictionary order"));
                 }
                 prior = Some(v);
             }
-            for (record, s) in raw[2 + 2 * n..].chunks_exact(RECORD).zip(&reference[offset..offset + f.rows]) {
+            for (record, s) in raw[2 + 2 * n..].as_chunks::<RECORD>().0.iter().zip(&reference[offset..offset + f.rows]) {
                 let key = unpack_key(record)?;
                 if key != s.key {
                     return Err(Error::Integrity);
@@ -483,6 +485,124 @@ impl<'a> PackedTable<'a> {
             offset += f.rows;
         }
         Ok(native_worlds)
+    }
+}
+
+fn frame_for(frames: &[Frame], key: ObsKey) -> Option<usize> {
+    if !key.structurally_valid() {
+        return None;
+    }
+    frames.partition_point(|frame| frame.first <= key.0).checked_sub(1)
+}
+
+fn unpack_frame<'a>(codec: Codec, f: &Frame, stored: &'a [u8]) -> Result<Cow<'a, [u8]>, Error> {
+    let raw = decode(codec, stored, f.raw)?;
+    if crc(&[&raw]) != f.crc {
+        return Err(Error::Integrity);
+    }
+    let n = short(&raw, 0)? as usize;
+    if n == 0 || n > MAX_SCORES || 2 + 2 * n + f.rows * RECORD != raw.len() {
+        return Err(Error::Format("frame dictionary count"));
+    }
+    if unpack_key(&raw[2 + 2 * n..])? != f.first {
+        return Err(Error::Format("first key mismatch"));
+    }
+    Ok(raw)
+}
+
+fn search_frame(k: ObsKey, raw: &[u8], frame: &Frame, mode: Mode) -> Result<Option<Value>, Error> {
+    let key = k.0;
+    let n = short(raw, 0)? as usize;
+    let scores = &raw[2..2 + 2 * n];
+    let data = &raw[2 + 2 * n..];
+    let (mut lo, mut hi) = (0, frame.rows);
+    while lo < hi {
+        let m = (lo + hi) / 2;
+        let r = &data[m * RECORD..(m + 1) * RECORD];
+        match unpack_key(r)?.cmp(&key) {
+            std::cmp::Ordering::Less => lo = m + 1,
+            std::cmp::Ordering::Greater => hi = m,
+            std::cmp::Ordering::Equal => return value_for(r, scores, &root_ids(k)?, mode).map(Some),
+        }
+    }
+    Ok(None)
+}
+
+fn recommendation(view: &Observation, k: ObsKey, v: Value) -> Result<Recommendation, Error> {
+    let action = if let Some(action_id_expected) = v.action_id {
+        let own = &view.players[view.seat];
+        let mut ids = Vec::new();
+        for a in &view.legal_actions {
+            ids.push(action_id(a, &view.own_hand, &own.open).ok_or(Error::Actions)?);
+        }
+        pack_menu(&mut ids)?;
+        if ids != root_ids(k)? {
+            return Err(Error::Actions);
+        }
+        Some(
+            view.legal_actions
+                .iter()
+                .find(|a| action_id(a, &view.own_hand, &own.open) == Some(action_id_expected))
+                .ok_or(Error::Actions)?
+                .clone(),
+        )
+    } else {
+        None
+    };
+    Ok(Recommendation { points: v.points, action })
+}
+
+pub(crate) struct PackedFile {
+    file: std::fs::File,
+    index: PackedIndex,
+}
+
+impl PackedFile {
+    pub(crate) fn open(path: &std::path::Path) -> Option<Self> {
+        if !path.metadata().ok()?.is_file() {
+            return None;
+        }
+        Self::from_file(std::fs::File::open(path).ok()?)
+    }
+
+    pub(crate) fn from_file(mut file: std::fs::File) -> Option<Self> {
+        use std::io::Read;
+        let file_len = usize::try_from(file.metadata().ok()?.len()).ok()?;
+        let mut header = [0; HDR];
+        file.read_exact(&mut header).ok()?;
+        if header.get(..8)? != PACK_MAGIC {
+            return None;
+        }
+        let blocks = wide(&header, 24).ok()? as usize;
+        let end = HDR.checked_add(blocks.checked_mul(INDEX)?)?;
+        if end > file_len || end > 64 * 1024 * 1024 {
+            return None;
+        }
+        let mut bytes = header.to_vec();
+        bytes.try_reserve_exact(end - HDR).ok()?;
+        bytes.resize(end, 0);
+        file.read_exact(&mut bytes[HDR..]).ok()?;
+        let index = parse_index(&bytes, file_len).ok()?;
+        if index.mode != Mode::Recommend {
+            return None;
+        }
+        Some(Self { file, index })
+    }
+
+    pub(crate) fn lookup(&mut self, view: &Observation, key: ObsKey) -> Option<Recommendation> {
+        use std::io::{Read, Seek, SeekFrom};
+        let frame = &self.index.frames[frame_for(&self.index.frames, key)?];
+        if frame.stored > 1024 * 1024 {
+            return None;
+        }
+        let mut stored = Vec::new();
+        stored.try_reserve_exact(frame.stored).ok()?;
+        stored.resize(frame.stored, 0);
+        self.file.seek(SeekFrom::Start(frame.offset as u64)).ok()?;
+        self.file.read_exact(&mut stored).ok()?;
+        let raw = unpack_frame(self.index.codec, frame, &stored).ok()?;
+        let value = search_frame(key, &raw, frame, self.index.mode).ok()??;
+        recommendation(view, key, value).ok()
     }
 }
 
@@ -585,123 +705,5 @@ mod tests {
             pack_menu(&mut live).unwrap();
             assert_eq!(live, ids);
         });
-    }
-}
-
-fn frame_for(frames: &[Frame], key: ObsKey) -> Option<usize> {
-    if !key.structurally_valid() {
-        return None;
-    }
-    frames.partition_point(|frame| frame.first <= key.0).checked_sub(1)
-}
-
-fn unpack_frame<'a>(codec: Codec, f: &Frame, stored: &'a [u8]) -> Result<Cow<'a, [u8]>, Error> {
-    let raw = decode(codec, stored, f.raw)?;
-    if crc(&[&raw]) != f.crc {
-        return Err(Error::Integrity);
-    }
-    let n = short(&raw, 0)? as usize;
-    if n == 0 || n > MAX_SCORES || 2 + 2 * n + f.rows * RECORD != raw.len() {
-        return Err(Error::Format("frame dictionary count"));
-    }
-    if unpack_key(&raw[2 + 2 * n..])? != f.first {
-        return Err(Error::Format("first key mismatch"));
-    }
-    Ok(raw)
-}
-
-fn search_frame(k: ObsKey, raw: &[u8], frame: &Frame, mode: Mode) -> Result<Option<Value>, Error> {
-    let key = k.0;
-    let n = short(&raw, 0)? as usize;
-    let scores = &raw[2..2 + 2 * n];
-    let data = &raw[2 + 2 * n..];
-    let (mut lo, mut hi) = (0, frame.rows);
-    while lo < hi {
-        let m = (lo + hi) / 2;
-        let r = &data[m * RECORD..(m + 1) * RECORD];
-        match unpack_key(r)?.cmp(&key) {
-            std::cmp::Ordering::Less => lo = m + 1,
-            std::cmp::Ordering::Greater => hi = m,
-            std::cmp::Ordering::Equal => return value_for(r, scores, &root_ids(k)?, mode).map(Some),
-        }
-    }
-    Ok(None)
-}
-
-fn recommendation(view: &Observation, k: ObsKey, v: Value) -> Result<Recommendation, Error> {
-    let action = if let Some(action_id_expected) = v.action_id {
-        let own = &view.players[view.seat];
-        let mut ids = Vec::new();
-        for a in &view.legal_actions {
-            ids.push(action_id(a, &view.own_hand, &own.open).ok_or(Error::Actions)?);
-        }
-        pack_menu(&mut ids)?;
-        if ids != root_ids(k)? {
-            return Err(Error::Actions);
-        }
-        Some(
-            view.legal_actions
-                .iter()
-                .find(|a| action_id(a, &view.own_hand, &own.open) == Some(action_id_expected))
-                .ok_or(Error::Actions)?
-                .clone(),
-        )
-    } else {
-        None
-    };
-    Ok(Recommendation { points: v.points, action })
-}
-
-pub(crate) struct PackedFile {
-    file: std::fs::File,
-    index: PackedIndex,
-}
-
-impl PackedFile {
-    pub(crate) fn open(path: &std::path::Path) -> Option<Self> {
-        if !path.metadata().ok()?.is_file() {
-            return None;
-        }
-        Self::from_file(std::fs::File::open(path).ok()?)
-    }
-
-    pub(crate) fn from_file(mut file: std::fs::File) -> Option<Self> {
-        use std::io::Read;
-        let file_len = usize::try_from(file.metadata().ok()?.len()).ok()?;
-        let mut header = [0; HDR];
-        file.read_exact(&mut header).ok()?;
-        if header.get(..8)? != PACK_MAGIC {
-            return None;
-        }
-        let blocks = wide(&header, 24).ok()? as usize;
-        let end = HDR.checked_add(blocks.checked_mul(INDEX)?)?;
-        if end > file_len || end > 64 * 1024 * 1024 {
-            return None;
-        }
-        let mut bytes = header.to_vec();
-        bytes.try_reserve_exact(end - HDR).ok()?;
-        bytes.resize(end, 0);
-        file.read_exact(&mut bytes[HDR..]).ok()?;
-        let index = parse_index(&bytes, file_len).ok()?;
-        if index.mode != Mode::Recommend {
-            return None;
-        }
-        Some(Self { file, index })
-    }
-
-    pub(crate) fn lookup(&mut self, view: &Observation, key: ObsKey) -> Option<Recommendation> {
-        use std::io::{Read, Seek, SeekFrom};
-        let frame = &self.index.frames[frame_for(&self.index.frames, key)?];
-        if frame.stored > 1024 * 1024 {
-            return None;
-        }
-        let mut stored = Vec::new();
-        stored.try_reserve_exact(frame.stored).ok()?;
-        stored.resize(frame.stored, 0);
-        self.file.seek(SeekFrom::Start(frame.offset as u64)).ok()?;
-        self.file.read_exact(&mut stored).ok()?;
-        let raw = unpack_frame(self.index.codec, frame, &stored).ok()?;
-        let value = search_frame(key, &raw, frame, self.index.mode).ok()??;
-        recommendation(view, key, value).ok()
     }
 }

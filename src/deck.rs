@@ -91,7 +91,7 @@ mod tests {
                 assert!(r.x + r.w + 2. <= f32::from(atlas.width));
                 assert!(r.y + r.h + 2. <= f32::from(atlas.height));
                 let pixels = atlas.sub_image(r).bytes;
-                assert!(pixels.chunks_exact(4).any(|p| p[3] == 255));
+                assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
                 assert!(tiles.insert(pixels), "duplicate tile {i}");
             }
         }

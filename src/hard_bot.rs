@@ -131,7 +131,7 @@ impl HardBot {
         // Deep's face-up row unless a setup network was asked for: the learned
         // row only helped against the network itself, not Medium or Hard.
         let setup = crate::neural_bot::setup_path().and_then(|p| crate::neural_bot::SetupNet::load(&p));
-        let n = size.get() as usize;
+        let n = size.get();
         let mut pick = |hand: &[Card], open: &[Card], deep: Vec<Card>| match &setup {
             Some(s) => crate::rl::best_row(s, hand, open, deep, n),
             None => deep,
