@@ -201,7 +201,7 @@ impl Table {
                     let selectable = unlocked
                         && !dragging
                         && swap.is_none()
-                        && (who == 0 || (t.game.setup && t.stacking && z == 1))
+                        && (who == 0 || (t.game.setup && !house && z == 1))
                         && mine
                         && (if t.game.setup {
                             z == 2
@@ -344,10 +344,10 @@ impl Table {
             "Start a new game any time."
         } else if t.game.setup && house {
             "Stack or replace cards to prepare."
-        } else if t.game.setup && t.stacking {
+        } else if t.game.setup && !t.game.can_swap_open(0) {
             "Stack matching cards."
         } else if t.game.setup {
-            "Swap cards to prepare."
+            "Match to stack or swap different ranks."
         } else if passing {
             "No legal finish. Pass this turn."
         } else if mine && house && !t.has_play() && t.game.stock.is_empty() {

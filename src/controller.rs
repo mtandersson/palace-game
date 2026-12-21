@@ -168,7 +168,7 @@ pub(crate) struct Table {
     bot_ready: f64,
     focus: usize,
     keyboard_nav: bool,
-    stacking: bool,
+    standard_piles: [Vec<Vec<Card>>; 2],
     counting: bool,
     endgame_score: std::cell::RefCell<EndgameScore>,
     counting_motion: CountingFrame,
@@ -212,7 +212,7 @@ impl Table {
         let summary = || bot_setup::summary(&game, hard_setup.as_ref());
         let message = reduced_motion.then(summary).flatten().unwrap_or_else(|| match rules {
             RuleSet::House => "Drag cards to arrange them or use Auto draw.".into(),
-            RuleSet::Standard => "Drag a hand card onto one of your face-up cards to swap.".into(),
+            RuleSet::Standard => "Match either side to stack. Swap different ranks on your side.".into(),
         });
         Self {
             game,
@@ -240,7 +240,7 @@ impl Table {
             bot_ready: now + 0.7,
             focus: 0,
             keyboard_nav: false,
-            stacking: false,
+            standard_piles: Default::default(),
             counting: false,
             endgame_score: Default::default(),
             counting_motion: CountingFrame::default(),
@@ -342,6 +342,30 @@ impl Table {
                     }
                 }
                 x += scale * 74.;
+            }
+            return points;
+        }
+        // Keep permanent stacks aligned to the original backs during play,
+        // even if two bases shared a rank or the base itself was played.
+        if !self.standard_piles[who].is_empty() && !player.open.is_empty() {
+            let mut x = 0.;
+            let mut points = Vec::new();
+            for pile in &self.standard_piles[who] {
+                if hidden {
+                    points.push(vec2(x, if who == 0 { 435. } else { 205. }));
+                }
+                for (i, _) in pile.iter().filter(|card| player.open.contains(card)).enumerate() {
+                    if i > 0 {
+                        x += 25.;
+                    }
+                    if !hidden {
+                        points.push(vec2(x, if who == 0 { 444. } else { 214. }));
+                    }
+                }
+                x += 74.;
+            }
+            for point in &mut points {
+                point.x += 500. - (CW + x - 74.) / 2.;
             }
             return points;
         }
@@ -694,10 +718,6 @@ impl Table {
         }
     }
 
-    fn can_change_mode(&self) -> bool {
-        self.game.rules() == RuleSet::Standard && (0..self.game.players[0].open.len()).any(|i| self.game.can_swap_open(i))
-    }
-
     fn stack(&mut self, who: usize, open: usize, now: f64) {
         if self.in_motion(now) {
             return;
@@ -711,6 +731,15 @@ impl Table {
         let old_stock = self.game.stock.len();
         let counting = self.before_counting_motion();
         if self.game.stack_open(hand, who, open) {
+            if self.game.rules() == RuleSet::Standard {
+                let piles = &mut self.standard_piles[who];
+                let row = &self.game.players[who].open;
+                if piles.is_empty() {
+                    *piles = row.iter().enumerate().filter(|(i, _)| *i != open + 1).map(|(_, card)| vec![*card]).collect();
+                }
+                let pile = piles.iter_mut().find(|pile| pile.contains(&row[open])).unwrap();
+                pile.push(row[open + 1]);
+            }
             let to = self.board_row(who, false).get(open + 1).copied();
             if let (Some(a), Some(b)) = (from, to) {
                 self.animate(a, b, value, false, now, counting);
@@ -1077,7 +1106,6 @@ mod setup_swap_tests {
             let mut t = Table::new(0., reduced);
             t.game = Game::new(261);
             t.game.set_rules(RuleSet::House);
-            t.stacking = true;
             t.selected = vec![0];
             t.stack(0, 1, 1.);
             assert_eq!(t.visible_stock(), if reduced { 33 } else { 34 });
@@ -1090,7 +1118,6 @@ mod setup_swap_tests {
                 assert_eq!(t.refills[0].1.face, Some(c(3, 0)));
                 t.advance_motion(1.7);
             }
-            assert!(!t.can_change_mode()); // House never exposes a mode control.
             assert!(t.game.can_swap_open(0) && !t.game.can_swap_open(1));
             t.selected = vec![2];
             t.stack(0, 2, 2.);

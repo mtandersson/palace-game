@@ -68,8 +68,8 @@ impl Grab {
         match self.source {
             Source::Board(_) => "Match to stack, replace another pile or return to hand.",
             Source::Hand(_) if t.game.rules() == RuleSet::House => "Matching rank stacks. A different rank replaces the pile.",
-            Source::Hand(_) if t.stacking => "Drop on a matching face-up card to stack.",
-            Source::Hand(_) => "Drop on one of your unstacked cards to swap.",
+            Source::Hand(_) if !t.game.can_swap_open(0) => "Drop on a matching face-up card to stack.",
+            Source::Hand(_) => "Match either side to stack. Swap different ranks on your side.",
         }
     }
 }
@@ -134,9 +134,7 @@ impl Table {
                 SetupStep::Stack { hand, seat, open } => {
                     self.selected = vec![hand];
                     self.stack(seat, open, now);
-                    if self.game.rules() == RuleSet::Standard {
-                        self.stacking = true;
-                    }
+
                     "Stacking matching cards…"
                 }
                 SetupStep::Return { open } => {
@@ -192,8 +190,8 @@ impl Table {
             }
             return None;
         }
-        if self.stacking {
-            self.game.can_stack_open(hand, who, open).then_some(HandDrop::Stack(open))
+        if self.game.can_stack_open(hand, who, open) {
+            Some(HandDrop::Stack(open))
         } else {
             (who == 0 && self.game.can_swap_open(open)).then_some(HandDrop::Swap)
         }
@@ -204,16 +202,10 @@ impl Table {
     }
 
     fn click_open(&mut self, i: usize, now: f64) {
-        if self.game.rules() == RuleSet::House {
-            if let Some(&hand) = self.selected.first() {
-                self.apply_hand_drop(hand, 0, i, None, now);
-            } else {
-                self.message = "Drag a card or select a hand card first.".into();
-            }
-        } else if self.stacking {
-            self.stack(0, i, now);
+        if let Some(&hand) = self.selected.first() {
+            self.apply_hand_drop(hand, 0, i, None, now);
         } else {
-            self.swap(i, now);
+            self.message = "Drag a card or select a hand card first.".into();
         }
     }
 
@@ -239,9 +231,7 @@ impl Table {
                 self.replace_pile(hand, open, face, from, now);
             }
             None => {
-                if self.game.rules() == RuleSet::House {
-                    self.message = "That pile cannot accept this card right now.".into();
-                }
+                self.message = "That pile cannot accept this card right now.".into();
             }
         }
     }
@@ -262,7 +252,7 @@ impl Table {
                     }
                 } else if let Some(i) = at_point(&self.board_row(0, false), m) {
                     self.click_open(i, now);
-                } else if self.stacking && self.game.rules() == RuleSet::Standard {
+                } else if self.game.rules() == RuleSet::Standard {
                     if let Some(i) = at_point(&self.board_row(1, false), m) {
                         self.stack(1, i, now);
                     }
@@ -426,7 +416,6 @@ mod tests {
     fn rejected_or_lost_drag_leaves_deal_and_selection_intact() {
         let mut t = table(false);
         t.game.set_rules(RuleSet::House);
-        t.stacking = true;
         t.selected = vec![1];
         let before = format!("{:?}", t.game);
         let from = vec2(430., 590.);
@@ -451,12 +440,69 @@ mod tests {
     }
 
     #[test]
+    fn standard_equal_bases_keep_distinct_click_targets_after_two_stacks() {
+        let mut t = table(true);
+        let mut fives = Card::deck().filter(|c| c.rank == Rank::Five);
+        let player = &mut t.game.players[0];
+        player.open[0] = fives.next().unwrap();
+        player.open[1] = fives.next().unwrap();
+        player.hand[0] = fives.next().unwrap();
+        player.hand[1] = fives.next().unwrap();
+        for i in 0..2 {
+            t.selected = vec![0];
+            let at = t.board_row(0, false)[1 + i] + vec2(12., 25.);
+            t.setup_pointer(at, true, true, false, 1. + i as f64);
+        }
+        let open = t.board_row(0, false);
+        let backs = t.board_row(0, true);
+        assert_eq!(open.len(), 5);
+        assert_eq!(open[0].x, backs[0].x);
+        assert_eq!(open[1].x, backs[1].x);
+        assert_eq!(open[3].x, backs[1].x + 50.);
+        assert_eq!(open[4].x, backs[2].x);
+        for (i, p) in open.iter().enumerate() {
+            assert_eq!(at_point(&open, *p + vec2(12., 25.)), Some(i));
+        }
+    }
+
+    #[test]
+    fn standard_matches_stack_and_refill_without_a_mode_switch() {
+        for who in 0..2 {
+            let mut t = table(true);
+            let stock = t.game.stock.len();
+            assert!(!t.allows_hand_drop(1, 1, 0) || t.game.can_stack_open(1, 1, 0));
+            assert!(t.allows_hand_drop(1, 0, 0));
+            if who == 1 {
+                t.game.players[1].open[0] = Card::new(Rank::Five, Suit::Clubs);
+            }
+            t.selected = vec![0];
+            let at = t.board_row(who, false)[0] + vec2(15., 25.);
+            t.setup_pointer(at, true, true, false, 1.);
+            assert_eq!(t.game.stock.len(), stock - 1);
+            assert_eq!(t.game.players[0].hand.len(), 3);
+            assert!(!t.game.can_swap_open(0));
+            assert!(!t.allows_hand_drop(0, 0, 0) || t.game.can_stack_open(0, 0, 0));
+            let open = t.board_row(who, false);
+            let backs = t.board_row(who, true);
+            assert_eq!(open.len(), 4);
+            assert_eq!(backs.len(), 3);
+            assert_eq!(open[1].x - open[0].x, 25.);
+            for (slot, i) in [0, 2, 3].into_iter().enumerate() {
+                assert_eq!(open[i].x, backs[slot].x);
+            }
+            t.start(2.);
+            assert_eq!(t.board_row(who, false), open);
+            t.game.players[who].open.remove(0);
+            assert_eq!(t.board_row(who, false)[0].x, t.board_row(who, true)[0].x);
+        }
+    }
+
+    #[test]
     fn stack_on_opponent_only_under_standard_even_with_single_frame_motion() {
         for rules in [RuleSet::Standard, RuleSet::House] {
             let mut t = table(true);
             t.game.set_rules(rules);
             t.game.players[1].open[0] = Card::new(Rank::Five, Suit::Clubs);
-            t.stacking = true;
             t.setup_pointer(vec2(430., 590.), true, true, false, 1.);
             t.setup_pointer(vec2(430., 230.), false, false, true, 1.1);
             assert_eq!(t.game.players[1].open.len(), if rules == RuleSet::House { 3 } else { 4 });
@@ -500,7 +546,6 @@ mod tests {
             }
             t.advance_motion(1.5);
             t.advance_motion(2.);
-            t.stacking = false; // Extras can also be moved in swap mode.
             assert!(t.grab_at(vec2(390., 472.)).is_some());
             let left = vec2(439., 480.);
             drag(&mut t, left, vec2(587., 480.), 2.1);
@@ -544,7 +589,6 @@ mod tests {
     fn drag_nonmatching_card_replaces_entire_pile_and_returns_every_old_face() {
         for reduced in [false, true] {
             let mut t = table(reduced);
-            t.stacking = true; // drag still replaces a mismatch in click-stack mode
             let (mut bases, extras) = double_stack(&mut t);
             let stock = t.game.stock.clone();
             let ace = t.game.players[0].hand[0];
@@ -583,7 +627,6 @@ mod tests {
     fn house_clicks_share_drag_rules_without_switching_modes() {
         let mut t = table(true);
         assert!(t.game.set_rules(RuleSet::House));
-        assert!(!t.can_change_mode() && !t.stacking);
         let point = t.hand_row(0)[0] + vec2(16., 40.);
         t.setup_pointer(point, true, true, false, 1.);
         t.setup_pointer(point, false, false, true, 1.1);
