@@ -1,4 +1,5 @@
 //! Table lighting and deterministic motion. No game state, timers or RNG.
+use card_table::{flight_progress, smoothstep, Rect as MotionRect};
 use macroquad::prelude::*;
 use palace::Card;
 use super::{ease, render::suit, CH, CW, GOLD, LINE, PILE, STOCK};
@@ -125,9 +126,12 @@ fn deal_stagger(cards: usize) -> f64 {
 pub(super) fn deal(
     target: Vec2, slot: usize, cards: usize, elapsed: f64, face: Option<Card>,
 ) -> (Vec2, Option<Card>, f32, bool) {
-    let f = ((elapsed - slot as f64 * deal_stagger(cards)) / FLIGHT_DURATION) as f32;
+    let f = flight_progress(elapsed - slot as f64 * deal_stagger(cards), FLIGHT_DURATION) as f32;
     if f >= 1. { return (target, face, CW, true); }
-    let pos = STOCK.lerp(target, ease(f));
+    let from = MotionRect::new(STOCK.x, STOCK.y, CW, CH);
+    let to = MotionRect::new(target.x, target.y, CW, CH);
+    let sample = from.lerp_to(to, smoothstep(f));
+    let pos = vec2(sample.x, sample.y);
     let flip = if face.is_some() { ease((f - 0.48) / 0.45) } else { 0. };
     let width = CW * (1. - 2. * flip).abs();
     (pos, if flip < 0.5 { None } else { face }, width, false)
