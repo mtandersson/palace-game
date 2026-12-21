@@ -55,3 +55,8 @@ path = "tools/rl_bench.rs"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(palace_sparkle)'] }
+
+[lints.clippy]
+# The two table generators deliberately compile the same sources against
+# distinct rules and file signatures, keeping the key types incompatible.
+duplicate_mod = "allow"
