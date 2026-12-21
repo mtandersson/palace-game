@@ -196,3 +196,9 @@ impl Flight {
             .lerp_to(self.to, if eased.is_nan() { p } else { eased } as f32)
     }
 }
+
+mod deal;
+pub use deal::{Deal, DealError, DealFrame, DealPhase, DealTarget};
+
+mod pile;
+pub use pile::{Pile, PileSlot};

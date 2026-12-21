@@ -1,9 +1,10 @@
 # Card Table
 
-Small Rust library for laying out motion between card rectangles, independent of
-the game engine and renderer. This pilot focuses on sampling a single flight and
-staggering a group of flights with per-card delays. No game rules, card artwork,
-graphics dependencies, timers, or hidden identities are included.
+Renderer-neutral Rust building blocks for an interactive card table:
+ordered deal timelines, animated card rectangles, and stack placement and
+picking from the same geometry. The library produces presentation data;
+your game supplies rules, artwork, layout policy, and visible faces.
+It has no dependencies beyond the Rust standard library.
 
 ```sh
 cargo run --example deal
@@ -38,3 +39,27 @@ rules or owning face visibility.
 
 For built-in timing try `SmoothStep` or `EaseOutCubic` with `sample_with`.
 Curves can change timing but cannot overshoot either geometry endpoint.
+
+## Deal choreography
+
+Construct `Deal::staggered` from the stock rectangle and an ordered sequence
+of `DealTarget { key, destination }` values. Give each physical card its own
+opaque key; the deal does not know rank, suit, rules, or visibility. Draw
+`InFlight` cards over the board, let `Waiting` cards share the stock position,
+and use `Arrived` to decide when to hand off to the normal board renderer.
+The timeline does not mutate game state. Reject duplicate targets, invalid
+rectangles and timing overflow before rendering.
+
+
+## Stack layout and input
+Use `Pile::fan(base, (dx, dy), count)` to place a stack from bottom to top.
+Draw the slots from `pile.slots(clip)`, using `slot.rect` to position the
+whole card and `slot.visible` as its clip, not as a resized card. Pass the
+same clip to `pile.hit_test(pointer, clip)` for the topmost visible slot.
+An application's input handlers still decide whether that card may move.
+Use stack layer counts for a stylized source deck, or one slot per card
+for a selectable overlapping tableau.
+
+Opening layouts and ownership of card faces remain application concerns.
+Neither the deal nor the pile requires a display or knows which game is
+running. The API remains experimental until desktop pilots are validated.

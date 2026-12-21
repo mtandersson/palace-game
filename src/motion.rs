@@ -1,7 +1,8 @@
 //! Table lighting and deterministic motion. No game state, timers or RNG.
-use card_table::{flight_progress, smoothstep, Rect as MotionRect};
+use card_table::{Deal, DealFrame, DealPhase, DealTarget, Rect as MotionRect};
 use macroquad::prelude::*;
 use palace::Card;
+use std::time::Duration;
 use super::{ease, render::suit, CH, CW, GOLD, LINE, PILE, STOCK};
 
 /// A transfer contains only the visible public stack, never a hand card.
@@ -121,20 +122,27 @@ fn deal_stagger(cards: usize) -> f64 {
     0.019_f64.min((DEAL_DURATION - FLIGHT_DURATION - 0.015) / cards.saturating_sub(1).max(1) as f64)
 }
 
-/// Deal a round to alternating seats before moving to the next zone.
-/// Only public faces and the human's own hand may turn during the flight.
-pub(super) fn deal(
-    target: Vec2, slot: usize, cards: usize, elapsed: f64, face: Option<Card>,
-) -> (Vec2, Option<Card>, f32, bool) {
-    let f = flight_progress(elapsed - slot as f64 * deal_stagger(cards), FLIGHT_DURATION) as f32;
-    if f >= 1. { return (target, face, CW, true); }
-    let from = MotionRect::new(STOCK.x, STOCK.y, CW, CH);
-    let to = MotionRect::new(target.x, target.y, CW, CH);
-    let sample = from.lerp_to(to, smoothstep(f));
-    let pos = vec2(sample.x, sample.y);
+/// Keep Palace’s alternating seats and zone order in the target vector.
+pub(super) fn deal_timeline(targets: &[Vec2]) -> Option<Deal<usize>> {
+    Deal::staggered(
+        MotionRect::new(STOCK.x, STOCK.y, CW, CH),
+        targets.iter().enumerate().map(|(key, target)| DealTarget {
+            key,
+            destination: MotionRect::new(target.x, target.y, CW, CH),
+        }),
+        Duration::from_secs_f64(deal_stagger(targets.len())),
+        Duration::from_secs_f64(FLIGHT_DURATION),
+    ).ok()
+}
+
+/// The timeline never receives face information. Palace owns the reveal.
+pub(super) fn deal_frame(frame: &DealFrame<'_, usize>, face: Option<Card>) -> (Vec2, Option<Card>, f32, bool) {
+    let at = vec2(frame.rect.x, frame.rect.y);
+    if frame.phase == DealPhase::Arrived { return (at, face, CW, true); }
+    let f = frame.progress;
     let flip = if face.is_some() { ease((f - 0.48) / 0.45) } else { 0. };
     let width = CW * (1. - 2. * flip).abs();
-    (pos, if flip < 0.5 { None } else { face }, width, false)
+    (at, if flip < 0.5 { None } else { face }, width, false)
 }
 
 #[cfg(test)]
@@ -160,12 +168,19 @@ mod tests {
         assert_eq!(deal_stagger(18), 0.019);
         for size in 1..=8 {
             let cards = 6 * size;
+            let plan = deal_timeline(&vec![PILE; cards]).unwrap();
+            assert!(plan.duration().as_secs_f64() < DEAL_DURATION);
             for i in 0..cards {
+                let frame = |elapsed: f64, face| {
+                    let frame = plan.sample(Duration::from_secs_f64(elapsed), &card_table::SmoothStep).nth(i).unwrap();
+                    assert_eq!(*frame.key, i);
+                    deal_frame(&frame, face)
+                };
                 let start = i as f64 * deal_stagger(cards);
-                assert_eq!(deal(PILE, i, cards, start, face), (STOCK, None, CW, false));
-                assert_eq!(deal(PILE, i, cards, start + 0.34, None).1, None);
-                assert_eq!(deal(PILE, i, cards, start + 0.34, face).1, face);
-                assert_eq!(deal(PILE, i, cards, DEAL_DURATION - 0.01, face), (PILE, face, CW, true));
+                assert_eq!(frame((start - 0.000001).max(0.0), face), (STOCK, None, CW, false));
+                assert_eq!(frame(start + 0.34, None).1, None);
+                assert_eq!(frame(start + 0.34, face).1, face);
+                assert_eq!(frame(DEAL_DURATION - 0.01, face), (PILE, face, CW, true));
             }
         }
     }

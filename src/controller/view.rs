@@ -21,6 +21,7 @@ pub(crate) struct Frame<'a> {
     pub hand_sizes: [usize; 2],
     pub cards: Vec<CardView>,
     pub stock: usize,
+    pub dealing: bool,
     pub pile: (usize, Option<Card>),
     pub cleared: Option<usize>,
     pub heading: &'static str,
@@ -133,6 +134,8 @@ impl Table {
         let hovered = t.hovered_card(m, now);
         let dealing = !t.reduced_motion && now < t.deal_began + motion::DEAL_DURATION;
         let deal_size = t.game.deal_size().get();
+        let mut projected = Vec::new();
+        let mut deal_targets = if dealing { vec![STOCK; 6 * deal_size] } else { Vec::new() };
         for who in [1, 0] {
             for (z, is_hidden) in [(0, true), (1, false), (2, false)] {
                 let player = &t.game.players[who];
@@ -201,39 +204,50 @@ impl Table {
                         else if z == 1 { staged_open.map(|(card, _)| card).or_else(|| player.open.get(i).copied()) }
                         else if who == 0 { player.hand.get(i).copied() }
                         else { remembered_face(known_hand, slot) };
-                    let (a, face, width, settled) = if dealing {
-                        motion::deal(pos, 2 * (z * deal_size + slot) + who, 6 * deal_size, now - t.deal_began, face)
-                    } else { (pos, face, CW, true) };
-                    if knowledge.is_some() && settled && box_rect(a).contains(m) {
-                        hover = match (is_hidden, who, z, face.is_some()) {
-                            (true, 0, _, _) if theirs_left => None,
-                            (true, _, _, _) => Some(CountHover::Unknown(Concealed::Board)),
-                            (false, 1, 2, false) => Some(CountHover::Unknown(Concealed::OpponentHand)),
-                            (false, 1, 2, true) => Some(CountHover::KnownHand),
-                            // A face-up card drawn above a face-down row obscures it.
-                            _ => None,
-                        };
-                    }
-                    if settled {
-                        let target = zone == Zone::Open && drag.is_some_and(|g| g.allows(t, who, i));
-                        let highlighted = selectable && (over || (hovered.is_none() && focused));
-                        let marker = if selectable && !selected && !highlighted {
-                            Some(Marker::Available)
-                        } else if focused && !selectable {
-                            Some(Marker::Focus)
-                        } else { None };
-                        cards.push(CardView {
-                            at: a,
-                            face,
-                            highlight: target || highlighted,
-                            emphasized: target || selectable || who != 0,
-                            marked: selected || (target && over),
-                            marker,
-                        });
-                    } else {
-                        flights.push(MovingCard { at: a, face, width, emphasized: face.is_some(), marked: false });
-                    }
+                    let deal_slot = 2 * (z * deal_size + slot) + who;
+                    if let Some(target) = deal_targets.get_mut(deal_slot) { *target = pos; }
+                    projected.push((who, zone, z, i, is_hidden, pos, face, deal_slot, selectable, selected, focused, over));
                 }
+            }
+        }
+        let plan = if dealing { motion::deal_timeline(&deal_targets) } else { None };
+        let frames: Vec<_> = plan.as_ref().map(|p| {
+            let elapsed = std::time::Duration::from_secs_f64((now - t.deal_began).max(0.));
+            p.sample(elapsed, &card_table::SmoothStep).collect()
+        }).unwrap_or_default();
+        let waiting = frames.iter().filter(|frame| frame.phase == card_table::DealPhase::Waiting).count();
+        for (who, zone, z, i, is_hidden, pos, face, deal_slot, selectable, selected, focused, over) in projected {
+            if frames.get(deal_slot).is_some_and(|frame| frame.phase == card_table::DealPhase::Waiting) { continue; }
+            let (a, face, width, settled) = frames.get(deal_slot)
+                .map_or((pos, face, CW, true), |frame| motion::deal_frame(frame, face));
+            if knowledge.is_some() && settled && box_rect(a).contains(m) {
+                hover = match (is_hidden, who, z, face.is_some()) {
+                    (true, 0, _, _) if theirs_left => None,
+                    (true, _, _, _) => Some(CountHover::Unknown(Concealed::Board)),
+                    (false, 1, 2, false) => Some(CountHover::Unknown(Concealed::OpponentHand)),
+                    (false, 1, 2, true) => Some(CountHover::KnownHand),
+                    // A face-up card drawn above a face-down row obscures it.
+                    _ => None,
+                };
+            }
+            if settled {
+                let target = zone == Zone::Open && drag.is_some_and(|g| g.allows(t, who, i));
+                let highlighted = selectable && (over || (hovered.is_none() && focused));
+                let marker = if selectable && !selected && !highlighted {
+                    Some(Marker::Available)
+                } else if focused && !selectable {
+                    Some(Marker::Focus)
+                } else { None };
+                cards.push(CardView {
+                    at: a,
+                    face,
+                    highlight: target || highlighted,
+                    emphasized: target || selectable || who != 0,
+                    marked: selected || (target && over),
+                    marker,
+                });
+            } else {
+                flights.push(MovingCard { at: a, face, width, emphasized: face.is_some(), marked: false });
             }
         }
         let (shown_count, shown_top) = t.displayed_pile_at(now);
@@ -364,7 +378,8 @@ impl Table {
             active: active.then_some(t.game.turn),
             hand_sizes: [t.visible_hand(0), prep.as_ref().map_or_else(|| t.visible_hand(1), |p| p.opponent_hand)],
             cards,
-            stock: prep.as_ref().and_then(|p| p.stock).unwrap_or_else(|| t.visible_stock()),
+            stock: prep.as_ref().and_then(|p| p.stock).unwrap_or_else(|| t.visible_stock()) + waiting,
+            dealing: plan.is_some(),
             pile,
             cleared: if t.game.setup { None } else { knowledge.as_ref().map(|k| k.cleared.len()) },
             heading,
@@ -388,6 +403,22 @@ mod tests {
     use super::*;
     use crate::controller::Input;
     use palace::DealSize;
+
+    #[test]
+    fn opening_stock_shrinks_without_exposing_waiting_cards_or_mutating_stock() {
+        let table = Table::from_seed(0., false, RuleSet::House, DealSize::new(3).unwrap(), 10);
+        let stock = table.game.stock.len();
+        let start = table.deal_began;
+        let before = table.frame(vec2(0., 0.), start);
+        let middle = table.frame(vec2(0., 0.), start + 0.2);
+        let end = table.frame(vec2(0., 0.), start + 1.);
+        assert!(before.dealing && middle.dealing && !end.dealing);
+        assert!(before.stock > middle.stock && middle.stock > end.stock);
+        assert_eq!(end.stock, stock);
+        assert_eq!(before.flights.len(), 1);
+        assert!(before.flights.iter().all(|card| card.face.is_none()));
+        assert_eq!(table.game.stock.len(), stock);
+    }
 
     #[test]
     fn pile_hover_lists_buried_moves_only_with_card_counting() {

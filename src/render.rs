@@ -388,7 +388,18 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     let stock = t.stock;
     if stock == 0 { placeholder(STOCK); }
     else {
-        if stock > 5 { card(deck, STOCK - vec2(4., 3.), None, false, false, CW); }
+        if t.dealing {
+            // Compress the visual depth without changing the displayed card count.
+            let layers = stock.saturating_sub(1).div_ceil(8).min(7);
+            let back = card_table::Rect::new(STOCK.x, STOCK.y, CW, CH);
+            if let Some(pile) = card_table::Pile::fan(back, (-1.6, -1.2), layers + 1) {
+                for slot in pile.slots(None).rev().filter(|slot| slot.index != 0) {
+                    card(deck, vec2(slot.rect.x, slot.rect.y), None, false, false, CW);
+                }
+            }
+        } else if stock > 5 {
+            card(deck, STOCK - vec2(4., 3.), None, false, false, CW);
+        }
         let drawable = t.controls.stock;
         card(deck, STOCK, None, true, drawable && box_rect(STOCK).contains(m), CW);
         if drawable { draw_circle(STOCK.x + CW - 10., STOCK.y + 9., 3., GOLD); }
