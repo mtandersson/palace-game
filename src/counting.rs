@@ -72,6 +72,9 @@ pub struct CardKnowledge {
 }
 
 impl CardKnowledge {
+    pub(crate) fn has_restricted_unknown_hand(&self) -> bool {
+        self.unknown_opponent_hand > 0 && self.unknown.iter().any(|c| self.allowed_opponent_ranks & rank_bit(c.rank) == 0)
+    }
     /// Returns per-identity odds for a uniformly selected *unknown* slot.
     /// No strategic inference from how the bot chooses equally legal actions.
     pub fn odds(&self, zone: Concealed) -> Vec<CardOdds> {

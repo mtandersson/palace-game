@@ -5,7 +5,9 @@ use crate::bot::{Action, Observation, Phase, PublicEvent, VisibleZone};
 use crate::{Card, DealSize, Game, Player, Rank, RuleSet, Suit, Zone};
 use std::collections::{BTreeSet, VecDeque};
 
-pub const MAGIC: [u8; 8] = *b"POVOR001";
+use super::STANDARD_TABLE;
+const RULES: RuleSet = if STANDARD_TABLE { RuleSet::Standard } else { RuleSet::House };
+pub const MAGIC: [u8; 8] = if STANDARD_TABLE { *b"POSTD001" } else { *b"POVOR001" };
 pub const KEY_LEN: usize = 9;
 pub const ROW_LEN: usize = KEY_LEN + 3;
 pub const POINT: u16 = 32767;
@@ -84,7 +86,7 @@ impl ObsKey {
             seen_ordinary |= !matches!(r, 2 | 10 | 14);
         }
         let visible = h + k + a + b;
-        if live >> (4 * count) != 0 || shown >> (4 * visible) != 0 || !seen_ordinary {
+        if live >> (4 * count) != 0 || shown >> (4 * visible) != 0 || (!STANDARD_TABLE && !seen_ordinary) {
             return false;
         }
         for i in 0..visible {
@@ -109,7 +111,7 @@ impl ObsKey {
     /// from a shared deal size. Blind cards cannot be used before own open
     /// row empties; therefore an open row implies all original blind slots.
     pub fn from_observation(v: &Observation) -> Option<Self> {
-        if v.rules != RuleSet::House
+        if v.rules != RULES
             || v.seat > 1
             || v.stock_count != 0
             || !v.pile.is_empty()
@@ -122,6 +124,15 @@ impl ObsKey {
         let own = &v.players[v.seat];
         let opp = &v.players[1 - v.seat];
         let k = &v.card_knowledge;
+        if STANDARD_TABLE
+            && (own.hidden_count > 3
+                || opp.hidden_count > 3
+                || (!own.open.is_empty() && own.hidden_count != 3)
+                || (!opp.open.is_empty() && opp.hidden_count != 3)
+                || k.has_restricted_unknown_hand())
+        {
+            return None;
+        }
         if k.stock_count != 0
             || !k.pile.is_empty()
             || !(52 - MAX_LIVE..=50).contains(&k.cleared.len())
@@ -280,7 +291,7 @@ fn worlds(k: ObsKey, mut f: impl FnMut(Game)) {
                 winner: None,
                 setup: false,
                 last_card: None,
-                rules: RuleSet::House,
+                rules: RULES,
                 deal_size: DealSize::STANDARD,
                 discarded: discarded.clone(),
                 memory: Default::default(),
@@ -313,7 +324,14 @@ fn play_out(mut g: Game, action: &Action) -> (u32, usize) {
             return (1, steps);
         }
         let p = &g.players[g.turn];
-        let a = continuation(&g.legal_actions(), &p.hand, &p.open).expect("live menu has a policy action");
+        // Standard has no House repetition adjudication. Bound deterministic loops.
+        if STANDARD_TABLE && steps >= crate::rl::MAX_PLIES as usize {
+            return (1, steps);
+        }
+        let prior: Option<Action> = None;
+        #[cfg(feature = "observer-tables")]
+        let prior = if STANDARD_TABLE { crate::standard_open::continuation(&g) } else { prior };
+        let a = prior.or_else(|| continuation(&g.legal_actions(), &p.hand, &p.open)).expect("live menu has a policy action");
         assert!(g.apply_action(&a));
         steps += 1;
     }
@@ -403,7 +421,7 @@ fn evaluate(k: ObsKey, stats: &mut Stats) -> (u16, u8) {
 pub fn rank_groups(max: usize) -> Vec<u32> {
     fn visit(min: usize, n: usize, cs: &mut Vec<Rank>, out: &mut Vec<u32>) {
         if cs.len() == n {
-            if cs.iter().any(|r| !matches!(r, Rank::Two | Rank::Ten | Rank::Ace)) {
+            if STANDARD_TABLE || cs.iter().any(|r| !matches!(r, Rank::Two | Rank::Ten | Rank::Ace)) {
                 out.push(pack(cs.iter().copied()));
             }
             return;
@@ -601,6 +619,7 @@ pub fn evaluate_observation(v: &Observation) -> Option<Lookup> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #![allow(dead_code)]
     pub(crate) fn runtime_fixture() -> (Observation, Vec<u8>) {
         let key = k(&[3, 4, 8], &[], &[8], &[], &[], 2, 0, 0);
         let mut view = None;
@@ -639,7 +658,11 @@ pub(crate) mod tests {
     }
     #[test]
     fn ordered_open_actions_and_hidden_reveals_roundtrip_both_roles() {
-        let key = k(&[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0);
+        let key = if STANDARD_TABLE {
+            k(&[3, 4, 5, 8, 9], &[], &[], &[8], &[], 3, 1, 0)
+        } else {
+            k(&[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0)
+        };
         let mut total = 0;
         worlds(key, |g| {
             for swap in [false, true] {
@@ -660,7 +683,7 @@ pub(crate) mod tests {
             }
             total += 1;
         });
-        assert_eq!(total, 2);
+        assert_eq!(total, if STANDARD_TABLE { 24 } else { 2 });
     }
     #[test]
     fn same_public_board_codec_keeps_open_order_and_does_not_peek_four_down() {
@@ -668,6 +691,10 @@ pub(crate) mod tests {
         let b = k(&[3, 4, 5, 7, 8, 9], &[], &[9], &[4, 3], &[], 2, 1, 0);
         assert_ne!(a, b);
         let four = k(&[2, 3, 4, 5, 8, 9], &[], &[8, 9], &[], &[], 4, 0, 0);
+        if STANDARD_TABLE {
+            worlds(four, |g| assert!(ObsKey::from_observation(&g.observation()).is_none()));
+            return;
+        }
         let mut total = 0;
         let (value, choice) = evaluate(four, &mut Stats::default());
         worlds(four, |g| {
@@ -705,6 +732,10 @@ pub(crate) mod tests {
             game.record_endgame_position();
             assert!(game.apply_action(&Action::Play { from: VisibleZone::Hand, slots: vec![0] }));
             let v = game.observation();
+            if STANDARD_TABLE {
+                assert!(ObsKey::from_observation(&v).is_none());
+                return;
+            }
             assert_eq!(ObsKey::from_observation(&v), Some(key));
             assert_eq!(evaluate_observation(&v).unwrap().points, POINT * 2);
             assert!(game.apply_action(&Action::Play { from: VisibleZone::Open, slots: vec![0] }));
@@ -725,7 +756,7 @@ pub(crate) mod tests {
     }
     #[test]
     fn actual_lookup_uses_equal_key_and_live_legal_action() {
-        let k = k(&[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0);
+        let k = if STANDARD_TABLE { k(&[2, 14], &[14], &[2], &[], &[], 0, 0, 0) } else { k(&[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0) };
         let (p, a) = evaluate(k, &mut Stats::default());
         let mut bytes = MAGIC.to_vec();
         bytes.extend(1u32.to_le_bytes());
@@ -742,4 +773,5 @@ pub(crate) mod tests {
     }
 }
 
+#[path = "observation_open/packed.rs"]
 pub mod packed;

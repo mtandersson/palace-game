@@ -166,7 +166,7 @@ fn root_ids(k: ObsKey) -> Result<Vec<u8>, Error> {
     }
     let v = digits(super::low24(&k.0[3..6]));
     let own = if h != 0 { &v[..h] } else { &v[h + known..h + known + a] };
-    let finish = |rank: u8, count: usize| h + a + x > count || !matches!(rank, 2 | 10 | 14);
+    let finish = |rank: u8, count: usize| super::STANDARD_TABLE || h + a + x > count || !matches!(rank, 2 | 10 | 14);
     let mut same = [0u8; 15];
     let mut first = [0u8; 15];
     for (i, &r) in own.iter().enumerate() {
@@ -185,6 +185,9 @@ fn root_ids(k: ObsKey) -> Result<Vec<u8>, Error> {
                 ids.push(m);
             }
             m = (m - 1) & s;
+        }
+        if super::STANDARD_TABLE {
+            continue;
         }
         let mut mask = 0u8;
         for high in r..=14 {

@@ -47,3 +47,32 @@ observer model and continuation policy. Not perfect play for arbitrary
 positions. Hard reads the packed table on demand at the default output path. Set
 `PALACE_TABLEBASE` to use a packed file from a different location. The raw
 file is the input to the pack command. Keep generated data out of Git.
+
+## Standard
+
+Generate a separate Standard table using all available CPUs.
+
+```sh
+nix develop -c cargo run --release --no-default-features \
+  --features observer-zstd --bin palace-tablebase -- --standard
+```
+
+Put `--standard` first. The output lives under `target/palace-tablebase/standard/`.
+The packed file is `standard-through-six.packed`. The loader checks a separate
+file signature for both raw and compressed data. House clients cannot use it.
+This generator does not activate the table in the desktop app.
+
+Counts refer to live cards across both seats. One is already terminal. For
+each count from two through six the generator validates and merges the
+closed and applicable face-up positions, then makes those actions available
+to every worker computing larger positions. A later clear consults a smaller
+table when covered. Otherwise play uses the existing fixed continuation.
+Only the action is reused, so each simulated world still resolves against
+its actual cards. A branch still unresolved at 1,000 plies scores half.
+
+The Standard model starts with three cards per row and allows finishing
+on any rank. It excludes House straights and voluntary pickups. As with the
+House table, the root must have an empty stock and just-cleared pile.
+The table declines positions where a prior blocked hand rules out any
+remaining unknown rank in an unknown opposing hand. Such public evidence
+cannot be represented by the current key. These are policy estimates.

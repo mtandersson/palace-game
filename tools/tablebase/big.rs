@@ -1,4 +1,4 @@
-use palace::observation_open::{generate_layer, rank_groups, validate_layer_rows, Stats, MAGIC, ROW_LEN};
+use super::model::{generate_layer, rank_groups, validate_layer_rows, Stats, MAGIC, ROW_LEN};
 use std::error::Error;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -15,12 +15,12 @@ const SMOKE_GROUPS: usize = 17;
 const SMOKE_GROUPS_PER_SHARD: usize = 8;
 
 #[derive(Clone, Copy)]
-struct Layer {
-    id: &'static str,
-    live: usize,
-    starting: usize,
-    open: bool,
-    rows: usize,
+pub(super) struct Layer {
+    pub(super) id: &'static str,
+    pub(super) live: usize,
+    pub(super) starting: usize,
+    pub(super) open: bool,
+    pub(super) rows: usize,
 }
 const LAYERS: [Layer; 4] = [
     Layer { id: "five-start3-open", live: 5, starting: 3, open: true, rows: 224_405 },
@@ -33,7 +33,7 @@ fn hash(parts: &[&[u8]]) -> u64 {
     parts.iter().flat_map(|p| p.iter()).fold(0xcbf29ce484222325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3))
 }
 
-fn fingerprint() -> u64 {
+pub(super) fn fingerprint() -> u64 {
     // Bind checkpoint reuse to evaluator sources rather than wall clock, a
     // checkout path, optimization options, or the requested worker count.
     // These are all modules used by the game/observation model, conservatively.
@@ -50,6 +50,8 @@ fn fingerprint() -> u64 {
         source!("repetition.rs"),
         source!("bot.rs"),
         source!("observation_open.rs"),
+        source!("standard_open.rs"),
+        include_bytes!("standard.rs"),
     ])
 }
 
@@ -202,7 +204,7 @@ fn validate_complete(path: &Path, header: &[u8], layer: Layer, shards: &[Shard<'
     Ok(())
 }
 
-fn generate_one(out: &Path, layer: Layer, fingerprint: u64, jobs: usize, smoke: bool) -> Result<PathBuf> {
+pub(super) fn generate_one(out: &Path, layer: Layer, fingerprint: u64, jobs: usize, smoke: bool) -> Result<PathBuf> {
     // Normal operation uses all groups of exactly that live size; different
     // lengths never leak into a layer. Smoke takes exactly the same 17 evenly
     // spaced groups used by the archived open-reserve cross-checks.

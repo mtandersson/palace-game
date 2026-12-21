@@ -1,4 +1,4 @@
-use palace::observation_open::{validate_rows, MAGIC, ROW_LEN};
+use super::model::{validate_rows, MAGIC, ROW_LEN};
 use palace::observation_table5::generate_rows;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -443,6 +443,25 @@ mod tests {
 
     #[test]
     fn small_checkpoints_resume_deterministically_and_merge_deduplicates() {
+        if MAGIC != palace::observation_open::MAGIC {
+            let (body, stats) = super::super::model::generate_layer(&super::super::model::rank_groups(2), 3, false);
+            assert_eq!(stats.keys, 689);
+            let mut raw = MAGIC.to_vec();
+            raw.extend(689_u32.to_le_bytes());
+            raw.extend(body);
+            assert!(palace::observation_open::Table::open(raw.clone()).is_none());
+            assert!(super::super::model::Table::open(raw.clone()).is_some());
+            let (packed, _) = super::super::model::packed::pack(
+                &raw,
+                super::super::model::packed::Mode::Recommend,
+                super::super::model::packed::Codec::Plain,
+                1024,
+            )
+            .unwrap();
+            assert!(palace::observation_open::packed::PackedTable::open(&packed).is_err());
+            assert!(super::super::model::packed::PackedTable::open(&packed).unwrap().verify(&raw, true).unwrap() >= 689);
+            return;
+        }
         let root = Scratch::new();
         let (one, two, joint) = (root.0.join("one"), root.0.join("two"), root.0.join("joint"));
         let ck = root.0.join("ck");
