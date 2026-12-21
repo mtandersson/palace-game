@@ -1,7 +1,7 @@
-use crate::RenderError;
+use super::RenderError;
 use macroquad::prelude::{FilterMode, Image, ImageFormat, Texture2D};
 
-use card_table::atlas::{Atlas, AtlasRegion, AtlasSet};
+use crate::atlas::{Atlas, AtlasRegion, AtlasSet};
 struct GpuAtlas<const N: usize> {
     pages: Vec<Texture2D>,
     regions: [AtlasRegion; N],

@@ -3,7 +3,7 @@
 #![deny(missing_docs)]
 
 #[cfg(any(feature = "classic-faces", feature = "crown-back",))]
-use card_table::atlas::{Atlas, AtlasRegion, AtlasSet};
+use crate::atlas::{Atlas, AtlasRegion, AtlasSet};
 
 #[cfg(feature = "classic-faces")]
 /// CC0 Classic faces, in spades, hearts, clubs, diamonds and A–K order.

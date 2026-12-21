@@ -19,7 +19,7 @@ fn validate<const N: usize>(atlas: card_table::atlas::Atlas<'_, N>) {
 #[cfg(feature = "classic-faces")]
 #[test]
 fn classic_52_distinct_faces_no_back_slot() {
-    let sets = card_table_assets::classic_faces();
+    let sets = card_table::assets::classic_faces();
     for (a, w) in [(sets.small, 70), (sets.large.unwrap(), 200)] {
         let h = w * 7 / 5;
         assert_eq!(
@@ -49,5 +49,5 @@ fn back(set: card_table::atlas::AtlasSet<'_, 1>) {
 #[cfg(feature = "crown-back")]
 #[test]
 fn crown_contains_only_one_card() {
-    back(card_table_assets::crown_back())
+    back(card_table::assets::crown_back())
 }

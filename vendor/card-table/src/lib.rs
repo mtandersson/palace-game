@@ -203,3 +203,9 @@ pub use deal::{Deal, DealError, DealFrame, DealPhase, DealTarget};
 
 mod pile;
 pub use pile::{Pile, PileSlot};
+
+/// Optional built-in card fronts and backs, selected independently.
+pub mod assets;
+/// GPU painter for an existing Macroquad window.
+#[cfg(feature = "macroquad")]
+pub mod render;

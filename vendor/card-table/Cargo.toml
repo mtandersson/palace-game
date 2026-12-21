@@ -2,10 +2,23 @@
 name = "card-table"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
-description = "Renderer-neutral card table animation primitives"
+license = "MIT AND CC0-1.0"
+description = "Card-table motion, geometry and optional GPU rendering and deck art"
 readme = "README.md"
 
 [workspace]
-members = ["crates/card-table-macroquad", "crates/card-table-assets"]
 resolver = "2"
+
+[dependencies]
+macroquad = { version = "0.4.16", optional = true, default-features = false }
+
+[features]
+default = []
+classic-faces = []
+crown-back = []
+palace-deck = ["classic-faces", "crown-back"]
+macroquad = ["dep:macroquad"]
+
+[[test]]
+name = "packs"
+required-features = ["macroquad"]

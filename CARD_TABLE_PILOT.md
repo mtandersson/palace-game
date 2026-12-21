@@ -1,7 +1,7 @@
 # Card-table motion pilot
 
 This test branch uses a source snapshot of the independent MIT-licensed
-`card-table` crate at library commit `d877c5cfea3476de8bcebe67b743f6cc8e975dab`. The temporary
+`card-table` crate at commit `64e888911f9ac7f16a309c035eeea9ea0d13b253`. The temporary
 snapshot in `vendor/card-table` keeps the branch buildable from a single
 checkout, without credentials for a second repository. Make changes to the
 standalone crate first; replace this snapshot with a pinned external dependency
@@ -9,7 +9,7 @@ once its distribution path is settled.
 
 The crate owns the ordered opening timeline, stagger, flight geometry and
 pile stack geometry. The game still owns allowed faces, flip choreography,
-table policy, input locks and game rules. The core crate stays graphics-free; the separate Macroquad renderer ships no artwork. The optional card-table-assets catalog supplies only the selected packs. Games can use its clipping and picking APIs for future
+table policy, input locks and game rules. Both games use one card-table dependency. Its default build is graphics-free; the macroquad and artwork features are independent. Games can use its clipping and picking APIs for future
 pile UI without switching away from Macroquad.
 
 The library demonstrates a downstream `Easing` implementation:

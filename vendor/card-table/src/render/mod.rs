@@ -6,8 +6,8 @@
 #![deny(missing_docs)]
 
 mod art;
-pub use card_table::atlas::{Atlas, AtlasRegion, AtlasSet};
-pub use card_table::Rect;
+pub use crate::atlas::{Atlas, AtlasRegion, AtlasSet};
+pub use crate::Rect;
 
 use art::GpuArt;
 use macroquad::prelude::{

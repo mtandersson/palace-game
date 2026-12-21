@@ -90,19 +90,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 [[package]]
 name = "card-table"
 version = "0.1.0"
-
-[[package]]
-name = "card-table-assets"
-version = "0.1.0"
 dependencies = [
- "card-table",
-]
-
-[[package]]
-name = "card-table-macroquad"
-version = "0.1.0"
-dependencies = [
- "card-table",
  "macroquad",
 ]
 
@@ -590,8 +578,6 @@ name = "palace"
 version = "0.2.0"
 dependencies = [
  "card-table",
- "card-table-assets",
- "card-table-macroquad",
  "dirs",
  "macroquad",
  "objc2",

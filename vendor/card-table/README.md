@@ -4,7 +4,7 @@ Renderer-neutral Rust building blocks for an interactive card table:
 ordered deal timelines, animated card rectangles, and stack placement and
 picking from the same geometry. The library produces presentation data;
 your game supplies rules, artwork, layout policy, and visible faces.
-It has no dependencies beyond the Rust standard library.
+The default build has no dependencies beyond the Rust standard library.
 
 ```sh
 cargo run --example deal
@@ -64,9 +64,9 @@ Opening layouts and ownership of card faces remain application concerns.
 Neither the deal nor the pile requires a display or knows which game is
 running. The API remains experimental until desktop pilots are validated.
 
-## GPU rendering
-Use [card-table-macroquad](crates/card-table-macroquad/README.md) to draw
-standard or custom decks in a Macroquad window. The core crate retains
-no graphics dependencies.
+## Optional GPU rendering and decks
 
-Asset packs are independent of rendering; [choose exactly which faces and backs to ship](crates/card-table-assets/README.md).
+Enable the `macroquad` feature for `card_table::render::CardRenderer`. Supply your own atlas or choose built-in fronts and backs from `card_table::assets`. Neither the renderer nor the default build embeds artwork. The host owns the event loop, rules and reveal decisions. Use `replace_faces` or `replace_back` to change one side independently.
+
+
+This vendored snapshot intentionally contains only the two components used by Palace. Neither is included by default. Choose `classic-faces`, `crown-back`, or both with the `palace-deck` feature. The upstream catalog can grow without adding artwork to this distribution. Both asset descriptors use the same public types as the full catalog. See [provenance](assets/PROVENANCE.md).

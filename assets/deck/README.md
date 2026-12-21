@@ -17,7 +17,7 @@ Unknown cards all use one shared back, including in card-counting mode.
 
 From this directory, run `python3 render.py` with Inkscape 1.4 and Pillow
 13.0.0. The input archive contains only SVGs, no scripts; the build is
-offline. The two historical PNGs are retained here as regeneration inputs. On the shared-renderer pilot, the game embeds only the separate Classic face PNGs and Palace crown PNGs in the vendored card-table-assets crate; see [the pilot notes](../../CARD_TABLE_PILOT.md). Players
+offline. The two historical PNGs are retained here as regeneration inputs. On the shared-renderer pilot, the game embeds only the separate Classic face PNGs and Palace crown PNGs in the vendored card-table crate; see [the pilot notes](../../CARD_TABLE_PILOT.md). Players
 do not need these tools, external files, fonts or an internet connection.
 Run `cargo test --release --bin palace` to check the packaged art.
 

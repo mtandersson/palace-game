@@ -1,5 +1,5 @@
 //! Palace's observer-safe adapter to the common GPU card painter.
-use card_table_macroquad::{CardRenderer, CardSide, CardSprite, Rect, StandardFace, Suit};
+use card_table::render::{CardRenderer, CardSide, CardSprite, Rect, StandardFace, Suit};
 use macroquad::prelude::{screen_dpi_scale, screen_height, screen_width};
 use palace::{Card, Rank, Suit as PalaceSuit};
 
@@ -31,8 +31,8 @@ impl Deck {
     pub fn load() -> Self {
         Self(
             CardRenderer::with_art(
-                card_table_assets::classic_faces(),
-                card_table_assets::crown_back(),
+                card_table::assets::classic_faces(),
+                card_table::assets::crown_back(),
             )
             .expect("bundled card artwork is valid"),
         )
