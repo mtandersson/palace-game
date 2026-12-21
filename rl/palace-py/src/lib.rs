@@ -56,11 +56,16 @@ struct VecEnv {
 #[pymethods]
 impl VecEnv {
     #[new]
-    #[pyo3(signature = (n, opponent = "self", seed = 0, threads = 0, cards_per_row = 3, duplicate = false))]
-    fn new(n: usize, opponent: &str, seed: u64, threads: usize, cards_per_row: u8, duplicate: bool) -> PyResult<Self> {
+    #[pyo3(signature = (n, opponent = "self", seed = 0, threads = 0, cards_per_row = 3, duplicate = false, rules = "house"))]
+    fn new(n: usize, opponent: &str, seed: u64, threads: usize, cards_per_row: u8, duplicate: bool, rules:&str) -> PyResult<Self> {
         let kind = parse_opponent(opponent)?;
         let size = parse_size(cards_per_row)?;
-        Ok(Self { inner: rl::VecEnv::with_duplicate(n, kind, size, seed, threads_or_all(threads), duplicate) })
+        let rules=match rules {
+            "house"=>palace::RuleSet::House,
+            "standard" if cards_per_row==3 && matches!(kind,Opponent::SelfPlay|Opponent::Random|Opponent::Heuristic)=>palace::RuleSet::Standard,
+            _=>return Err(PyValueError::new_err("invalid rules, opponent or row size"))
+        };
+        Ok(Self { inner: rl::VecEnv::with_rules(n, kind, size, seed, threads_or_all(threads), duplicate,rules) })
     }
 
     fn __len__(&self) -> usize { self.inner.len() }

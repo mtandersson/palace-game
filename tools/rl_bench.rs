@@ -141,7 +141,55 @@ fn report(a: &str, b: &str, seeds: u64, threads: usize) {
     }
 }
 
+// Emit one row per independent deal, keeping both seat outcomes together.
+fn standard_duel(args: &[String]) {
+    use palace::neural_bot::{Network, NeuralBot};
+    let start: u64 = args[4].parse().unwrap();
+    let count: u64 = args[5].parse().unwrap();
+    let workers = std::thread::available_parallelism().unwrap().get() as u64;
+    let load = |path: &str| if path == "house" { Network::embedded() } else { Network::load(path.as_ref()) }.expect("network");
+    std::thread::scope(|scope| {
+        for worker in 0..workers {
+            let load = &load;
+            scope.spawn(move || {
+                let a = load(&args[2]);
+                let b = (args[3] != "easy").then(|| load(&args[3]));
+                for i in (worker..count).step_by(workers as usize) {
+                    let seed = start + i;
+                    let mut results = [0; 2];
+                    let mut truncated = 0;
+                    for (home, result) in results.iter_mut().enumerate() {
+                        let mut game = palace::rl::standard_deal(seed);
+                        let mut candidate = NeuralBot::new(a.clone(), seed ^ 0x1234);
+                        let mut opponent = b.as_ref().map(|net| NeuralBot::new(net.clone(), seed ^ 0xabcd));
+                        for _ in 0..palace::rl::MAX_PLIES {
+                            if game.is_finished() {
+                                break;
+                            }
+                            if game.turn == home {
+                                game.bot_turn_with(&mut candidate)
+                            } else if let Some(bot) = opponent.as_mut() {
+                                game.bot_turn_with(bot)
+                            } else {
+                                game.try_bot_turn()
+                            }
+                            .unwrap();
+                        }
+                        truncated += usize::from(!game.is_finished());
+                        *result = game.winner.map_or(1, |w| if w == home { 2 } else { 0 });
+                    }
+                    println!("{seed} {} {} {truncated}", results[0], results[1]);
+                }
+            });
+        }
+    });
+}
+
 fn main() {
+    let argv: Vec<_> = std::env::args().collect();
+    if argv.get(1).is_some_and(|s| s == "standard") {
+        return standard_duel(&argv);
+    }
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("duel") {
         let deals = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(500);

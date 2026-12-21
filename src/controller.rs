@@ -147,6 +147,7 @@ pub(crate) struct Table {
     opponent: Difficulty,
     new_game: Option<NewGame>,
     hard: Option<HardBot>,
+    standard: Option<palace::neural_bot::NeuralBot>,
     hard_setup: Option<HardSetupTrace>,
     selected: Vec<usize>,
     message: String,
@@ -209,6 +210,12 @@ impl Table {
             Some((game, bot, trace)) => (game, difficulty, Some(bot), Some(trace)),
             None => (Game::with_observed_setup(deal_seed, rules, house_deal_size), Difficulty::Easy, None, None),
         };
+        let standard = if rules == RuleSet::Standard && difficulty == Difficulty::Neural {
+            palace::neural_bot::NeuralBot::standard(deal_seed)
+        } else {
+            None
+        };
+        let opponent = if standard.is_some() { Difficulty::Neural } else { opponent };
         let summary = || bot_setup::summary(&game, hard_setup.as_ref());
         let message = reduced_motion.then(summary).flatten().unwrap_or_else(|| match rules {
             RuleSet::House => "Drag cards to arrange them or use Auto draw.".into(),
@@ -220,6 +227,7 @@ impl Table {
             opponent,
             new_game: None,
             hard,
+            standard,
             hard_setup,
             selected: Vec::new(),
             message,
@@ -980,6 +988,9 @@ impl Table {
         if let Some(mut bot) = self.hard.take() {
             self.apply_bot_turn(now, |game| game.bot_turn_with(&mut bot));
             self.hard = Some(bot);
+        } else if let Some(mut bot) = self.standard.take() {
+            self.apply_bot_turn(now, |game| game.bot_turn_with(&mut bot));
+            self.standard = Some(bot);
         } else {
             self.apply_bot_turn(now, Game::try_bot_turn);
         }

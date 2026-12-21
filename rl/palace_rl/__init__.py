@@ -96,8 +96,11 @@ class VecEnv:
 
     def __init__(self, n: int, opponent: str = "self", seed: int = 0,
                  threads: int = 0, cards_per_row: int = 3, duplicate: bool = False,
-                 tablebase: bool = False):
-        self._env = _native.VecEnv(n, opponent, seed, threads, cards_per_row, duplicate)
+                 tablebase: bool = False, rules: str = "house"):
+        if rules == "standard" and tablebase:
+            raise ValueError("House table only")
+        self.rules = rules
+        self._env = _native.VecEnv(n, opponent, seed, threads, cards_per_row, duplicate, rules)
         self.n = n
         if tablebase and not self._env.use_tablebase():
             raise FileNotFoundError("endgame table not found (PALACE_TABLEBASE or target/palace-tablebase)")
@@ -116,6 +119,8 @@ class VecEnv:
         always uses deep; "explore" plays the network's row or, with
         probability ``explore``, a random one. ``other``: a setup network
         file for the other seat instead of deep. Re-deals every slot."""
+        if self.rules == "standard":
+            raise ValueError("Standard uses fixed opening setup")
         self._env.set_setup(mode, None if path is None else str(path), explore,
                             None if other is None else str(other))
 

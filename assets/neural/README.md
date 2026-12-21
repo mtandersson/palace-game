@@ -27,3 +27,8 @@ To update:
 ```sh
 nix develop .#rl -c python rl/export.py --half rl/runs/ladder-NNN.pt assets/neural/palace.palnet
 ```
+
+The separate Standard policy is embedded when standard.palnet is present
+at build time. For local testing, PALACE_NEURAL_STANDARD overrides only
+that policy. Standard never falls back to House weights or the House table.
+See the Standard section of RL_PLAN.md for training and qualification.
