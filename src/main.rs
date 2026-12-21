@@ -34,7 +34,7 @@ const COUNTING: Rect = Rect::new(575., 26., 183., 37.);
 const CLEARED: Rect = Rect::new(633., 344., 164., 36.);
 const HELP: Rect = Rect::new(768., 26., 76., 37.);
 const RESTART: Rect = Rect::new(852., 26., 110., 37.);
-const AUTO_DRAW: Rect = Rect::new(486., 661., 142., 43.);
+
 const PLAY: Rect = Rect::new(640., 661., 150., 43.);
 const TAKE: Rect = Rect::new(802., 661., 156., 43.);
 const CLOSE: Rect = Rect::new(420., 531., 160., 44.);

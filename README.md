@@ -143,7 +143,8 @@ then the face-up card.
   Returned cards remain public knowledge.
 - **Standard:** **Auto draw** uses swaps before the first stack to maximize
   current matches, then stacks on either side while possible. These stacks
-  are permanent. For manual placement use **Mode: swap** or **Mode: stack**.
+  are permanent. Match either side to stack and draw a replacement.
+  Before stacking, a different rank swaps with one of your own cards.
   The first stack ends swapping.
 
 Auto draw shows the same movements as manual placement. Press **M** to

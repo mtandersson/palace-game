@@ -4,8 +4,8 @@ use crate::controller::new_game::{size_rect, CANCEL, DEAL, PICK_EASY, PICK_HARD,
 use crate::controller::view::{Frame, Marker, PileGroup, Ranks, Sweep, Tooltip};
 use crate::controller::{Difficulty, NewGame};
 use crate::{
-    box_rect, ease, motion, Deck, Fonts, AUTO_DRAW, BELT, BG, CH, CLEARED, CLOSE, COUNTING, CW, FELT, GOLD, H, HELP, HOUSE, INK, IVORY,
-    LINE, MINT, PAPER_DIM, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W,
+    box_rect, ease, motion, Deck, Fonts, BELT, BG, CH, CLEARED, CLOSE, COUNTING, CW, FELT, GOLD, H, HELP, HOUSE, INK, IVORY, LINE, MINT,
+    PAPER_DIM, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W,
 };
 use macroquad::prelude::*;
 use palace::{Card, DealSize, Rank, RuleSet, Suit};
@@ -468,12 +468,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     if let Some(take) = t.controls.take {
         button(fonts, TAKE, take.label, m, take.enabled, false);
     }
-    let width = if let Some(draw) = t.controls.standard_draw {
-        button(fonts, AUTO_DRAW, draw.label, m, draw.enabled, false);
-        430.
-    } else {
-        570.
-    };
+    let width = 570.;
     fonts.regular.label(t.message, 18).fit(width).draw(44., 682., IVORY);
     fonts.regular.label(t.hint, 14).fit(width).draw(44., 704., MINT);
 
@@ -509,7 +504,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
             if house {
                 "Auto draw collects pairs. Drag cards to stack or replace. Fill every slot to start."
             } else {
-                "Auto draw swaps then stacks permanently. Or choose swap and stack manually."
+                "Swap your own cards first. Stacking a match on either side ends swaps."
             },
             "Click a card or drag it to the play pile. Right-click or Shift-click to mark cards.",
             "Click the last matching card or press Enter to play a group.",
