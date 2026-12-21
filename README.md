@@ -200,7 +200,7 @@ without picking up the pile. It uses only information available to you.
 In a crowded hand, thin edges separate the cards and corner ranks fit the
 visible strip.
 
-When the packed table covers your current House position, card counting
+When the packed table covers your current Standard or House position, card counting
 shows **Your endgame score** below the turn status. It displays the stored
 expected points from 0 to 2 (loss = 0, draw = 1, win = 2), not a win
 probability. Nothing is calculated or displayed when the table has no match.
@@ -208,15 +208,27 @@ probability. Nothing is calculated or displayed when the table has no match.
 ## Offline endgame tablebase
 
 Use the [tablebase guide](tools/tablebase/README.md) to generate and verify
-the two-to-six-card House endgame table with one Cargo command, resumable
+the two-to-six-card Standard and House endgame tables with one Cargo command, resumable
 checkpoints and optional block compression. The desktop game does not
 require the table, and generated files are not tracked in Git.
 
-Medium and Hard automatically consult the packed table at
+When playing against an advanced bot or using card counting, Palace checks the ruleset’s optional
+table. When no local file or override exists, Palace can download that
+ruleset's table from GitHub Releases and verify it before caching it.
+Set `PALACE_TABLEBASE_DOWNLOAD=0` to skip this background worker.
+
+Standard Neural checks
+`target/palace-tablebase/standard/standard-through-six.packed`.
+Set `PALACE_STANDARD_TABLEBASE` to use a different local file.
+The [Standard download](https://github.com/mtandersson/palace-game/releases/tag/standard-tablebase-v1)
+is about 111 MB. Standard falls back to the network when the public
+information rules out hidden assignments the table assumes possible.
+
+House Medium, Hard and Neural automatically consult the packed table at
 `target/palace-tablebase/palace-through-six-with-actions.packed` relative to the
 working directory. Set `PALACE_TABLEBASE` to an alternate packed file path.
 The game logs whether it opens the file when dealing and when the computer
-takes a tablebase move. Lookups apply to supported House endgames with empty
+takes a tablebase move. Lookups apply to supported endgames with empty
 stock and two to six live cards after a clear. If the file or a legal
 recommendation is unavailable, each level uses its own policy. Easy does
 not consult the table.

@@ -428,8 +428,7 @@ impl Table {
         let endgame_score = if knowledge.is_some()
             && active
             && t.game.turn == 0
-            && house
-            && matches!(deal_size, 3 | 4)
+            && (!house || matches!(deal_size, 3 | 4))
             && t.new_game.is_none()
             && t.game.stock.is_empty()
             && t.game.pile.is_empty()
@@ -475,6 +474,32 @@ mod tests {
     use super::*;
     use crate::controller::Input;
     use palace::DealSize;
+
+    #[test]
+    #[ignore = "requires the full Standard table"]
+    fn real_standard_score_only_appears_with_counting() {
+        let mut table = Table::new(0., true);
+        for seed in 0..100 {
+            table.game = palace::rl::standard_deal(seed);
+            for _ in 0..palace::rl::MAX_PLIES {
+                if table.game.is_finished() {
+                    break;
+                }
+                if table.game.turn == 0 && table.game.pile.is_empty() && table.game.discarded_count() >= 46 {
+                    table.counting = false;
+                    assert!(table.frame(Vec2::ZERO, 10.).endgame_score.is_none());
+                    table.counting = true;
+                    if let Some(points) = table.frame(Vec2::ZERO, 10.).endgame_score {
+                        eprintln!("Seed {seed}, player score {points}");
+                        assert!(points <= 65534);
+                        return;
+                    }
+                }
+                table.game.try_bot_turn().unwrap();
+            }
+        }
+        panic!("no covered Standard player turn");
+    }
 
     #[test]
     fn pile_hover_lists_buried_moves_only_with_card_counting() {

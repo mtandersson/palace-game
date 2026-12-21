@@ -147,7 +147,7 @@ pub(crate) struct Table {
     opponent: Difficulty,
     new_game: Option<NewGame>,
     hard: Option<HardBot>,
-    standard: Option<palace::neural_bot::NeuralBot>,
+    standard: Option<palace::hard_bot::StandardBot>,
     hard_setup: Option<HardSetupTrace>,
     selected: Vec<usize>,
     message: String,
@@ -211,7 +211,7 @@ impl Table {
             None => (Game::with_observed_setup(deal_seed, rules, house_deal_size), Difficulty::Easy, None, None),
         };
         let standard = if rules == RuleSet::Standard && difficulty == Difficulty::Neural {
-            palace::neural_bot::NeuralBot::standard(deal_seed)
+            palace::hard_bot::StandardBot::open(deal_seed)
         } else {
             None
         };

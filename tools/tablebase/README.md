@@ -60,7 +60,7 @@ nix develop -c cargo run --release --no-default-features \
 Put `--standard` first. The output lives under `target/palace-tablebase/standard/`.
 The packed file is `standard-through-six.packed`. The loader checks a separate
 file signature for both raw and compressed data. House clients cannot use it.
-This generator does not activate the table in the desktop app.
+Standard Neural opens the generated file automatically at this location.
 
 Counts refer to live cards across both seats. One is already terminal. For
 each count from two through six the generator validates and merges the
