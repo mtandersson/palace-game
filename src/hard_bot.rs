@@ -5,6 +5,8 @@ mod archive_fixture;
 pub mod download;
 pub(crate) mod search;
 mod search_memory;
+mod standard;
+pub use standard::StandardBot;
 pub(crate) mod setup;
 
 use crate::bot::house_ladder::CapacityGuard;
@@ -291,6 +293,7 @@ impl EndgameTable {
 /// Caches the tablebase estimate for the current public position.
 #[derive(Default)]
 pub struct EndgameScore {
+    standard: standard::Score,
     tablebase: std::cell::OnceCell<Option<PackedFile>>,
     last: Option<(ObsKey, Option<u16>)>,
 }
@@ -303,6 +306,9 @@ impl EndgameScore {
     /// Returns the stored point value in units of POINT per point.
     /// Uses the table's modeled continuation from the acting seat.
     pub fn points(&mut self, view: &Observation) -> Option<u16> {
+        if view.rules == RuleSet::Standard {
+            return self.standard.points(view);
+        }
         let key = ObsKey::from_observation(view)?;
         if let Some((previous, points)) = self.last {
             if previous == key {
@@ -341,7 +347,7 @@ mod tests {
         let codec = if cfg!(feature = "zstd") { Codec::Zstd } else { Codec::Plain };
         let (packed, _) = pack(&bytes, Mode::Recommend, codec, 1024).unwrap();
         std::fs::write(&path, packed).unwrap();
-        let mut score = EndgameScore { tablebase: PackedFile::open(&path).into(), last: None };
+        let mut score = EndgameScore { standard: Default::default(), tablebase: PackedFile::open(&path).into(), last: None };
         assert_eq!(score.points(&view), Some(POINT));
         let mut outside_table = view.clone();
         outside_table.history.clear();

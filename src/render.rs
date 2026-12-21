@@ -523,7 +523,11 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
                 "With no legal move, draw blind or take the pile."
             },
             "If a blind card cannot be played, take the pile.",
-            if house { "No finish on 2, 10 or ace. A final blind one fails." } else { "" },
+            if house {
+                "No finish on 2, 10 or ace. A final blind one fails."
+            } else {
+                "Counting shows Standard endgame points when covered. Draws count as 1."
+            },
             if house { "Straights: 3+ consecutive ranks from 2–9 or J–A. Any suit." } else { "" },
             if house { "The lowest must play; the highest goes on top." } else { "" },
             "Empty stock: the same position three times is a draw.",
@@ -532,7 +536,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
         .enumerate()
         {
             if !line.is_empty() {
-                let step = if house { 24. } else { 33. };
+                let step = if house { 24. } else { 31. };
                 fonts.regular.label(line, 19).fit(566.).draw(217., 225. + i as f32 * step, MINT);
             }
         }

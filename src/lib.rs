@@ -2261,5 +2261,5 @@ mod observation_open;
 
 const STANDARD_TABLE: bool = false;
 
-#[cfg(feature = "observer-tables")]
+#[allow(dead_code)]
 pub mod standard_open;

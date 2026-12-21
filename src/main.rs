@@ -86,11 +86,12 @@ fn ease(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-/// A quiet corner note while the optional House move table is fetched.
-fn table_note(status: Status) -> Option<String> {
+/// A quiet corner note while the optional move table is fetched.
+fn table_note(status: Status, house: bool) -> Option<String> {
+    let (name, size) = if house { ("House", download::BYTES) } else { ("Standard", download::STANDARD_BYTES) };
     match status {
-        Status::Downloading(bytes) => Some(format!("Downloading House move table… {}%", bytes * 100 / download::BYTES,)),
-        Status::Verifying => Some("Verifying House move table…".into()),
+        Status::Downloading(bytes) => Some(format!("Downloading {name} move table… {}%", bytes * 100 / size,)),
+        Status::Verifying => Some(format!("Verifying {name} move table…")),
         Status::Checking | Status::Ready | Status::Unavailable => None,
     }
 }
@@ -106,12 +107,9 @@ async fn main() {
     let deck = Deck::load();
     let felt = motion::felt();
     let mut t = Table::at_launch(get_time(), false);
-    let table_updates = download::start();
-    let mut table_status = None;
+    let mut updates = [None, None];
+    let mut table_status = [None, None];
     loop {
-        while let Ok(status) = table_updates.try_recv() {
-            table_status = Some(status);
-        }
         let now = get_time();
         let aspect = screen_width().max(1.) / screen_height().max(1.);
         let virtual_w = W.max(H * aspect);
@@ -146,8 +144,16 @@ async fn main() {
         clear_background(BG);
         set_camera(&camera);
         render::draw_table(&fonts, &deck, &felt, &frame);
-        if let Some(note) = table_status.and_then(table_note) {
-            fonts.regular.label(&note, 12).draw(26., H - 6., PAPER_DIM);
+        // Defer optional downloads until the player actually deals that ruleset.
+        let slot = usize::from(frame.house);
+        if frame.new_game.is_none() && (frame.counting || frame.opponent != controller::Difficulty::Easy) {
+            let rx = updates[slot].get_or_insert_with(if frame.house { download::start } else { download::start_standard });
+            while let Ok(status) = rx.try_recv() {
+                table_status[slot] = Some(status);
+            }
+            if let Some(note) = table_status[slot].and_then(|s| table_note(s, frame.house)) {
+                fonts.regular.label(&note, 12).draw(26., H - 6., PAPER_DIM);
+            }
         }
         set_default_camera();
         next_frame().await;
