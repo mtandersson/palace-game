@@ -65,7 +65,7 @@ bundle to update the game.
 
 ## Run locally
 
-Install stable Rust, then run `cargo run --release`. On Debian/Ubuntu, install the X11 and OpenGL build libraries first: `sudo apt-get install libx11-dev libxi-dev libgl1-mesa-dev`. Macroquad uses a native window, with X11 or XWayland as the initial Linux baseline. Use `cargo test --no-default-features` to test the rules without opening a window. CI builds Windows, macOS and Linux separately; a successful compile is not a GUI smoke test.
+Install rustup, then run `cargo run --release`. Rustup reads the Rust version and required components from `rust-toolchain.toml`. CI, the Nix development shells and the Nix package use the same file. On Debian/Ubuntu, install the X11 and OpenGL build libraries first: `sudo apt-get install libx11-dev libxi-dev libgl1-mesa-dev`. Macroquad uses a native window, with X11 or XWayland as the initial Linux baseline. Use `cargo test --no-default-features` to test the rules without opening a window. CI builds Windows, macOS and Linux separately; a successful compile is not a GUI smoke test.
 
 ### Nix and direnv
 

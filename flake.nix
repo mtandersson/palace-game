@@ -1,18 +1,26 @@
 {
   description = "Palace card game and development shell";
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
+  # Provides the Rust version pinned in rust-toolchain.toml, which CI uses too.
+  inputs.rust-overlay = {
+    url = "github:oxalica/rust-overlay";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 
-  outputs = { nixpkgs, ... }:
+  outputs = { nixpkgs, rust-overlay, ... }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+      pkgsFor = system: nixpkgs.legacyPackages.${system}.extend rust-overlay.overlays.default;
+      rustFor = pkgs: pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
     in
     {
       packages = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
         system:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
+          pkgs = pkgsFor system;
           manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
-          palace = pkgs.rustPlatform.buildRustPackage {
+          rustPlatform = pkgs.makeRustPlatform { cargo = rustFor pkgs; rustc = rustFor pkgs; };
+          palace = rustPlatform.buildRustPackage {
             pname = "palace";
             version = manifest.package.version;
             src = ./.;
@@ -39,13 +47,14 @@
       devShells = nixpkgs.lib.genAttrs systems (
         system:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
+          pkgs = pkgsFor system;
           isLinux = pkgs.stdenv.hostPlatform.isLinux;
+          rust = rustFor pkgs;
           linuxLibraries = with pkgs; [ libglvnd libx11 libxi libxkbcommon alsa-lib ];
           rlShell = torch: extraHook: pkgs.mkShell {
             packages = [
               (pkgs.python3.withPackages (p: [ (torch p) ] ++ (with p; [ numpy tensorboard matplotlib ])))
-            ] ++ (with pkgs; [ cargo rustc rustfmt clippy pkg-config ffmpeg-headless ]);
+            ] ++ [ rust ] ++ (with pkgs; [ pkg-config ffmpeg-headless ]);
             buildInputs = [ pkgs.zstd ];
             shellHook = ''
               export PYTHONPATH="$PWD/rl''${PYTHONPATH:+:$PYTHONPATH}"
@@ -54,7 +63,7 @@
         in
         {
           default = pkgs.mkShell {
-            packages = with pkgs; [ cargo rustc rustfmt clippy pkg-config bash python3 ];
+            packages = [ rust ] ++ (with pkgs; [ pkg-config bash python3 ]);
             buildInputs = [ pkgs.zstd ] ++ pkgs.lib.optionals isLinux linuxLibraries;
             # Miniquad loads X11 and OpenGL libraries at runtime.
             shellHook = pkgs.lib.optionalString isLinux ''
