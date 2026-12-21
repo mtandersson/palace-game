@@ -92,6 +92,14 @@ name = "card-table"
 version = "0.1.0"
 
 [[package]]
+name = "card-table-macroquad"
+version = "0.1.0"
+dependencies = [
+ "card-table",
+ "macroquad",
+]
+
+[[package]]
 name = "cc"
 version = "1.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -575,6 +583,7 @@ name = "palace"
 version = "0.2.0"
 dependencies = [
  "card-table",
+ "card-table-macroquad",
  "dirs",
  "macroquad",
  "objc2",

@@ -63,3 +63,8 @@ for a selectable overlapping tableau.
 Opening layouts and ownership of card faces remain application concerns.
 Neither the deal nor the pile requires a display or knows which game is
 running. The API remains experimental until desktop pilots are validated.
+
+## GPU rendering
+Use [card-table-macroquad](crates/card-table-macroquad/README.md) to draw
+standard or custom decks in a Macroquad window. The core crate retains
+no graphics dependencies.

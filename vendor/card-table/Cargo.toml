@@ -5,3 +5,7 @@ edition = "2021"
 license = "MIT"
 description = "Renderer-neutral card table animation primitives"
 readme = "README.md"
+
+[workspace]
+members = ["crates/card-table-macroquad"]
+resolver = "2"

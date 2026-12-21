@@ -86,24 +86,8 @@ fn card_surface(r: Rect, color: Color) {
 }
 
 fn card(deck: &Deck, at: Vec2, value: Option<Card>, emphasized: bool, marked: bool, width: f32) {
-    let width = width.max(3.);
-    let r = Rect::new(at.x + (CW - width) / 2., at.y, width, CH);
-    rounded(Rect::new(r.x + 2., r.y + 4., r.w, r.h), 6.0_f32.min(width / 3.), Color::new(0.02, 0.10, 0.07, 0.6));
-    let bg = if value.is_some() {
-        if emphasized || marked { IVORY } else { PAPER_DIM }
-    } else if emphasized || marked {
-        MINT
-    } else {
-        LINE
-    };
-    if marked && width > 10. {
-        rounded(Rect::new(r.x - 3., r.y - 3., r.w + 6., r.h + 6.), 9., GOLD);
-    }
-    card_surface(r, bg);
-    if width >= 9. {
-        let inset = Rect::new(r.x + 1.5, r.y + 1.5, r.w - 3., r.h - 3.);
-        deck.draw(inset, value, emphasized || marked);
-    }
+    let bounds = card_table::Rect::new(at.x, at.y, CW, CH);
+    deck.draw_card(bounds, value, width.max(3.) / CW, emphasized, marked);
 }
 
 fn placeholder(at: Vec2) {
@@ -238,9 +222,7 @@ fn draw_count_tooltip(fonts: &Fonts, data: &Tooltip, m: Vec2) {
 
 /// The top half of a card at any width: enough to read its corner index.
 fn half_card(deck: &Deck, r: Rect, value: Card) {
-    rounded(Rect::new(r.x + 1., r.y + 2., r.w, r.h), 4., Color::new(0.02, 0.10, 0.07, 0.6));
-    card_surface(r, IVORY);
-    deck.draw_top(Rect::new(r.x + 1., r.y + 1., r.w - 2., r.h - 1.5), Some(value), true, 0.5);
+    deck.draw_top(card_table::Rect::new(r.x, r.y, r.w, r.h), value);
 }
 
 /// The current pile by move, top move first, beside the pointer and
