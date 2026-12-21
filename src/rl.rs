@@ -332,7 +332,15 @@ fn splitmix(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+pub fn standard_deal(seed: u64) -> Game {
+    let mut game = Game::with_observed_setup(seed, crate::RuleSet::Standard, DealSize::STANDARD);
+    game.auto_draw_setup();
+    game.start();
+    game
+}
+
 pub struct EnvSlot {
+    standard: bool,
     pub game: Game,
     /// Seat the learner controls. Under self-play, whoever is to move.
     learner: usize,
@@ -360,10 +368,11 @@ pub struct EnvSlot {
 }
 
 impl EnvSlot {
-    fn new(kind: Opponent, size: DealSize, seed: u64, seed_stride: u64, duplicate: bool) -> Self {
-        let game = two_seat_deal(seed, size).expect("RL environment needs House with 3 or 4 per row");
+    fn new(kind: Opponent, size: DealSize, seed: u64, seed_stride: u64, duplicate: bool, standard: bool) -> Self {
+        let game = if standard { standard_deal(seed) } else { two_seat_deal(seed, size).unwrap() };
         let view = game.observation();
         let mut slot = Self {
+            standard,
             game,
             learner: 0,
             opponent: None,
@@ -403,7 +412,7 @@ impl EnvSlot {
             row
         };
         let picks: [RowChoice<'_>; 2] = if home == 0 { [&mut mine, &mut keep_deep] } else { [&mut keep_deep, &mut mine] };
-        self.game = two_seat_deal_with(deal, self.size, picks).expect("checked at construction");
+        self.game = if self.standard { standard_deal(deal) } else { two_seat_deal_with(deal, self.size, picks).unwrap() };
         self.setup_feat = feat;
         self.opponent = self.kind.bot(1 - self.learner, deal ^ 0xa5a5_5a5a);
         self.plies = 0;
@@ -664,7 +673,13 @@ impl VecEnv {
     /// As `new`; with `duplicate`, consecutive seeds `2k` and `2k + 1` deal
     /// the same cards with the learner in opposite seats, for evaluation.
     pub fn with_duplicate(n: usize, kind: Opponent, size: DealSize, seed: u64, threads: usize, duplicate: bool) -> Self {
-        let slots = (0..n).map(|i| EnvSlot::new(kind, size, seed.wrapping_add(i as u64), n as u64, duplicate)).collect();
+        Self::with_rules(n, kind, size, seed, threads, duplicate, crate::RuleSet::House)
+    }
+
+    pub fn with_rules(n: usize, kind: Opponent, size: DealSize, seed: u64, threads: usize, duplicate: bool, rules: crate::RuleSet) -> Self {
+        let standard = rules == crate::RuleSet::Standard;
+        assert!(!standard || (size == DealSize::STANDARD && matches!(kind, Opponent::SelfPlay | Opponent::Random | Opponent::Heuristic)));
+        let slots = (0..n).map(|i| EnvSlot::new(kind, size, seed.wrapping_add(i as u64), n as u64, duplicate, standard)).collect();
         Self { slots, threads: threads.max(1), table: None }
     }
 
@@ -672,6 +687,9 @@ impl VecEnv {
     /// the table's value as the result (training only). Takes effect from
     /// the next decision. Returns false if the table cannot be opened.
     pub fn set_table_cutoff(&mut self, on: bool) -> bool {
+        if on && self.slots.first().is_some_and(|s| s.standard) {
+            return false;
+        }
         let table = if on {
             match self.table.clone().or_else(|| EndgameTable::open().map(Arc::new)) {
                 Some(t) => Some(t),
@@ -689,6 +707,9 @@ impl VecEnv {
     /// Consult the endgame table in `observe` (see `Batch::table_choice`).
     /// Returns false if the table cannot be opened.
     pub fn use_tablebase(&mut self) -> bool {
+        if self.slots.first().is_some_and(|s| s.standard) {
+            return false;
+        }
         self.table = EndgameTable::open().map(Arc::new);
         self.table.is_some()
     }
@@ -816,6 +837,20 @@ mod tests {
             assert!(d.labels[i] < d.batch.offsets[i + 1] - d.batch.offsets[i]);
         }
         assert!(d.outcome.iter().any(|&o| o > 0.) && d.outcome.iter().any(|&o| o < 0.));
+    }
+
+    #[test]
+    fn standard_env_matches_desktop() {
+        let mut env = VecEnv::with_rules(2, Opponent::SelfPlay, DealSize::STANDARD, 42, 1, true, crate::RuleSet::Standard);
+        let mut game = Game::with_observed_setup(21, crate::RuleSet::Standard, DealSize::new(4).unwrap());
+        game.auto_draw_setup();
+        game.start();
+        for (seat, slot) in env.slots.iter().enumerate() {
+            assert_eq!(slot.home(), seat);
+            assert_eq!(slot.view(), &game.observation());
+        }
+        assert!(!env.use_tablebase());
+        assert!(!env.set_table_cutoff(true));
     }
 
     #[test]

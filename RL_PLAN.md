@@ -219,3 +219,25 @@ afterwards.
   background.
 - **Draws:** watch for the bot drifting into repetition draws. Truncation
   at 1000 plies only guards against loops.
+
+## Standard
+
+From a worktree with champion 18 copied to rl/runs/standard/base.pt, run
+`nix develop .#rl-rocm -c bash rl/standard.sh`. This builds the extension,
+checks the Standard environment, trains with --rules standard, and evaluates
+half-precision exports in Rust. Keep the same base and run directory to
+resume completed rounds. Use a fresh directory for a new experiment.
+
+Each round trains a fresh critic with 15 warmup updates and fine-tunes the
+current champion for 400 updates including warmup. Both seats use the desktop
+Standard deal with player Auto draw. The learner sees both seats over time.
+The last three champions join the opponent pool. Each gate uses 2,000 new
+deals played both ways per opponent. Promotion requires a positive margin
+against the incumbent and no significant loss against either predecessor.
+Stop after two consecutive misses or ten rounds.
+
+The final comparisons use 5,000 new deals played both ways against Easy
+and the built-in House model separately. Draws count half, including games
+truncated at 1,000 plies. For each comparison, the margin is 1.96 times
+the standard error of the per-deal mean scores. Only a lower bound above
+50% in both comparisons qualifies the export for inclusion in the game.

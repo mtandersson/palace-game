@@ -61,11 +61,18 @@ impl NewGame {
     }
 
     pub(crate) fn neural_available(self) -> bool {
-        self.advanced_available() && Difficulty::neural_available()
+        if self.rules == RuleSet::Standard {
+            static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *AVAILABLE.get_or_init(|| palace::neural_bot::NeuralBot::standard(0).is_some())
+        } else {
+            self.advanced_available() && Difficulty::neural_available()
+        }
     }
 
     fn check_difficulty(&mut self) {
-        if !self.advanced_available() || (self.difficulty == Difficulty::Neural && !self.neural_available()) {
+        if (matches!(self.difficulty, Difficulty::Medium | Difficulty::Hard) && !self.advanced_available())
+            || (self.difficulty == Difficulty::Neural && !self.neural_available())
+        {
             self.difficulty = Difficulty::Easy;
         }
     }
@@ -199,6 +206,17 @@ mod tests {
         assert!(t.hard_setup.is_some());
         click(&mut t, RESTART, 3.);
         assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Medium);
+    }
+
+    #[test]
+    fn standard_neural_uses_standard_setup_when_available() {
+        let mut t = Table::at_launch(0., true);
+        let available = t.new_game.unwrap().neural_available();
+        click(&mut t, PICK_NEURAL, 1.);
+        click(&mut t, DEAL, 2.);
+        assert_eq!(t.standard.is_some(), available);
+        assert!(t.hard.is_none() && t.hard_setup.is_none());
+        assert_eq!(t.opponent, if available { Difficulty::Neural } else { Difficulty::Easy });
     }
 
     #[test]

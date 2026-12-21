@@ -349,7 +349,13 @@ fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
         };
         button(fonts, rect, level.label(), m, enabled, config.difficulty == level);
     }
-    let detail = if !advanced {
+    let detail = if !house && config.neural_available() {
+        if config.difficulty == Difficulty::Neural {
+            "Trained by self-play on Standard rules."
+        } else {
+            "Medium and Hard require House with 3 or 4 cards per row."
+        }
+    } else if !advanced {
         "Medium, Hard and Neural need House rules with 3 or 4 cards per row."
     } else {
         match config.difficulty {

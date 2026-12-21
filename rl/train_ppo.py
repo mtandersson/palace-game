@@ -62,7 +62,7 @@ class Collector:
             for kind, n, k in (("self", n_self + n_past, 0), ("medium", round(args.medium_envs * frac), 1),
                                ("easy", round(args.easy_envs * frac), 2)):
                 if n:
-                    env = VecEnv(n, kind, seed=base + ((off + k) << 40), cards_per_row=size)
+                    env = VecEnv(n, kind, seed=base + ((off + k) << 40), cards_per_row=size, rules=args.rules)
                     self.groups.append((kind + tag, kind, env, vs_past if kind == "self" else None))
         if args.table_cutoff:
             for _, _, env, _ in self.groups:
@@ -256,13 +256,19 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--four-frac", type=float, default=0.0,
                     help="share of every environment group dealt 4 cards per row (rest: 3)")
+    ap.add_argument("--rules", choices=["house","standard"], default="house")
     args = ap.parse_args()
+    standard = args.rules == "standard"
+    if standard:
+        if args.four_frac or args.table_cutoff or args.eval_tablebase:
+            ap.error("Standard uses three cards and no House table")
+        args.medium_envs = 0
 
     torch.manual_seed(args.seed)
     torch.set_num_threads(args.torch_threads)
     rng = np.random.default_rng(args.seed)
     device = pick_device(args.device)
-    run = RUNS / args.name
+    run = (RUNS / "standard" if standard else RUNS) / args.name
     run.mkdir(parents=True, exist_ok=True)
     (run / "args.json").write_text(json.dumps(vars(args), indent=2))
     from torch.utils.tensorboard import SummaryWriter
@@ -283,9 +289,10 @@ def main():
     worker = ThreadPoolExecutor(max_workers=1)
     collector = worker.submit(Collector, args, model, device).result()
 
-    ref = collect_expert("medium", 60, seed=1 << 37)
-    ref_picks = np.random.default_rng(0).choice(len(ref.labels), 6, replace=False)
-    log_snapshot(writer, model, ref, ref_picks, device, 0)
+    if not standard:
+        ref = collect_expert("medium", 60, seed=1 << 37)
+        ref_picks = np.random.default_rng(0).choice(len(ref.labels), 6, replace=False)
+        log_snapshot(writer, model, ref, ref_picks, device, 0)
     save(run / "epoch000.pt", model, epoch=0)
 
     collector.sync(model.state_dict(), pool[0])
@@ -386,7 +393,7 @@ def main():
         if update % args.checkpoint_every == 0 or update % args.eval_every == 0 or update == args.updates:
             save(checkpoint, model, epoch=update)
             torch.save(critic.state_dict(), run / "critic.pt")
-        if update % args.eval_every == 0 or update == args.updates:
+        if not standard and (update % args.eval_every == 0 or update == args.updates):
             for opp in ("medium", "easy"):
                 r = evaluate(model, opp, args.eval_games if opp == "medium" else args.eval_games // 2, device,
                              tablebase=args.eval_tablebase)

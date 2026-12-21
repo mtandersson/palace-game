@@ -70,6 +70,7 @@ impl Linear {
 }
 
 /// The exported network's weights.
+#[derive(Clone)]
 pub struct Network {
     hidden: usize,
     state: Vec<Linear>,
@@ -217,6 +218,22 @@ impl NeuralBot {
     /// `PALACE_NEURAL` if set, else the built-in network.
     pub fn open(seed: u64) -> Option<Self> {
         Network::open().map(|net| Self::new(net, seed))
+    }
+
+    pub fn standard(seed: u64) -> Option<Self> {
+        let net = if let Some(path) = std::env::var_os("PALACE_NEURAL_STANDARD") {
+            Network::load(Path::new(&path))
+        } else {
+            #[cfg(standard_network)]
+            {
+                Network::parse(include_bytes!("../assets/neural/standard.palnet"))
+            }
+            #[cfg(not(standard_network))]
+            {
+                None
+            }
+        };
+        net.map(|n| Self::new(n, seed))
     }
 
     pub fn available() -> bool {
