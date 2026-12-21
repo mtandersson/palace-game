@@ -7,5 +7,5 @@ description = "Renderer-neutral card table animation primitives"
 readme = "README.md"
 
 [workspace]
-members = ["crates/card-table-macroquad"]
+members = ["crates/card-table-macroquad", "crates/card-table-assets"]
 resolver = "2"

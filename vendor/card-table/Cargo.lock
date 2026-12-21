@@ -43,6 +43,15 @@ name = "card-table"
 version = "0.1.0"
 
 [[package]]
+name = "card-table-assets"
+version = "0.1.0"
+dependencies = [
+ "card-table",
+ "card-table-macroquad",
+ "macroquad",
+]
+
+[[package]]
 name = "card-table-macroquad"
 version = "0.1.0"
 dependencies = [

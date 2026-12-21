@@ -33,9 +33,9 @@ player is allowed to see the face. Represent those cases separately in the view
 (e.g. `Back` and `Front(FaceKey)`); do not attach the hidden face key to a back.
 Use opaque per-view instance IDs, including for duplicate cards, and avoid
 stable identity links across visibility boundaries where they would reveal
-information. The current library neither loads artwork nor draws it. A future
-atlas or renderer adapter can automate these lookups without changing game
-rules or owning face visibility.
+information. The core does not load or draw artwork. The optional Macroquad painter accepts
+explicit face and back sets, handles lookups and uploads, and never decides
+which face a player is allowed to see.
 
 For built-in timing try `SmoothStep` or `EaseOutCubic` with `sample_with`.
 Curves can change timing but cannot overshoot either geometry endpoint.
@@ -68,3 +68,5 @@ running. The API remains experimental until desktop pilots are validated.
 Use [card-table-macroquad](crates/card-table-macroquad/README.md) to draw
 standard or custom decks in a Macroquad window. The core crate retains
 no graphics dependencies.
+
+Asset packs are independent of rendering; [choose exactly which faces and backs to ship](crates/card-table-assets/README.md).

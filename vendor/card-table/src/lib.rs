@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod atlas;
 use std::time::Duration;
 
 /// An axis-aligned rectangle in the caller's coordinate system.

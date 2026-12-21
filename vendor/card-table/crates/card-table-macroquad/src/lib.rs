@@ -6,10 +6,10 @@
 #![deny(missing_docs)]
 
 mod art;
-pub use art::{Atlas, AtlasRegion, AtlasSet};
+pub use card_table::atlas::{Atlas, AtlasRegion, AtlasSet};
 pub use card_table::Rect;
 
-use art::{GpuArt, CLASSIC_BACK};
+use art::GpuArt;
 use macroquad::prelude::{
     draw_rectangle, draw_texture_ex, vec2, Color, DrawTextureParams, Rect as QuadRect,
 };
@@ -202,33 +202,29 @@ impl std::error::Error for RenderError {}
 /// Persistent texture cache for one application's selected fronts and back.
 /// Create, draw and drop it in your active Macroquad window, on its render thread.
 pub struct CardRenderer {
-    classic: Option<GpuArt<53>>,
-    fronts: Option<GpuArt<52>>,
-    back: Option<GpuArt<1>>,
+    fronts: GpuArt<52>,
+    back: GpuArt<1>,
     palette: Palette,
 }
 
 impl CardRenderer {
-    /// Load the bundled CC0 fallback pack without file I/O or downloads.
-    pub fn standard() -> Result<Self, RenderError> {
-        Self::with_art(None, None)
-    }
-
-    /// Supply custom faces, back, or both. Each `None` uses the bundled artwork
-    /// for that side. The default face and back share the same GPU textures.
-    pub fn with_art(
-        faces: Option<AtlasSet<'_, 52>>,
-        back: Option<AtlasSet<'_, 1>>,
-    ) -> Result<Self, RenderError> {
-        let classic = (faces.is_none() || back.is_none())
-            .then(art::classic)
-            .transpose()?;
+    /// Upload the two explicit art selections. No bundled or implicit fallback.
+    pub fn with_art(faces: AtlasSet<'_, 52>, back: AtlasSet<'_, 1>) -> Result<Self, RenderError> {
         Ok(Self {
-            classic,
-            fronts: faces.map(GpuArt::load).transpose()?,
-            back: back.map(GpuArt::load).transpose()?,
+            fronts: GpuArt::load(faces)?,
+            back: GpuArt::load(back)?,
             palette: Palette::default(),
         })
+    }
+    /// Change only the face textures, retaining the current back and palette.
+    pub fn replace_faces(&mut self, faces: AtlasSet<'_, 52>) -> Result<(), RenderError> {
+        self.fronts = GpuArt::load(faces)?;
+        Ok(())
+    }
+    /// Change only the back textures, retaining the current faces and palette.
+    pub fn replace_back(&mut self, back: AtlasSet<'_, 1>) -> Result<(), RenderError> {
+        self.back = GpuArt::load(back)?;
+        Ok(())
     }
 
     /// Change edge, shade and paper colors without reloading artwork.
@@ -269,45 +265,26 @@ impl CardRenderer {
         }
         rounded(outer, radius, clip, p.edge);
         let interior = inset(outer, 1.4 * unit);
-        let (paper, art) = match sprite.side {
-            CardSide::Back => (
-                p.back_paper,
-                self.back
-                    .as_ref()
-                    .map(|a| a.texture(0, height))
-                    .or_else(|| {
-                        self.classic
-                            .as_ref()
-                            .map(|a| a.texture(CLASSIC_BACK, height))
-                    }),
-            ),
+        let (paper, (texture, source)) = match sprite.side {
+            CardSide::Back => (p.back_paper, self.back.texture(0, height)),
             CardSide::Front(face) => (
                 p.front_paper,
-                self.fronts
-                    .as_ref()
-                    .map(|a| a.texture(face.atlas_index(), height))
-                    .or_else(|| {
-                        self.classic
-                            .as_ref()
-                            .map(|a| a.texture(face.atlas_index(), height))
-                    }),
+                self.fronts.texture(face.atlas_index(), height),
             ),
         };
         rounded(interior, (radius - 1.4 * unit).max(0.), clip, paper);
-        if let Some((texture, source)) = art {
-            if let Some((dest, source)) = crop_art(interior, clip, source.rect()) {
-                draw_texture_ex(
-                    texture,
-                    dest.x,
-                    dest.y,
-                    macroquad::prelude::WHITE,
-                    DrawTextureParams {
-                        dest_size: Some(vec2(dest.w, dest.h)),
-                        source: Some(QuadRect::new(source.x, source.y, source.w, source.h)),
-                        ..Default::default()
-                    },
-                );
-            }
+        if let Some((dest, source)) = crop_art(interior, clip, source.rect()) {
+            draw_texture_ex(
+                texture,
+                dest.x,
+                dest.y,
+                macroquad::prelude::WHITE,
+                DrawTextureParams {
+                    dest_size: Some(vec2(dest.w, dest.h)),
+                    source: Some(QuadRect::new(source.x, source.y, source.w, source.h)),
+                    ..Default::default()
+                },
+            );
         }
         if sprite.dim {
             rounded(outer, radius, clip, p.dim);
