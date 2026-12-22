@@ -324,7 +324,7 @@ fn play_out(mut g: Game, action: &Action) -> (u32, usize) {
             return (1, steps);
         }
         let p = &g.players[g.turn];
-        // Standard has no House repetition adjudication. Bound deterministic loops.
+        // Keep the Standard safety limit after checking winners and repetition draws.
         if STANDARD_TABLE && steps >= crate::rl::MAX_PLIES as usize {
             return (1, steps);
         }

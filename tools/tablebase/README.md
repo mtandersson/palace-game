@@ -68,7 +68,8 @@ closed and applicable face-up positions, then makes those actions available
 to every worker computing larger positions. A later clear consults a smaller
 table when covered. Otherwise play uses the existing fixed continuation.
 Only the action is reused, so each simulated world still resolves against
-its actual cards. A branch still unresolved at 1,000 plies scores half.
+its actual cards. A third visit to the same position scores one point out of two.
+The same score applies to branches still unresolved at 1,000 plies.
 
 The Standard model starts with three cards per row and allows finishing
 on any rank. It excludes House straights and voluntary pickups. As with the
