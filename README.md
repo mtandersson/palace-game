@@ -5,6 +5,11 @@ A native Rust desktop card game for one person against one computer opponent. Th
 When you open Palace or choose **New game**, choose the rules, card count
 and opponent before dealing. Only opponents available for the selected
 rules and row size appear. **Easy** is the original computer player.
+On Standard, **Medium** plays like Easy while the stock lasts. Once it
+runs out, Medium uses the built-in Standard network for hand cards and
+returns to Easy for open and blind cards. Both Medium and Hard follow a
+covered endgame recommendation when available.
+
 On Standard, **Hard** uses the usual opening and a neural network trained
 by self-play. It scored 81.2% against Easy in 10,000 games with the Standard
 endgame table (draws count half).
@@ -131,6 +136,11 @@ preset but unlocks it for the new deal.
 
 ## Playing with the mouse or keyboard
 
+During Standard play, turn on **Autoplay** to play your only legal move
+after a short pause. It starts off each game. Picking up the pile or
+trying the stock counts as a choice, as does each hidden card. You can
+switch Autoplay off at any time during play.
+
 Your hand is sorted by rank (2 to ace). Before you start, drag a hand card
 onto a face-up card. Valid targets light up while dragging. Drop elsewhere,
 press Esc or right-click to cancel. You can also click the hand card,
@@ -155,7 +165,7 @@ In House, Auto draw shows the same movements as manual placement. Press **M** to
 skip the remaining animations. Drop a card on a visible card
 back to fill that slot without revealing the hidden card.
 
-Easy exchanges cards without stacking. Medium and Hard can also stack during setup.
+Easy exchanges cards without stacking. House Medium and Hard can also stack during setup.
 You see the original face-up cards, then each exchange. Incoming cards turn
 face up on landing. A card you saw go back into the computer's hand stays
 known until played. Reduced motion skips the flights and lists those cards
@@ -217,11 +227,11 @@ table. When no local file or override exists, Palace can download that
 ruleset's table from GitHub Releases and verify it before caching it.
 Set `PALACE_TABLEBASE_DOWNLOAD=0` to skip this background worker.
 
-Standard Hard checks
+Standard Medium and Hard check
 `target/palace-tablebase/standard/standard-through-six.packed`.
 Set `PALACE_STANDARD_TABLEBASE` to use a different local file.
 The [Standard download](https://github.com/mtandersson/palace-game/releases/tag/standard-tablebase-v2)
-is about 111 MB. Standard falls back to the network when the public
+is about 111 MB. Each bot uses its own strategy when the public
 information rules out hidden assignments the table assumes possible.
 
 House Medium, Hard and Neural automatically consult the packed table at

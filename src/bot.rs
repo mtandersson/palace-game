@@ -2,6 +2,8 @@
 // Preserve the tested L13 dependency chain, including archived policy branches.
 #[allow(dead_code)]
 pub(crate) mod house_ladder;
+mod standard_medium;
+pub use standard_medium::StandardMedium;
 mod ladder_endgame;
 mod ladder_reserves;
 use super::{choose, reserve_value, Card, Game, Rank, ReserveValue, RuleSet, Zone};

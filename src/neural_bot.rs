@@ -79,6 +79,10 @@ pub struct Network {
 }
 
 impl Network {
+    pub(crate) fn standard_embedded() -> Option<Self> {
+        Self::parse(include_bytes!("../assets/neural/standard.palnet"))
+    }
+
     pub fn load(path: &Path) -> Option<Self> {
         let bytes = std::fs::read(path).ok()?;
         Self::parse(&bytes)
@@ -224,7 +228,7 @@ impl NeuralBot {
         let net = if let Some(path) = std::env::var_os("PALACE_NEURAL_STANDARD") {
             Network::load(Path::new(&path))
         } else {
-            Network::parse(include_bytes!("../assets/neural/standard.palnet"))
+            Network::standard_embedded()
         };
         net.map(|n| Self::new(n, seed))
     }

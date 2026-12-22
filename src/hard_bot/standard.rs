@@ -1,5 +1,5 @@
 //! Standard policy and table access for the desktop and headless training.
-use crate::bot::{Action, Bot, Observation};
+use crate::bot::{Action, Bot, Observation, StandardMedium};
 use crate::neural_bot::NeuralBot;
 use crate::standard_open::table::{
     packed::{PackedFile, Recommendation},
@@ -44,21 +44,29 @@ impl StandardTable {
 }
 
 pub struct StandardBot {
-    neural: NeuralBot,
+    fallback: Box<dyn Bot>,
+    level: &'static str,
     local: Option<PackedFile>,
 }
 
 impl StandardBot {
     pub fn open(seed: u64) -> Option<Self> {
-        let neural = NeuralBot::standard(seed)?;
+        Some(Self::with_policy("Hard", NeuralBot::standard(seed)?))
+    }
+
+    pub fn medium(seed: u64) -> Self {
+        Self::with_policy("Medium", StandardMedium::new(seed))
+    }
+
+    fn with_policy(level: &'static str, policy: impl Bot + 'static) -> Self {
         let path = path();
         let local = PackedFile::open(&path);
         if local.is_some() {
-            eprintln!("Standard Hard opened packed tablebase at {}", path.display());
+            eprintln!("Standard {level} opened packed tablebase at {}", path.display());
         } else if path.exists() || std::env::var_os(ENV).is_some() {
-            eprintln!("Standard Hard could not open packed tablebase at {}", path.display());
+            eprintln!("Standard {level} could not open packed tablebase at {}", path.display());
         }
-        Some(Self { neural, local })
+        Self { fallback: Box::new(policy), level, local }
     }
 }
 
@@ -66,11 +74,11 @@ impl Bot for StandardBot {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
         if let Some(key) = ObsKey::from_observation(view) {
             if let Some(hit) = lookup(self.local.as_mut(), view, key).and_then(|r| r.action) {
-                eprintln!("Standard Hard used tablebase move {hit:?}");
+                eprintln!("Standard {} used tablebase move {hit:?}", self.level);
                 return Some(hit);
             }
         }
-        self.neural.choose(view)
+        self.fallback.choose(view)
     }
 }
 
@@ -112,7 +120,7 @@ mod tests {
         let mut other = view.clone();
         other.rules = crate::RuleSet::House;
         assert_eq!(score.points(&other), None);
-        let mut bot = StandardBot { neural: NeuralBot::new(Network::embedded().unwrap(), 1), local: None };
+        let mut bot = StandardBot { level: "Hard", fallback: Box::new(NeuralBot::new(Network::embedded().unwrap(), 1)), local: None };
         let mut baseline = NeuralBot::new(Network::embedded().unwrap(), 1);
         assert_eq!(bot.choose(&view), baseline.choose(&view));
         bot.local = PackedFile::open(&path);
@@ -124,7 +132,16 @@ mod tests {
     #[test]
     #[ignore = "requires a qualified Standard network or override and complete Standard table"]
     fn real_standard_move_overrides_network() {
-        let mut bot = StandardBot::open(42).expect("Standard model");
+        verify_override(StandardBot::open(42).expect("Standard model"), || NeuralBot::standard(42).unwrap());
+    }
+
+    #[test]
+    #[ignore = "requires the complete Standard table"]
+    fn real_standard_move_overrides_medium() {
+        verify_override(StandardBot::medium(42), || StandardMedium::new(42));
+    }
+
+    fn verify_override<B: Bot>(mut bot: StandardBot, baseline: impl Fn() -> B) {
         let mut score = super::super::EndgameScore::default();
         for seed in 0..5000 {
             let mut game = crate::rl::standard_deal(seed);
@@ -136,12 +153,12 @@ mod tests {
                     let view = game.observation();
                     if let Some(key) = ObsKey::from_observation(&view) {
                         let hit = bot.local.as_mut().expect("local table").lookup(&view, key).expect("covered");
-                        let mut baseline = NeuralBot::standard(42).unwrap();
+                        let mut baseline = baseline();
                         let normal = baseline.choose(&view);
-                        if hit.action != normal && matches!(normal, Some(Action::Play { .. })) {
+                        if hit.action.is_some() && hit.action != normal && matches!(normal, Some(Action::Play { .. })) {
                             assert_eq!(score.points(&view), Some(hit.points));
                             assert_eq!(bot.choose(&view), hit.action);
-                            eprintln!("Seed {seed}, network {normal:?}, points {}", hit.points);
+                            eprintln!("Seed {seed}, fallback {normal:?}, points {}", hit.points);
                             game.bot_turn_with(&mut bot).unwrap();
                             return;
                         }

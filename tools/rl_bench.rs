@@ -4,7 +4,8 @@
 //! cargo run --release --no-default-features --bin palace-rl-bench -- duel <a> <b> <deals> <threads>
 //!   bots: random, easy, medium, hard, hard-table, neural; each deal is played twice
 //!   (hard-table needs `--features zstd` and PALACE_TABLEBASE or the default path)
-use palace::bot::Bot;
+//! cargo run --release --no-default-features --bin palace-rl-bench -- standard medium <easy|network-path> <first-seed> <deals>
+use palace::bot::{Bot, StandardMedium};
 use palace::hard_bot::{two_seat_deal, HardBot};
 use palace::rl::{Opponent, RandomBot, VecEnv, ACT_DIM, OBS_DIM, PRIV_DIM};
 use palace::{bot::HeuristicBot, DealSize};
@@ -141,10 +142,10 @@ fn report(a: &str, b: &str, seeds: u64, threads: usize) {
     }
 }
 
-// Only neural seats use the table. Both neural opponents receive identical
-// endgame support so their head-to-head scores measure policy improvement.
+// Medium and neural policies can use the same endgame table in paired
+// comparisons. The Easy opponent remains the unassisted game policy.
 struct StandardSeat<'a> {
-    policy: palace::neural_bot::NeuralBot,
+    policy: Box<dyn Bot>,
     table: Option<&'a palace::hard_bot::StandardTable>,
     hits: usize,
 }
@@ -172,8 +173,7 @@ fn standard_duel(args: &[String]) {
             let load = &load;
             scope.spawn(move || {
                 let table = use_table.then(|| palace::hard_bot::StandardTable::open().expect("Standard table unavailable"));
-                let seat = |net, seed| StandardSeat { policy: NeuralBot::new(net, seed), table: table.as_ref(), hits: 0 };
-                let a = load(&args[2]);
+                let a = (args[2] != "medium").then(|| load(&args[2]));
                 let b = (args[3] != "easy").then(|| load(&args[3]));
                 for i in (worker..count).step_by(workers as usize) {
                     let seed = start + i;
@@ -182,8 +182,16 @@ fn standard_duel(args: &[String]) {
                     let mut hits = 0;
                     for (home, result) in results.iter_mut().enumerate() {
                         let mut game = palace::rl::standard_deal(seed);
-                        let mut candidate = seat(a.clone(), seed ^ 0x1234);
-                        let mut opponent = b.as_ref().map(|net| seat(net.clone(), seed ^ 0xabcd));
+                        let policy: Box<dyn Bot> = match &a {
+                            Some(net) => Box::new(NeuralBot::new(net.clone(), seed ^ 0x1234)),
+                            None => Box::new(StandardMedium::new(seed)),
+                        };
+                        let mut candidate = StandardSeat { policy, table: table.as_ref(), hits: 0 };
+                        let mut opponent = b.as_ref().map(|net| StandardSeat {
+                            policy: Box::new(NeuralBot::new(net.clone(), seed ^ 0xabcd)),
+                            table: table.as_ref(),
+                            hits: 0,
+                        });
                         for _ in 0..palace::rl::MAX_PLIES {
                             if game.is_finished() {
                                 break;
