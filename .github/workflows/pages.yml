@@ -9,7 +9,23 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    outputs:
+      docs: ${{ steps.diff.outputs.docs }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}...{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+        run: bash scripts/ci-docs-only.sh "$RANGE" >> "$GITHUB_OUTPUT"
   build:
+    needs: changes
+    if: needs.changes.outputs.docs != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
