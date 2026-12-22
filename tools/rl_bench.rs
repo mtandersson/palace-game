@@ -142,9 +142,28 @@ fn report(a: &str, b: &str, seeds: u64, threads: usize) {
     }
 }
 
+// Medium and neural policies can use the same endgame table in paired
+// comparisons. The Easy opponent remains the unassisted game policy.
+struct StandardSeat<'a> {
+    policy: Box<dyn Bot>,
+    table: Option<&'a palace::hard_bot::StandardTable>,
+    hits: usize,
+}
+
+impl Bot for StandardSeat<'_> {
+    fn choose(&mut self, view: &palace::bot::Observation) -> Option<palace::bot::Action> {
+        if let Some((Some(action), _)) = self.table.and_then(|table| table.lookup(view)) {
+            self.hits += 1;
+            return Some(action);
+        }
+        self.policy.choose(view)
+    }
+}
+
 // Emit one row per independent deal, keeping both seat outcomes together.
 fn standard_duel(args: &[String]) {
     use palace::neural_bot::{Network, NeuralBot};
+    let use_table = args.get(6).is_some_and(|s| s == "--table");
     let start: u64 = args[4].parse().unwrap();
     let count: u64 = args[5].parse().unwrap();
     let workers = std::thread::available_parallelism().unwrap().get() as u64;
@@ -153,25 +172,32 @@ fn standard_duel(args: &[String]) {
         for worker in 0..workers {
             let load = &load;
             scope.spawn(move || {
+                let table = use_table.then(|| palace::hard_bot::StandardTable::open().expect("Standard table unavailable"));
                 let a = (args[2] != "medium").then(|| load(&args[2]));
                 let b = (args[3] != "easy").then(|| load(&args[3]));
                 for i in (worker..count).step_by(workers as usize) {
                     let seed = start + i;
                     let mut results = [0; 2];
                     let mut truncated = 0;
+                    let mut hits = 0;
                     for (home, result) in results.iter_mut().enumerate() {
                         let mut game = palace::rl::standard_deal(seed);
-                        let mut candidate: Box<dyn Bot> = match &a {
+                        let policy: Box<dyn Bot> = match &a {
                             Some(net) => Box::new(NeuralBot::new(net.clone(), seed ^ 0x1234)),
                             None => Box::new(StandardMedium::new(seed)),
                         };
-                        let mut opponent = b.as_ref().map(|net| NeuralBot::new(net.clone(), seed ^ 0xabcd));
+                        let mut candidate = StandardSeat { policy, table: table.as_ref(), hits: 0 };
+                        let mut opponent = b.as_ref().map(|net| StandardSeat {
+                            policy: Box::new(NeuralBot::new(net.clone(), seed ^ 0xabcd)),
+                            table: table.as_ref(),
+                            hits: 0,
+                        });
                         for _ in 0..palace::rl::MAX_PLIES {
                             if game.is_finished() {
                                 break;
                             }
                             if game.turn == home {
-                                game.bot_turn_with(candidate.as_mut())
+                                game.bot_turn_with(&mut candidate)
                             } else if let Some(bot) = opponent.as_mut() {
                                 game.bot_turn_with(bot)
                             } else {
@@ -179,10 +205,15 @@ fn standard_duel(args: &[String]) {
                             }
                             .unwrap();
                         }
+                        hits += candidate.hits;
                         truncated += usize::from(!game.is_finished());
                         *result = game.winner.map_or(1, |w| if w == home { 2 } else { 0 });
                     }
-                    println!("{seed} {} {} {truncated}", results[0], results[1]);
+                    if use_table {
+                        println!("{seed} {} {} {truncated} {hits}", results[0], results[1]);
+                    } else {
+                        println!("{seed} {} {} {truncated}", results[0], results[1]);
+                    }
                 }
             });
         }

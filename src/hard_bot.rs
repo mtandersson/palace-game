@@ -6,7 +6,7 @@ pub mod download;
 pub(crate) mod search;
 mod search_memory;
 mod standard;
-pub use standard::StandardBot;
+pub use standard::{StandardBot, StandardTable};
 pub(crate) mod setup;
 
 use crate::bot::house_ladder::CapacityGuard;

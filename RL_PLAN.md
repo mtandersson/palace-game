@@ -241,3 +241,21 @@ and the built-in House model separately. Draws count half, including games
 truncated at 1,000 plies. For each comparison, the margin is 1.96 times
 the standard error of the per-deal mean scores. Only a lower bound above
 50% in both comparisons qualifies the export for inclusion in the game.
+
+### Standard training with threefold repetition and table moves
+
+Copy the previous Standard champion's full PyTorch checkpoint to
+`rl/runs/standard/threefold/base.pt`. Set `PALACE_STANDARD_TABLEBASE`
+to the regenerated Standard packed file or use the game's local default.
+Run `nix develop .#rl-rocm -c bash rl/standard.sh --table`.
+The runner exports the baseline, keeps its own checkpoints, and uses
+fresh training seeds 101–110. The release model changes only after
+passing the final paired comparisons against Easy and the House network.
+
+During rollouts both neural seats follow covered recommendations. Only
+unforced choices enter PPO updates. The outcome of the played game,
+including the effects of table moves, supplies the return. Threefold
+repetition counts as a draw. Only nonterminal games at 1,000 plies incur
+the stall penalty. In paired tests, both neural competitors get the same
+Standard table and Easy retains its usual policy. The benchmark reports
+candidate table moves, repetition draws and truncations separately.

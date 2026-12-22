@@ -33,8 +33,10 @@ at build time. For local testing, PALACE_NEURAL_STANDARD overrides only
 that policy. Standard never falls back to House weights or the House table.
 See the Standard section of RL_PLAN.md for training and qualification.
 
-The shipped Standard model is the half-precision export of round 8 from
-the ten-round Standard ladder initialized from House champion 18. Rounds 9
-and 10 did not clear the promotion threshold. Without table assistance
-it scored 82.14% against Easy and 69.99% against House champion 18 playing
-Standard. See RL_LOG.md for paired confidence intervals and truncations.
+The shipped Standard model is the half-precision export of round 9 from
+the threefold repetition ladder. It starts from the original Standard
+round 8 policy. The final candidate used the Standard table in training
+and evaluation. Both neural seats have access to the same table.
+Over paired Standard deals, it scored 81.2% against Easy, 72.01% against
+the House policy and 58.59% against its predecessor. A draw counts half.
+See RL_LOG.md for repetition draws, truncations and confidence intervals.
