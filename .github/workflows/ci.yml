@@ -119,7 +119,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y flatpak librsvg2-bin squashfs-tools xvfb xauth xdotool libgl1-mesa-dri
-          bash packaging/flatpak.sh target/release/palace dist/Palace-x86_64.flatpak
+          bash packaging/flatpak.sh dist/Palace-x86_64.flatpak
           bash packaging/appimage.sh target/release/palace dist/Palace-x86_64.AppImage
       - name: Check that the AppImage opens a Palace window
         if: needs.changes.outputs.docs != 'true' && runner.os == 'Linux'

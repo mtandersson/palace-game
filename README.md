@@ -118,7 +118,12 @@ flatpak run io.github.mtandersson.Palace
 ```
 
 The bundle uses Freedesktop 25.08 and needs X11 or XWayland. Install a new
-bundle to update the game.
+bundle to update the game. Flatpak runs without network access and skips
+automatic endgame table downloads. All opponents remain available.
+
+To build the bundle locally on x86-64 Linux with Cargo, Flatpak and rsvg-convert
+installed, run `bash packaging/flatpak.sh Palace-x86_64.flatpak`. On NixOS,
+also install `patchelf` for the Freedesktop loader path.
 
 ## Run locally
 
