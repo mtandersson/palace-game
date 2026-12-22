@@ -82,11 +82,12 @@ impl Flight {
     fn project(&self, now: f64, cards: &mut Vec<MovingCard>) {
         let f = (self.progress(now) / self.reveal_portion).min(1.);
         let last = self.leading.len();
+        let downward_play = self.to == PILE && self.from.y < PILE.y && !self.flip;
         for (i, &(from, face)) in self.leading.iter().enumerate() {
-            let at = motion::arc(from, self.to, f, i, last);
+            let at = motion::arc(from, self.to, f, i, last, downward_play);
             cards.push(MovingCard { at, face: Some(face), width: CW, emphasized: true, marked: false });
         }
-        let at = motion::arc(self.from, self.to, f, last, last);
+        let at = motion::arc(self.from, self.to, f, last, last, downward_play);
         let width = if self.flip { CW * (1. - 2. * f).abs() } else { CW };
         let face = if self.is_revealing(now) { None } else { self.face };
         cards.push(MovingCard { at, face, width, emphasized: true, marked: true });
@@ -143,7 +144,7 @@ impl Table {
         for who in [1, 0] {
             for (z, is_hidden) in [(0, true), (1, false), (2, false)] {
                 let player = &t.game.players[who];
-                let (points, zone) = match z {
+                let (mut points, zone) = match z {
                     0 => (t.board_row(who, true), Zone::Hidden),
                     1 => (t.board_row(who, false), Zone::Open),
                     _ => (
@@ -159,6 +160,21 @@ impl Table {
                         Zone::Hand,
                     ),
                 };
+                if who == 1 {
+                    if let (Some(flight), Some((source, remaining))) = (&t.flight, &t.counting_motion.remaining) {
+                        let starts: &[Vec2] = if zone == *source {
+                            remaining
+                        } else if zone == Zone::Hidden {
+                            &t.counting_motion.under_open
+                        } else {
+                            &[]
+                        };
+                        let progress = crate::ease(flight.progress(now));
+                        for (at, start) in points.iter_mut().zip(starts) {
+                            *at = start.lerp(*at, progress);
+                        }
+                    }
+                }
                 let staged_opponent = if who == 1 { prep.as_ref() } else { None };
                 let staged_count = staged_opponent.and_then(|prep| match zone {
                     Zone::Open => Some(prep.open.len()),
