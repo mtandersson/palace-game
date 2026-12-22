@@ -25,6 +25,20 @@ can play without it. The computer's face-up exchanges and temporary stacks are p
 stock draws and unrevealed hand cards stay private. Card counting is a
 separate setting. **Cancel** returns to the current game without redealing.
 
+## Palace Web
+
+[Play Palace in your browser](https://mtandersson.github.io/palace-game/).
+The **Palace Web** workflow builds the static site and checks loading,
+reloading and dealing in Chrome under `/palace-game/` on pull requests.
+Only successful builds on `main` can publish through the GitHub Pages
+environment. Set **Settings → Pages → Source** to **GitHub Actions**.
+Web updates are independent of desktop tags and installers.
+
+After deployment, check the environment URL and reload before dealing.
+To roll back, revert the offending change through a PR against `main`.
+The merged revert publishes automatically. To retry the current version,
+run **Palace Web** manually on `main`.
+
 ## Play locally in a browser
 
 From the repository root, run:
