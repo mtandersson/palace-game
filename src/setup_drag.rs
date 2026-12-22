@@ -108,6 +108,9 @@ impl Table {
     }
 
     pub(super) fn auto_draw(&mut self, now: f64) {
+        if !self.game.setup || self.game.rules() != RuleSet::House {
+            return;
+        }
         self.selected.clear();
         self.auto_draw_run = Some((palace::AutoDraw::default(), self.game.stock.len()));
         self.advance_auto_draw(now);
@@ -134,7 +137,6 @@ impl Table {
                 SetupStep::Stack { hand, seat, open } => {
                     self.selected = vec![hand];
                     self.stack(seat, open, now);
-
                     "Stacking matching cards…"
                 }
                 SetupStep::Return { open } => {
@@ -149,11 +151,7 @@ impl Table {
             }
         }
         let count = stock - self.game.stock.len();
-        self.message = if self.game.rules() == RuleSet::House {
-            format!("Cards drawn: {count}. Fill all empty slots to start.")
-        } else {
-            format!("Cards drawn: {count}. Standard stacks stay on the table.")
-        };
+        self.message = format!("Cards drawn: {count}. Fill all empty slots to start.");
     }
 
     fn fill_slot(&mut self, hand: usize, slot: usize, from: Vec2, now: f64) {
@@ -462,6 +460,27 @@ mod tests {
         assert_eq!(open[4].x, backs[2].x);
         for (i, p) in open.iter().enumerate() {
             assert_eq!(at_point(&open, *p + vec2(12., 25.)), Some(i));
+        }
+    }
+
+    #[test]
+    fn standard_rejects_an_opponent_swap_and_own_swaps_after_stacking() {
+        let mut t = table(true);
+        for who in [1, 0] {
+            if who == 0 {
+                t.selected = vec![0];
+                t.stack(0, 0, 1.);
+                assert!(!t.game.can_swap_open(0));
+            }
+            let target = t.game.players[who].open[0];
+            let h = t.game.players[0].hand.iter().position(|card| card.rank != target.rank).unwrap();
+            let from = t.hand_row(0)[h] + vec2(12., 25.);
+            let to = t.board_row(who, false)[0] + vec2(12., 25.);
+            let before = format!("{:?}", t.game);
+            drag(&mut t, from, to, 2.);
+            t.selected = vec![h];
+            t.setup_pointer(to, true, true, false, 3.);
+            assert_eq!(format!("{:?}", t.game), before);
         }
     }
 

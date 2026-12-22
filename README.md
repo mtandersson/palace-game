@@ -3,7 +3,8 @@
 A native Rust desktop card game for one person against one computer opponent. The default rules follow Swedish Vändtia, not one of the many English-language Palace variants. No browser, account or network is needed to play.
 
 When you open Palace or choose **New game**, choose the rules, card count
-and opponent before dealing. **Easy** is the original computer player.
+and opponent before dealing. Only opponents available for the selected
+rules and row size appear. **Easy** is the original computer player.
 **Medium** is the previous Hard opponent: the L13 opening arrangement
 with its archived playing policy. **Hard** uses the same arrangement
 and adds a short search over possible card distributions in selected
@@ -145,14 +146,12 @@ then the face-up card.
   the last vacancy also refills a short hand.
   **Start game** returns extras to your hand before choosing the opener.
   Returned cards remain public knowledge.
-- **Standard:** **Auto draw** uses swaps before the first stack to maximize
-  current matches, then stacks on either side while possible. These stacks
-  are permanent. Match either side to stack and draw a replacement.
-  Before stacking, a different rank swaps with one of your own cards.
-  The first stack ends swapping.
+- **Standard:** Arrange cards manually. Swap a hand card with a different
+  rank on your own face-up row before stacking. Match either side to
+  stack permanently and draw a replacement. The first stack ends swapping.
 
-Auto draw shows the same movements as manual placement. Press **M** to
-skip the remaining animations. In House, drop a card on a visible card
+In House, Auto draw shows the same movements as manual placement. Press **M** to
+skip the remaining animations. Drop a card on a visible card
 back to fill that slot without revealing the hidden card.
 
 Easy exchanges cards without stacking. Medium and Hard can also stack during setup.
