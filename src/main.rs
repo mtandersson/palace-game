@@ -9,7 +9,7 @@ mod window_size;
 use controller::{Input, Table};
 use deck::Deck;
 use macroquad::prelude::*;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "table-downloads")]
 use palace::hard_bot::download::{self, Status};
 use typography::Fonts;
 
@@ -90,7 +90,7 @@ fn ease(t: f32) -> f32 {
 }
 
 /// A quiet corner note while the optional move table is fetched.
-#[cfg(feature = "desktop")]
+#[cfg(feature = "table-downloads")]
 fn table_note(status: Status, house: bool) -> Option<String> {
     let (name, size) = if house { ("House", download::BYTES) } else { ("Standard", download::STANDARD_BYTES) };
     match status {
@@ -111,9 +111,9 @@ async fn main() {
     let deck = Deck::load();
     let felt = motion::felt();
     let mut t = Table::at_launch(get_time(), false);
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "table-downloads")]
     let mut updates = [None, None];
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "table-downloads")]
     let mut table_status = [None, None];
     loop {
         let now = get_time();
@@ -151,6 +151,7 @@ async fn main() {
         set_camera(&camera);
         render::draw_table(&fonts, &deck, &felt, &frame);
         // Activate downloads only while playing a ruleset that needs a table.
+        #[cfg(any(target_arch = "wasm32", feature = "table-downloads"))]
         if frame.new_game.is_none() && (frame.counting || frame.opponent != controller::Difficulty::Easy) {
             #[cfg(target_arch = "wasm32")]
             {
@@ -163,7 +164,7 @@ async fn main() {
                     table_select(u32::from(!frame.house));
                 }
             }
-            #[cfg(feature = "desktop")]
+            #[cfg(feature = "table-downloads")]
             {
                 let slot = usize::from(frame.house);
                 let rx = updates[slot].get_or_insert_with(if frame.house { download::start } else { download::start_standard });

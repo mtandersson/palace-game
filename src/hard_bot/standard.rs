@@ -18,7 +18,7 @@ fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey) -> Op
     if let Some(table) = local {
         return table.lookup(view, key);
     }
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "table-downloads")]
     if let Some(table) = super::download::STANDARD_TABLE.get() {
         return table.try_lock().ok()?.lookup(view, key);
     }

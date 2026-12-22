@@ -9,7 +9,7 @@ autobins = false
 default-run = "palace"
 
 [features]
-default = ["desktop"]
+default = ["desktop", "table-downloads"]
 # Exposes the offline table generators and verification tools.
 observer-tables = []
 observer-zstd = ["observer-tables", "zstd"]
@@ -18,7 +18,9 @@ observer-zstd = ["observer-tables", "zstd"]
 zstd = ["dep:zstd"]
 client = ["dep:macroquad"]
 web = ["client", "dep:ruzstd"]
-desktop = ["client", "dep:ureq", "dep:sha2", "dep:dirs", "dep:tempfile", "dep:x11rb", "dep:windows-sys", "dep:objc2", "dep:objc2-app-kit", "zstd"]
+# Desktop packages can keep local packed tables without the download worker.
+table-downloads = ["desktop", "dep:ureq", "dep:sha2", "dep:dirs", "dep:tempfile"]
+desktop = ["client", "dep:x11rb", "dep:windows-sys", "dep:objc2", "dep:objc2-app-kit", "zstd"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 ruzstd = { version = "0.8", optional = true }
