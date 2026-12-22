@@ -57,6 +57,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Check desktop without table downloads
+        run: cargo check --locked --no-default-features --features desktop --bin palace
       - name: Test the observer tables too
         run: cargo test --locked --release --all-features
   build:

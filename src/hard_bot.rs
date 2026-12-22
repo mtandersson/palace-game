@@ -1,7 +1,7 @@
 //! House opponents with L13 setup and observation-only move selection.
 #[cfg(test)]
 mod archive_fixture;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "table-downloads")]
 pub mod download;
 pub(crate) mod search;
 mod search_memory;
@@ -190,7 +190,7 @@ fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey) -> Op
     if let Some(table) = local {
         return table.lookup(view, key);
     }
-    #[cfg(feature = "desktop")]
+    #[cfg(feature = "table-downloads")]
     if let Some(table) = download::TABLE.get() {
         return table.try_lock().ok()?.lookup(view, key);
     }
@@ -329,7 +329,7 @@ impl EndgameScore {
         self.tablebase.get_or_init(|| PackedFile::open(&tablebase_path()));
         let local = self.tablebase.get_mut().and_then(Option::as_mut);
         // A missing table can become available during this same turn.
-        #[cfg(feature = "desktop")]
+        #[cfg(feature = "table-downloads")]
         if local.is_none() && download::TABLE.get().is_none() {
             return None;
         }

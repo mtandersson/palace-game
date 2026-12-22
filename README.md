@@ -273,7 +273,20 @@ require the table, and generated files are not tracked in Git.
 When playing against an advanced bot or using card counting, Palace checks the ruleset’s optional
 table. When no local file or override exists, Palace can download that
 ruleset's table from GitHub Releases and verify it before caching it.
-Set `PALACE_TABLEBASE_DOWNLOAD=0` to skip this background worker.
+Set `PALACE_TABLEBASE_DOWNLOAD=0` to skip this background worker at runtime.
+
+To build a desktop package without the download worker or its HTTP client,
+omit the default `table-downloads` feature:
+
+```sh
+cargo build --locked --release --no-default-features --features desktop --bin palace
+```
+
+This build keeps all opponents and reads local packed tables at the paths
+below. It skips the download cache. To reuse a cached file, point the
+corresponding environment variable at it. Without a local table, bots use
+their built-in strategies and card counting omits endgame scores.
+The normal desktop build and browser downloads are unchanged.
 
 Standard Medium and Hard check
 `target/palace-tablebase/standard/standard-through-six.packed`.
