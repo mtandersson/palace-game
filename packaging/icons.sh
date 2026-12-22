@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # Game window icon (title bar, taskbar, Dock while running).
-for size in 16 32 64; do
+for size in 16 32 64 192 512; do
     rsvg-convert -w "$size" -h "$size" "$svg" -o "assets/icon/icon-$size.png"
 done
 

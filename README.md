@@ -39,6 +39,20 @@ To roll back, revert the offending change through a PR against `main`.
 The merged revert publishes automatically. To retry the current version,
 run **Palace Web** manually on `main`.
 
+### Install and play offline
+
+Open Palace online and wait for **Ready offline**. In browsers that support
+installation, choose **Install Palace** in the browser menu. You can also
+play in a regular tab. The first successful cache includes both rulesets,
+graphics and built-in opponents. To use endgame tables offline, play online
+until the relevant table shows **Active**. Without it, play continues with
+the built-in opponents.
+
+When an update is ready, finish your game, close all Palace tabs and windows,
+then reopen Palace. Refreshing or closing a game loses the current deal.
+Clearing site data removes offline files and endgame tables. On browsers
+without service worker support, play online.
+
 ## Play locally in a browser
 
 From the repository root, run:

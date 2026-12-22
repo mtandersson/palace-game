@@ -13,3 +13,5 @@ cp assets/deck/LICENSE "$out/deck-license.txt"
 cp assets/fonts/LICENSE.txt "$out/font-license.txt"
 cp assets/icon/icon-64.png "$out/icon.png"
 cp web/{tables.json,tables.js,table-worker.js} "$out/"
+cp web/manifest.webmanifest assets/icon/icon-{192,512}.png "$out/"
+python3 scripts/build-worker.py

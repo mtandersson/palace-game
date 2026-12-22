@@ -50,6 +50,7 @@ jobs:
           trap 'kill $!' EXIT
           curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8023/palace-game/ >/dev/null
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-web.cjs
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-offline.cjs
       - name: Verify and stage optional endgame tables
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: python3 scripts/stage-tables.py
