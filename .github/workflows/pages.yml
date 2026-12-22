@@ -14,7 +14,7 @@ jobs:
       docs: ${{ steps.diff.outputs.docs }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -28,13 +28,13 @@ jobs:
     if: needs.changes.outputs.docs != 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
       - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           key: wasm32-unknown-unknown
           cache-bin: false
@@ -53,7 +53,7 @@ jobs:
       - name: Verify and stage optional endgame tables
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: python3 scripts/stage-tables.py
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - uses: actions/upload-pages-artifact@v5.0.1
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: target/web
@@ -74,4 +74,4 @@ jobs:
     steps:
       - name: Deploy Palace
         id: deploy
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        uses: actions/deploy-pages@v5.0.1

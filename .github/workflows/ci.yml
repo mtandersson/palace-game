@@ -16,7 +16,7 @@ jobs:
       docs: ${{ steps.diff.outputs.docs }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - name: Keep browser-only changes out of desktop releases
@@ -41,7 +41,7 @@ jobs:
     if: needs.changes.outputs.docs != 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       # Installs the version in rust-toolchain.toml.
@@ -49,7 +49,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libgl1-mesa-dev
       - name: Cache Rust dependencies
         if: ${{ !inputs.release && needs.changes.outputs.docs != 'true' }}
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           key: lint
           cache-bin: false
@@ -74,7 +74,7 @@ jobs:
       - name: Documentation only
         if: needs.changes.outputs.docs == 'true'
         run: echo "Skipping ${{ matrix.os }} build"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         if: needs.changes.outputs.docs != 'true'
       - run: rustup toolchain install
         if: needs.changes.outputs.docs != 'true'
@@ -82,7 +82,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libgl1-mesa-dev
       - name: Cache Rust dependencies
         if: ${{ !inputs.release && needs.changes.outputs.docs != 'true' }}
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           key: desktop-${{ matrix.os }}
           cache-bin: false
@@ -122,7 +122,7 @@ jobs:
       - name: Check that the AppImage opens a Palace window
         if: needs.changes.outputs.docs != 'true' && runner.os == 'Linux'
         run: xvfb-run -a bash packaging/test-appimage.sh dist/Palace-x86_64.AppImage
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4.6.2
         if: needs.changes.outputs.docs != 'true'
         with:
           name: palace-${{ runner.os }}-${{ runner.arch }}

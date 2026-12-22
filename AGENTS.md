@@ -25,3 +25,11 @@ Examples
 - `ci(release): attach packages to GitHub Releases`
 
 Follow [Maintainer release notes](README.md#maintainer-release-notes) before releasing.
+
+## GitHub Actions
+
+Use full release tags in workflow files and commit the generated
+`.github/workflows/actions.lock` with dependency changes. Install the
+GitHub CLI extension with `gh extension install github/gh-actions-lock`.
+Run `gh actions-lock` to update the lockfile, review the resolved commits,
+then verify with `gh actions-lock --no-fix`. Never edit the lockfile by hand.
