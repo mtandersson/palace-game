@@ -220,7 +220,7 @@ Set `PALACE_TABLEBASE_DOWNLOAD=0` to skip this background worker.
 Standard Neural checks
 `target/palace-tablebase/standard/standard-through-six.packed`.
 Set `PALACE_STANDARD_TABLEBASE` to use a different local file.
-The [Standard download](https://github.com/mtandersson/palace-game/releases/tag/standard-tablebase-v1)
+The [Standard download](https://github.com/mtandersson/palace-game/releases/tag/standard-tablebase-v2)
 is about 111 MB. Standard falls back to the network when the public
 information rules out hidden assignments the table assumes possible.
 

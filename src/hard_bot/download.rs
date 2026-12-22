@@ -56,9 +56,10 @@ pub fn start_standard() -> mpsc::Receiver<Status> {
     start_worker(Asset {
         env: standard::ENV,
         default_path: standard::DEFAULT,
-        url: "https://github.com/mtandersson/palace-game/releases/download/standard-tablebase-v1/standard-through-six.packed",
+        url: "https://github.com/mtandersson/palace-game/releases/download/standard-tablebase-v2/standard-through-six.packed",
         bytes: STANDARD_BYTES,
         hash: "e44f49b354eff78e4155bbb63b00f1a66493f934c2433a76fd526a9223a7c12c",
+        // Regenerated v2 is byte-identical to v1. Keep verified cached copies.
         cache: "standard-v1.packed",
         table: &STANDARD_TABLE,
         index: StandardFile::from_file,
