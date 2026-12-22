@@ -465,7 +465,7 @@ impl EnvSlot {
         let truncated = self.plies >= MAX_PLIES;
         (self.game.is_finished() || truncated).then_some(StepResult {
             done: true,
-            winner: if truncated { None } else { self.game.winner },
+            winner: self.game.winner,
             truncated: truncated && !self.game.is_finished(),
             learner_seat: self.learner,
             ..Default::default()
@@ -513,6 +513,7 @@ pub struct VecEnv {
     pub slots: Vec<EnvSlot>,
     threads: usize,
     table: Option<Arc<EndgameTable>>,
+    standard_table: Option<crate::hard_bot::StandardTable>,
 }
 
 /// Flat buffers for one batch of decisions.
@@ -680,7 +681,7 @@ impl VecEnv {
         let standard = rules == crate::RuleSet::Standard;
         assert!(!standard || (size == DealSize::STANDARD && matches!(kind, Opponent::SelfPlay | Opponent::Random | Opponent::Heuristic)));
         let slots = (0..n).map(|i| EnvSlot::new(kind, size, seed.wrapping_add(i as u64), n as u64, duplicate, standard)).collect();
-        Self { slots, threads: threads.max(1), table: None }
+        Self { slots, threads: threads.max(1), table: None, standard_table: None }
     }
 
     /// End each game at the first position the endgame table covers, with
@@ -708,7 +709,8 @@ impl VecEnv {
     /// Returns false if the table cannot be opened.
     pub fn use_tablebase(&mut self) -> bool {
         if self.slots.first().is_some_and(|s| s.standard) {
-            return false;
+            self.standard_table = crate::hard_bot::StandardTable::open();
+            return self.standard_table.is_some();
         }
         self.table = EndgameTable::open().map(Arc::new);
         self.table.is_some()
@@ -750,8 +752,11 @@ impl VecEnv {
             let view = slot.view();
             b.push(&slot.game, view);
             b.homes.push(slot.home());
-            if let Some(table) = &self.table {
-                let hit = table.lookup(view);
+            if self.table.is_some() || self.standard_table.is_some() {
+                let hit = match &self.standard_table {
+                    Some(table) => table.lookup(view),
+                    None => self.table.as_ref().and_then(|table| table.lookup(view)),
+                };
                 let choice =
                     hit.as_ref().and_then(|(action, _)| action.as_ref()).and_then(|a| view.legal_actions.iter().position(|x| x == a));
                 b.table_choice.push(choice.map_or(-1, |i| i as i64));
@@ -840,6 +845,17 @@ mod tests {
     }
 
     #[test]
+    fn safety_limit_only_truncates_unfinished_games() {
+        let mut slot = EnvSlot::new(Opponent::SelfPlay, DealSize::STANDARD, 42, 1, false, true);
+        slot.plies = MAX_PLIES;
+        assert!(slot.finished().unwrap().truncated);
+        slot.game.winner = Some(1);
+        let result = slot.finished().unwrap();
+        assert_eq!(result.winner, Some(1));
+        assert!(!result.truncated);
+    }
+
+    #[test]
     fn standard_env_matches_desktop() {
         let mut env = VecEnv::with_rules(2, Opponent::SelfPlay, DealSize::STANDARD, 42, 1, true, crate::RuleSet::Standard);
         let mut game = Game::with_observed_setup(21, crate::RuleSet::Standard, DealSize::new(4).unwrap());
@@ -849,7 +865,7 @@ mod tests {
             assert_eq!(slot.home(), seat);
             assert_eq!(slot.view(), &game.observation());
         }
-        assert!(!env.use_tablebase());
+        assert!(env.table.is_none());
         assert!(!env.set_table_cutoff(true));
     }
 

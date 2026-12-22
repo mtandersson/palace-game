@@ -1,4 +1,4 @@
-//! Desktop Standard policy. Training and model comparisons use NeuralBot directly.
+//! Standard policy and table access for the desktop and headless training.
 use crate::bot::{Action, Bot, Observation};
 use crate::neural_bot::NeuralBot;
 use crate::standard_open::table::{
@@ -23,6 +23,24 @@ fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey) -> Op
         return table.try_lock().ok()?.lookup(view, key);
     }
     None
+}
+
+/// Headless runs require an explicit local file and never download one.
+pub struct StandardTable(std::sync::Mutex<PackedFile>);
+
+impl StandardTable {
+    pub fn open() -> Option<Self> {
+        if !cfg!(feature = "zstd") {
+            return None;
+        }
+        PackedFile::open(&path()).map(|file| Self(std::sync::Mutex::new(file)))
+    }
+
+    pub fn lookup(&self, view: &Observation) -> Option<(Option<Action>, f32)> {
+        let key = ObsKey::from_observation(view)?;
+        let hit = self.0.lock().ok()?.lookup(view, key)?;
+        Some((hit.action, f32::from(hit.points) / f32::from(crate::standard_open::table::POINT) - 1.0))
+    }
 }
 
 pub struct StandardBot {

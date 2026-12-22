@@ -1,7 +1,7 @@
 """Sanity checks for the Standard Python/Rust boundary."""
 from palace_rl import VecEnv
 
-for options in ({"cards_per_row": 4}, {"opponent": "medium"}, {"tablebase": True}):
+for options in ({"cards_per_row": 4}, {"opponent": "medium"}):
     try:
         VecEnv(2, rules="standard", **options)
     except ValueError:

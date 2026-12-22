@@ -97,13 +97,11 @@ class VecEnv:
     def __init__(self, n: int, opponent: str = "self", seed: int = 0,
                  threads: int = 0, cards_per_row: int = 3, duplicate: bool = False,
                  tablebase: bool = False, rules: str = "house"):
-        if rules == "standard" and tablebase:
-            raise ValueError("House table only")
         self.rules = rules
         self._env = _native.VecEnv(n, opponent, seed, threads, cards_per_row, duplicate, rules)
         self.n = n
         if tablebase and not self._env.use_tablebase():
-            raise FileNotFoundError("endgame table not found (PALACE_TABLEBASE or target/palace-tablebase)")
+            raise FileNotFoundError(f"{self.rules} endgame table unavailable")
 
     def observe(self) -> Batch:
         return _batch(*self._env.observe())
@@ -133,4 +131,4 @@ class VecEnv:
         """End games at the first position the endgame table covers, with the
         table's value as the result (training only)."""
         if not self._env.set_table_cutoff(on):
-            raise FileNotFoundError("endgame table not found (PALACE_TABLEBASE or target/palace-tablebase)")
+            raise FileNotFoundError(f"{self.rules} endgame table unavailable")

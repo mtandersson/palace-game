@@ -141,9 +141,28 @@ fn report(a: &str, b: &str, seeds: u64, threads: usize) {
     }
 }
 
+// Only neural seats use the table. Both neural opponents receive identical
+// endgame support so their head-to-head scores measure policy improvement.
+struct StandardSeat<'a> {
+    policy: palace::neural_bot::NeuralBot,
+    table: Option<&'a palace::hard_bot::StandardTable>,
+    hits: usize,
+}
+
+impl Bot for StandardSeat<'_> {
+    fn choose(&mut self, view: &palace::bot::Observation) -> Option<palace::bot::Action> {
+        if let Some((Some(action), _)) = self.table.and_then(|table| table.lookup(view)) {
+            self.hits += 1;
+            return Some(action);
+        }
+        self.policy.choose(view)
+    }
+}
+
 // Emit one row per independent deal, keeping both seat outcomes together.
 fn standard_duel(args: &[String]) {
     use palace::neural_bot::{Network, NeuralBot};
+    let use_table = args.get(6).is_some_and(|s| s == "--table");
     let start: u64 = args[4].parse().unwrap();
     let count: u64 = args[5].parse().unwrap();
     let workers = std::thread::available_parallelism().unwrap().get() as u64;
@@ -152,16 +171,19 @@ fn standard_duel(args: &[String]) {
         for worker in 0..workers {
             let load = &load;
             scope.spawn(move || {
+                let table = use_table.then(|| palace::hard_bot::StandardTable::open().expect("Standard table unavailable"));
+                let seat = |net, seed| StandardSeat { policy: NeuralBot::new(net, seed), table: table.as_ref(), hits: 0 };
                 let a = load(&args[2]);
                 let b = (args[3] != "easy").then(|| load(&args[3]));
                 for i in (worker..count).step_by(workers as usize) {
                     let seed = start + i;
                     let mut results = [0; 2];
                     let mut truncated = 0;
+                    let mut hits = 0;
                     for (home, result) in results.iter_mut().enumerate() {
                         let mut game = palace::rl::standard_deal(seed);
-                        let mut candidate = NeuralBot::new(a.clone(), seed ^ 0x1234);
-                        let mut opponent = b.as_ref().map(|net| NeuralBot::new(net.clone(), seed ^ 0xabcd));
+                        let mut candidate = seat(a.clone(), seed ^ 0x1234);
+                        let mut opponent = b.as_ref().map(|net| seat(net.clone(), seed ^ 0xabcd));
                         for _ in 0..palace::rl::MAX_PLIES {
                             if game.is_finished() {
                                 break;
@@ -175,10 +197,15 @@ fn standard_duel(args: &[String]) {
                             }
                             .unwrap();
                         }
+                        hits += candidate.hits;
                         truncated += usize::from(!game.is_finished());
                         *result = game.winner.map_or(1, |w| if w == home { 2 } else { 0 });
                     }
-                    println!("{seed} {} {} {truncated}", results[0], results[1]);
+                    if use_table {
+                        println!("{seed} {} {} {truncated} {hits}", results[0], results[1]);
+                    } else {
+                        println!("{seed} {} {} {truncated}", results[0], results[1]);
+                    }
                 }
             });
         }

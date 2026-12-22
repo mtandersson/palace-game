@@ -62,7 +62,8 @@ class Collector:
             for kind, n, k in (("self", n_self + n_past, 0), ("medium", round(args.medium_envs * frac), 1),
                                ("easy", round(args.easy_envs * frac), 2)):
                 if n:
-                    env = VecEnv(n, kind, seed=base + ((off + k) << 40), cards_per_row=size, rules=args.rules)
+                    env = VecEnv(n, kind, seed=base + ((off + k) << 40), cards_per_row=size, rules=args.rules,
+                                 tablebase=args.standard_table)
                     self.groups.append((kind + tag, kind, env, vs_past if kind == "self" else None))
         if args.table_cutoff:
             for _, _, env, _ in self.groups:
@@ -115,6 +116,13 @@ class Collector:
                 if len(oi):
                     o2, a2, off2, _ = select(b.obs, b.actions, b.offsets, oi)
                     pick[oi] = act(self.opponent, o2, a2, off2, self.device)[0]
+                # Table actions affect the outcome, but were not sampled by
+                # the policy. Exclude them from PPO after computing returns.
+                forced = np.zeros(env.n, bool)
+                if b.table_choice is not None:
+                    forced = b.table_choice >= 0
+                    pick[forced] = b.table_choice[forced]
+                cols["forced"].append(forced[li])
                 homes = b.homes
                 res = env.step(pick)
                 for j in np.flatnonzero(res.done):
@@ -257,7 +265,10 @@ def main():
     ap.add_argument("--four-frac", type=float, default=0.0,
                     help="share of every environment group dealt 4 cards per row (rest: 3)")
     ap.add_argument("--rules", choices=["house","standard"], default="house")
+    ap.add_argument("--standard-table", action="store_true", help="play covered Standard moves from the local table")
     args = ap.parse_args()
+    if args.standard_table and args.rules != "standard":
+        ap.error("--standard-table requires --rules standard")
     standard = args.rules == "standard"
     if standard:
         if args.four_frac or args.table_cutoff or args.eval_tablebase:
@@ -312,6 +323,7 @@ def main():
         g = GpuRollout(d, device)
         value = g.values(critic)
         adv, ret, keep = advantages(d, value, results, args.lam, args.stall_penalty)
+        keep &= ~d["forced"]
         idx_all = np.flatnonzero(keep)
         ret_all = torch.from_numpy(ret).to(device)
         adv_all = torch.from_numpy(adv).to(device)
@@ -365,7 +377,7 @@ def main():
 
         var = np.var(ret[keep])
         explained = 1 - np.var(ret[keep] - value[keep]) / var if var > 0 else 0.0
-        row = {"epoch": update, "decisions": int(keep.sum()), "sec_wait": t_wait, "sec_update": t_total,
+        row = {"epoch": update, "table_moves": int(d["forced"].sum()), "decisions": int(keep.sum()), "sec_wait": t_wait, "sec_update": t_total,
                "explained_variance": float(explained), "policy_trained": train_policy,
                "distinct_actions": int(len(g.table))}
         for k, vals in info.items():
