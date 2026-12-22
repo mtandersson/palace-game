@@ -106,16 +106,18 @@ The rule engine owns legal moves and hidden information; the Macroquad client dr
   group if possible. A last hidden two, ten or ace fails: take it and the
   pile and pass the turn. If stuck with just a forbidden card and no pile,
   **Pass** lets the other player lead. The game is drawn if all 40 other
-  cards have been cleared and neither player has won. Once the stock is
-  empty, the third occurrence of the same playing position also draws the
-  game. The same player must be next with the same lead restriction,
-  the same cards in each hand (in any order), identical table rows and
-  the same pile from bottom to top. Occurrences need not be consecutive.
+  cards have been cleared and neither player has won.
   A **straight** is one card of each of at least three consecutive ranks,
   all from the same visible zone. Suits do not matter. Use 2 through 9 or
   jack through ace, never include or skip a ten, and never wrap. The lowest
   rank must be legal on the pile (so 2-3-4 beats an ace). The highest
   goes on top and still cannot be an ace if that would win.
+
+**Both rulesets** use a draw convention once the stock runs out. The
+third occurrence of the same playing position ends the game in a draw.
+The same player must be next with the same lead restriction, the same
+cards in each hand (in any order), identical table rows and the same pile
+from bottom to top. Occurrences need not be consecutive.
 
 The starting player and mandatory hidden reveals are unchanged. Choose a
 preset before the first stack or start of play; **New game** keeps the

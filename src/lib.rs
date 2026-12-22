@@ -741,13 +741,16 @@ impl Game {
         self.discarded.len()
     }
 
-    /// Only completed House draws have a reason. Reading the result (e.g.
+    /// Completed draws have a reason. Reading the result (e.g.
     /// each frame or during bot evaluation) never counts another occurrence.
     pub fn draw_reason(&self) -> Option<DrawReason> {
-        if self.rules != RuleSet::House || self.winner.is_some() {
+        if self.winner.is_some() {
             return None;
         }
-        if self.discarded.len() >= 40 && self.discarded.iter().filter(|c| self.rules.can_finish_with(c.rank)).count() == 40 {
+        if self.rules == RuleSet::House
+            && self.discarded.len() >= 40
+            && self.discarded.iter().filter(|c| self.rules.can_finish_with(c.rank)).count() == 40
+        {
             return Some(DrawReason::NoFinishers);
         }
         self.repetitions.is_draw().then_some(DrawReason::ThreefoldRepetition)

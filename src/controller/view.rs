@@ -522,31 +522,40 @@ mod tests {
 
     #[test]
     fn repeated_position_draw_waits_for_the_pickup_and_resets_on_redeal() {
-        for reduced in [false, true] {
-            let mut table = Table::from_seed(0., reduced, RuleSet::House, DealSize::new(4).unwrap(), 10);
-            table.step(Input { confirm: true, ..Input::default() }, 5.);
-            // A complete seeded deal with two ordinary policies up to the
-            // last pickup. The human then presses P through the normal UI.
-            for _ in 0..63 {
-                assert!(table.game.bot_turn());
+        for (rules, seed) in [(RuleSet::House, 10), (RuleSet::Standard, 9)] {
+            for reduced in [false, true] {
+                let mut table = Table::from_seed(0., reduced, rules, DealSize::new(4).unwrap(), seed);
+                table.step(Input { confirm: true, ..Input::default() }, 5.);
+                // Reach a real cycle from a complete deal, then press P through
+                // the normal UI for the third occurrence.
+                if rules == RuleSet::Standard {
+                    let mut bot = palace::rl::RandomBot(seed);
+                    for _ in 0..218 {
+                        table.game.bot_turn_with(&mut bot).unwrap();
+                    }
+                } else {
+                    for _ in 0..63 {
+                        assert!(table.game.bot_turn());
+                    }
+                }
+                assert!(table.controls(10.).take.unwrap().enabled);
+                table.step(Input { pickup: true, ..Input::default() }, 10.);
+                assert_eq!(table.game.draw_reason(), Some(DrawReason::ThreefoldRepetition));
+                if !reduced {
+                    let frame = table.frame(Vec2::ZERO, 10.01);
+                    assert_eq!((frame.heading, frame.stage), ("Playing…", ""));
+                }
+                let now = if reduced { 10. } else { 12. };
+                table.step(Input::default(), now);
+                let frame = table.frame(Vec2::ZERO, now);
+                assert_eq!((frame.heading, frame.stage), ("Draw", "Same position three times."));
+                assert!(!frame.controls.can_interact && frame.active.is_none() && frame.outcome.is_none());
+                let pointer = vec2(crate::RESTART.x + 5., crate::RESTART.y + 5.);
+                table.step(Input { click: true, pointer, ..Input::default() }, 13.);
+                assert!(table.new_game.is_some());
+                table.step(Input { confirm: true, ..Input::default() }, 13.01);
+                assert!(table.game.setup && !table.game.is_finished());
             }
-            assert!(table.controls(10.).take.unwrap().enabled);
-            table.step(Input { pickup: true, ..Input::default() }, 10.);
-            assert_eq!(table.game.draw_reason(), Some(DrawReason::ThreefoldRepetition));
-            if !reduced {
-                let frame = table.frame(Vec2::ZERO, 10.01);
-                assert_eq!((frame.heading, frame.stage), ("Playing…", ""));
-            }
-            let now = if reduced { 10. } else { 12. };
-            table.step(Input::default(), now);
-            let frame = table.frame(Vec2::ZERO, now);
-            assert_eq!((frame.heading, frame.stage), ("Draw", "Same position three times."));
-            assert!(!frame.controls.can_interact && frame.active.is_none() && frame.outcome.is_none());
-            let pointer = vec2(crate::RESTART.x + 5., crate::RESTART.y + 5.);
-            table.step(Input { click: true, pointer, ..Input::default() }, 13.);
-            assert!(table.new_game.is_some());
-            table.step(Input { confirm: true, ..Input::default() }, 13.01);
-            assert!(table.game.setup && !table.game.is_finished());
         }
     }
 }
