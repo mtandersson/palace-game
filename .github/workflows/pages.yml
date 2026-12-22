@@ -33,6 +33,13 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: wasm32-unknown-unknown
+          cache-bin: false
+          cache-workspace-crates: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: ./scripts/build-web.sh
       - name: Check startup, reload and dealing under the Pages path
         run: |
