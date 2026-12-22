@@ -1,5 +1,5 @@
-//! Private House adjudication. Policies see the outcome, never the positions.
-use super::{Card, Game, Rank, RuleSet};
+//! Private draw adjudication. Policies see the outcome, never the positions.
+use super::{Card, Game, Rank};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -58,7 +58,7 @@ impl Game {
     /// Once per settled decision boundary, including the action that
     /// exhausts the stock. Reveals resolve as a play OR a pickup, not both.
     pub(super) fn record_endgame_position(&mut self) {
-        if self.rules != RuleSet::House || self.setup || !self.stock.is_empty() || self.is_finished() {
+        if self.setup || !self.stock.is_empty() || self.is_finished() {
             return;
         }
         let position = Position::of(self);
@@ -73,7 +73,7 @@ mod tests {
     use super::*;
     use crate::{
         bot::{Action, Phase, VisibleZone},
-        DealSize, DrawReason, Player, Suit,
+        DealSize, DrawReason, Player, RuleSet, Suit,
     };
 
     fn card(rank: u8) -> Card {
@@ -111,43 +111,46 @@ mod tests {
 
     #[test]
     fn third_position_ends_a_legal_cycle_despite_hand_reordering_and_new_history() {
-        let mut g = endgame();
-        assert!(g.apply_action(&Action::Gamble)); // eight fails, pickup exhausts the stock
-        assert!(g.stock.is_empty() && g.pile.is_empty());
-        assert_eq!(visits(&g), 1);
-        let original = g.players[0].hand.clone();
-        let cycle = |g: &mut Game| {
-            // A:3 B:7 A:takes; B:5 A:7 B:takes. Both hands return in a new order.
-            for rank in [3, 7, 0, 5, 7, 0] {
-                assert!(!g.is_finished());
-                let action = if rank == 0 {
-                    Action::PickUp
-                } else {
-                    let slot = g.players[g.turn].hand.iter().position(|c| *c == card(rank)).unwrap();
-                    Action::Play { from: VisibleZone::Hand, slots: vec![slot] }
-                };
-                assert!(g.observation().legal_actions.contains(&action));
-                assert!(g.apply_action(&action));
+        for rules in [RuleSet::Standard, RuleSet::House] {
+            let mut g = endgame();
+            g.rules = rules;
+            assert!(g.apply_action(&Action::Gamble)); // eight fails, pickup exhausts the stock
+            assert!(g.stock.is_empty() && g.pile.is_empty());
+            assert_eq!(visits(&g), 1);
+            let original = g.players[0].hand.clone();
+            let cycle = |g: &mut Game| {
+                // A:3 B:9 A:takes; B:5 A:9 B:takes. Both hands return in a new order.
+                for rank in [3, 9, 0, 5, 9, 0] {
+                    assert!(!g.is_finished());
+                    let action = if rank == 0 {
+                        Action::PickUp
+                    } else {
+                        let slot = g.players[g.turn].hand.iter().position(|c| *c == card(rank)).unwrap();
+                        Action::Play { from: VisibleZone::Hand, slots: vec![slot] }
+                    };
+                    assert!(g.observation().legal_actions.contains(&action));
+                    assert!(g.apply_action(&action));
+                }
+            };
+            cycle(&mut g);
+            assert_ne!(g.players[0].hand, original);
+            assert_eq!(visits(&g), 2);
+            // Rejected actions and speculative playouts cannot advance the live clock.
+            let mut copy = g.clone();
+            cycle(&mut copy);
+            assert_eq!(copy.draw_reason(), Some(DrawReason::ThreefoldRepetition));
+            for _ in 0..5 {
+                assert!(!g.pickup() && !g.play(&[]) && !g.is_finished());
+                assert_ne!(g.observation().phase, Phase::Finished);
             }
-        };
-        cycle(&mut g);
-        assert_ne!(g.players[0].hand, original);
-        assert_eq!(visits(&g), 2);
-        // Rejected actions and speculative playouts cannot advance the live clock.
-        let mut copy = g.clone();
-        cycle(&mut copy);
-        assert_eq!(copy.draw_reason(), Some(DrawReason::ThreefoldRepetition));
-        for _ in 0..5 {
-            assert!(!g.pickup() && !g.play(&[]) && !g.is_finished());
-            assert_ne!(g.observation().phase, Phase::Finished);
+            assert_eq!(visits(&g), 2);
+            cycle(&mut g);
+            assert_eq!(visits(&g), 3);
+            assert_eq!(g.draw_reason(), Some(DrawReason::ThreefoldRepetition));
+            assert!(g.is_draw() && g.is_finished() && g.winner.is_none());
+            assert_eq!(g.observation().phase, Phase::Finished);
+            assert!(g.legal_actions().is_empty() && !g.bot_turn() && !g.play(&[0]));
         }
-        assert_eq!(visits(&g), 2);
-        cycle(&mut g);
-        assert_eq!(visits(&g), 3);
-        assert_eq!(g.draw_reason(), Some(DrawReason::ThreefoldRepetition));
-        assert!(g.is_draw() && g.is_finished() && g.winner.is_none());
-        assert_eq!(g.observation().phase, Phase::Finished);
-        assert!(g.legal_actions().is_empty() && !g.bot_turn() && !g.play(&[0]));
     }
 
     #[test]
@@ -192,33 +195,29 @@ mod tests {
     }
 
     #[test]
-    fn no_visits_in_setup_standard_or_while_stock_remains() {
-        let mut g = endgame();
-        for _ in 0..3 {
-            g.record_endgame_position();
+    fn no_visits_in_setup_or_while_stock_remains() {
+        for rules in [RuleSet::Standard, RuleSet::House] {
+            let mut g = endgame();
+            g.rules = rules;
+            for _ in 0..3 {
+                g.record_endgame_position();
+            }
+            assert!(g.repetitions.counts.is_empty());
+            g.pile.push(g.stock.pop().unwrap());
+            g.setup = true;
+            for _ in 0..3 {
+                g.record_endgame_position();
+            }
+            assert!(g.repetitions.counts.is_empty());
+            g.discarded.append(&mut g.pile);
+            g.start();
+            g.start();
+            assert_eq!(visits(&g), 1);
+            assert_eq!(g.forced_lead, Some(Rank::Three));
+            assert!(g.play(&[0]));
+            assert_eq!(visits(&g), 1);
+            assert_eq!(g.forced_lead, None);
         }
-        assert!(g.repetitions.counts.is_empty());
-        g.pile.push(g.stock.pop().unwrap());
-        g.setup = true;
-        for _ in 0..3 {
-            g.record_endgame_position();
-        }
-        assert!(g.repetitions.counts.is_empty());
-        g.discarded.append(&mut g.pile);
-        let mut standard = g.clone();
-        standard.rules = RuleSet::Standard;
-        standard.start();
-        for _ in 0..3 {
-            standard.record_endgame_position();
-        }
-        assert!(!standard.is_finished() && standard.repetitions.counts.is_empty());
-        g.start();
-        g.start();
-        assert_eq!(visits(&g), 1);
-        assert_eq!(g.forced_lead, Some(Rank::Three));
-        assert!(g.play(&[0]));
-        assert_eq!(visits(&g), 1);
-        assert_eq!(g.forced_lead, None);
     }
 
     #[test]

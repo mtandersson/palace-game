@@ -520,7 +520,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
             if house { "No finish on 2, 10 or ace. A final blind one fails." } else { "" },
             if house { "Straights: 3+ consecutive ranks from 2–9 or J–A. Any suit." } else { "" },
             if house { "The lowest must play; the highest goes on top." } else { "" },
-            if house { "Empty stock: the same position three times is a draw." } else { "" },
+            "Empty stock: the same position three times is a draw.",
         ]
         .iter()
         .enumerate()
