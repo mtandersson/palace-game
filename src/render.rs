@@ -4,8 +4,8 @@ use crate::controller::new_game::{size_rect, CANCEL, DEAL, PICK_HOUSE, PICK_STAN
 use crate::controller::view::{Frame, Marker, PileGroup, Ranks, Sweep, Tooltip};
 use crate::controller::{Difficulty, NewGame};
 use crate::{
-    box_rect, ease, motion, Deck, Fonts, BELT, BG, CH, CLEARED, CLOSE, COUNTING, CW, FELT, GOLD, H, HELP, HOUSE, INK, IVORY, LINE, MINT,
-    PAPER_DIM, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W,
+    box_rect, ease, motion, Deck, Fonts, AUTOPLAY, BELT, BG, CH, CLEARED, CLOSE, COUNTING, CW, FELT, GOLD, H, HELP, HOUSE, INK, IVORY,
+    LINE, MINT, PAPER_DIM, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W,
 };
 use macroquad::prelude::*;
 use palace::{Card, DealSize, Rank, RuleSet, Suit};
@@ -377,6 +377,9 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     if t.can_set_rules {
         button(fonts, STANDARD, "Standard", m, true, !house);
         button(fonts, HOUSE, "House", m, true, house);
+    } else if let Some(on) = t.controls.autoplay {
+        fonts.bold.label("Standard", 16).center(391., 50., MINT);
+        button(fonts, AUTOPLAY, if on { "Autoplay: On" } else { "Autoplay: Off" }, m, true, on);
     } else {
         fonts.bold.label(if house { "House rules" } else { "Standard rules" }, 16).center(460., 50., MINT);
     }
@@ -511,7 +514,11 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
             } else {
                 "Counting shows Standard endgame points when covered. Draws count as 1."
             },
-            if house { "Straights: 3+ consecutive ranks from 2–9 or J–A. Any suit." } else { "" },
+            if house {
+                "Straights: 3+ consecutive ranks from 2–9 or J–A. Any suit."
+            } else {
+                "Autoplay plays only when exactly one move is legal."
+            },
             if house { "The lowest must play; the highest goes on top." } else { "" },
             "Empty stock: the same position three times is a draw.",
         ]
@@ -519,7 +526,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
         .enumerate()
         {
             if !line.is_empty() {
-                let step = if house { 24. } else { 31. };
+                let step = 24.;
                 fonts.regular.label(line, 19).fit(566.).draw(217., 225. + i as f32 * step, MINT);
             }
         }

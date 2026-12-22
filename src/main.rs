@@ -30,6 +30,7 @@ const STOCK: Vec2 = vec2(426., 316.);
 const PILE: Vec2 = vec2(512., 316.);
 const STANDARD: Rect = Rect::new(356., 26., 101., 37.);
 const HOUSE: Rect = Rect::new(463., 26., 102., 37.);
+const AUTOPLAY: Rect = Rect::new(439., 26., 126., 37.);
 const COUNTING: Rect = Rect::new(575., 26., 183., 37.);
 const CLEARED: Rect = Rect::new(633., 344., 164., 36.);
 const HELP: Rect = Rect::new(768., 26., 76., 37.);

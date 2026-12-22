@@ -1,6 +1,6 @@
 //! Controller input layer: the same predicates drive hit testing and paint.
 use super::{RuleSet, Table, Zone};
-use crate::{CLOSE, COUNTING, HELP, HOUSE, PLAY, RESTART, STANDARD, TAKE};
+use crate::{AUTOPLAY, CLOSE, COUNTING, HELP, HOUSE, PLAY, RESTART, STANDARD, TAKE};
 use macroquad::prelude::Vec2;
 
 #[derive(Default)]
@@ -33,6 +33,7 @@ pub(crate) struct Controls {
     pub mine: bool,
     pub play: Button,
     pub take: Option<Button>,
+    pub autoplay: Option<bool>,
 
     pub stock: bool,
 }
@@ -46,6 +47,7 @@ impl Table {
                 mine: false,
                 play: Button { label: "Deal cards", enabled: false },
                 take: None,
+                autoplay: None,
 
                 stock: false,
             };
@@ -88,12 +90,64 @@ impl Table {
         } else {
             None
         };
-        Controls { can_interact, mine, stock, play: Button { label: play_text, enabled: playable }, take }
+        let autoplay = (!t.game.setup && t.game.rules() == RuleSet::Standard && !t.game.is_finished()).then_some(t.autoplay);
+        Controls { autoplay, can_interact, mine, stock, play: Button { label: play_text, enabled: playable }, take }
+    }
+
+    // Use the normal input paths so flights, refills and clear delays match manual play.
+    fn update_autoplay(&mut self, now: f64) {
+        use palace::bot::Action;
+        if !self.autoplay
+            || self.game.setup
+            || self.game.rules() != RuleSet::Standard
+            || self.game.turn != 0
+            || self.help
+            || self.game.is_finished()
+            || self.in_motion(now)
+            || self.play_grab.is_some()
+            || !self.selected.is_empty()
+        {
+            self.autoplay_at = None;
+            return;
+        }
+        if now < *self.autoplay_at.get_or_insert(now + 0.65) {
+            return;
+        }
+        self.autoplay_at = None;
+        let mut actions = self.game.legal_actions();
+        if actions.len() != 1 {
+            return;
+        }
+        match actions.pop().unwrap() {
+            Action::Play { slots, .. } => {
+                let fresh = slots.first().copied();
+                self.selected = slots;
+                self.play_from(None, fresh, now);
+            }
+            Action::RevealBlind { slot } => self.play(Some(slot), now),
+            Action::PickUp => self.pickup(now),
+            Action::Gamble | Action::Pass => self.play(None, now),
+        }
     }
 
     pub(crate) fn step(&mut self, keys: Input, now: f64) {
         let t = self;
         let (m, click, right_click) = (keys.pointer, keys.click, keys.right_click);
+        let manual = click
+            || right_click
+            || keys.down
+            || keys.release
+            || keys.cancel
+            || keys.help
+            || keys.motion
+            || keys.confirm
+            || keys.pickup
+            || keys.mark
+            || keys.left
+            || keys.right;
+        if manual || t.new_game.is_some() {
+            t.autoplay_at = None;
+        }
         if t.new_game.is_some() {
             t.new_game_input(&keys, now);
             return;
@@ -139,6 +193,9 @@ impl Table {
             t.help = !t.help;
         } else if t.help && (keys.cancel || (click && CLOSE.contains(m))) {
             t.help = false;
+        } else if !t.help && click && AUTOPLAY.contains(m) && t.controls(now).autoplay.is_some() {
+            t.autoplay = !t.autoplay;
+            t.message = if t.autoplay { "Autoplay will play your only legal move." } else { "Autoplay is off." }.into();
         } else if !t.help && click && COUNTING.contains(m) {
             t.counting = !t.counting;
         } else if !t.help && t.can_change_rules() && click && (STANDARD.contains(m) || HOUSE.contains(m)) {
@@ -191,6 +248,9 @@ impl Table {
             t.play_grab = None;
         }
 
+        if !manual {
+            t.update_autoplay(now);
+        }
         t.update_bot(now);
         t.update_outcome(now);
     }
@@ -208,6 +268,108 @@ mod tests {
     impl Bot for Fixed {
         fn choose(&mut self, _: &Observation) -> Option<Action> {
             Some(self.0.clone())
+        }
+    }
+
+    fn single() -> Table {
+        let mut t = Table::from_seed(0., false, RuleSet::Standard, palace::DealSize::STANDARD, 7);
+        t.game.setup = false;
+        t.game.turn = 0;
+        t.game.stock.clear();
+        t.game.players[0].hand = vec![Card::new(Rank::Five, Suit::Clubs)];
+        t
+    }
+
+    fn toggle(t: &mut Table, now: f64) {
+        t.step(Input { click: true, pointer: AUTOPLAY.center(), ..Default::default() }, now);
+    }
+
+    #[test]
+    fn autoplay_waits_for_a_settled_turn_and_can_be_switched_off() {
+        let mut t = single();
+        assert_eq!(t.controls(10.).autoplay, Some(false));
+        t.step(Input::default(), 10.);
+        t.step(Input::default(), 11.);
+        assert!(t.game.pile.is_empty());
+        toggle(&mut t, 12.);
+        t.step(Input::default(), 12.1);
+        toggle(&mut t, 12.5);
+        t.step(Input::default(), 14.);
+        assert!(t.game.pile.is_empty());
+        toggle(&mut t, 15.);
+        t.step(Input::default(), 15.1);
+        t.step(Input { help: true, ..Default::default() }, 15.2);
+        t.step(Input::default(), 16.);
+        t.step(Input { help: true, ..Default::default() }, 17.);
+        t.step(Input::default(), 17.1);
+        t.step(Input::default(), 17.5);
+        assert!(t.game.pile.is_empty());
+        t.step(Input::default(), 18.);
+        assert_eq!(t.game.pile.len(), 1);
+        assert!(t.flight.is_some());
+        assert_eq!(t.game.turn, 1);
+        assert!(house().controls(10.).autoplay.is_none());
+        assert!(Table::new(0., true).controls(10.).autoplay.is_none());
+    }
+
+    #[test]
+    fn autoplay_preserves_choices_and_takes_forced_pickup_or_reveal() {
+        let mut t = single();
+        t.autoplay = true;
+        t.game.pile.push(Card::new(Rank::Six, Suit::Hearts));
+        t.game.stock.push(Card::new(Rank::Nine, Suit::Spades));
+        assert_eq!(t.game.legal_actions(), [Action::Gamble, Action::PickUp]);
+        t.step(Input::default(), 10.);
+        t.step(Input::default(), 11.);
+        assert_eq!(t.game.stock.len(), 1);
+        assert_eq!(t.game.pile.len(), 1);
+        t.game.stock.clear();
+        t.step(Input::default(), 12.);
+        t.step(Input::default(), 13.);
+        assert_eq!(t.game.players[0].hand.len(), 2);
+        assert!(t.game.pile.is_empty());
+
+        let mut t = single();
+        t.autoplay = true;
+        t.game.players[0].hand.push(Card::new(Rank::Five, Suit::Diamonds));
+        t.step(Input::default(), 10.);
+        t.step(Input::default(), 11.);
+        assert_eq!(t.game.players[0].hand.len(), 2);
+        t.game.players[0].hand.clear();
+        t.game.players[0].open.clear();
+        t.step(Input::default(), 12.);
+        t.step(Input::default(), 13.);
+        assert_eq!(t.game.players[0].hidden.len(), 3);
+        t.game.players[0].hidden.truncate(1);
+        t.step(Input::default(), 14.);
+        t.step(Input::default(), 15.);
+        assert!(t.game.players[0].hidden.is_empty());
+        assert!(t.controls(16.).autoplay.is_none());
+    }
+
+    #[test]
+    fn autoplay_allows_time_to_stop_a_chain_after_a_clear() {
+        for reduced in [false, true] {
+            let mut t = single();
+            t.reduced_motion = reduced;
+            t.game.players[0].hand = vec![Card::new(Rank::Ten, Suit::Clubs)];
+            t.game.players[0].open = vec![Card::new(Rank::Five, Suit::Diamonds)];
+            t.autoplay = true;
+            t.step(Input::default(), 10.);
+            t.open_new_game(true);
+            t.step(Input::default(), 11.);
+            assert_eq!(t.game.players[0].hand.len(), 1);
+            t.step(Input { cancel: true, ..Default::default() }, 11.1);
+            t.step(Input::default(), 11.2);
+            t.step(Input::default(), 12.);
+            assert!(t.game.players[0].hand.is_empty());
+            assert_eq!(t.game.turn, 0);
+            t.step(Input::default(), 12.01);
+            toggle(&mut t, 12.2);
+            for now in [13., 14., 15.] {
+                t.step(Input::default(), now);
+            }
+            assert_eq!(t.game.players[0].open.len(), 1);
         }
     }
 
