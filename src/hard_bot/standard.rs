@@ -22,6 +22,11 @@ fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey) -> Op
     if let Some(table) = super::download::STANDARD_TABLE.get() {
         return table.try_lock().ok()?.lookup(view, key);
     }
+    #[cfg(all(target_arch = "wasm32", feature = "web"))]
+    {
+        crate::standard_open::table::packed::browser::lookup(view, key)
+    }
+    #[cfg(not(all(target_arch = "wasm32", feature = "web")))]
     None
 }
 
@@ -94,6 +99,9 @@ pub(super) struct Score {
 impl Score {
     pub(super) fn points(&mut self, view: &Observation) -> Option<u16> {
         let key = ObsKey::from_observation(view)?;
+        if cfg!(target_arch = "wasm32") {
+            return lookup(None, view, key).map(|r| r.points);
+        }
         if let Some((previous, points)) = self.last {
             if previous == key {
                 return Some(points);

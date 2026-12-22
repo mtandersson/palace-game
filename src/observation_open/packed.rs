@@ -1,4 +1,7 @@
 //! Block-packed endgame tables.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+#[path = "browser.rs"]
+pub(crate) mod browser;
 use super::{action_id, digits, validate_rows, ObsKey, KEY_LEN, MAGIC, POINT, ROW_LEN};
 use crate::bot::{Action, Observation};
 use std::borrow::Cow;
@@ -254,7 +257,18 @@ fn decode(codec: Codec, bytes: &[u8], size: usize) -> Result<Cow<'_, [u8]>, Erro
     match codec {
         Codec::Plain if bytes.len() == size => Ok(Cow::Borrowed(bytes)),
         Codec::Plain => Err(Error::Format("plain frame size")),
-        #[cfg(not(feature = "zstd"))]
+        #[cfg(all(not(feature = "zstd"), feature = "web", target_arch = "wasm32"))]
+        Codec::Zstd => {
+            use std::io::Read;
+            let decoder = ruzstd::decoding::StreamingDecoder::new(bytes).map_err(|_| Error::Compression)?;
+            let mut raw = Vec::with_capacity(size);
+            decoder.take(size as u64 + 1).read_to_end(&mut raw).map_err(|_| Error::Compression)?;
+            if raw.len() != size {
+                return Err(Error::Compression);
+            }
+            Ok(Cow::Owned(raw))
+        }
+        #[cfg(not(any(feature = "zstd", all(feature = "web", target_arch = "wasm32"))))]
         Codec::Zstd => Err(Error::Compression),
         #[cfg(feature = "zstd")]
         Codec::Zstd => {

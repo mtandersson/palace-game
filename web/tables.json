@@ -1,0 +1,12 @@
+[
+  {
+    "name": "House", "magic": "POVOR001", "size": 126694725,
+    "asset": "tablebase-v1/palace-through-six-with-actions.packed",
+    "sha": "ee4da2f553defa0a3f87ea93fbe77be44624df7544e0769714ec1243a1d88636"
+  },
+  {
+    "name": "Standard", "magic": "POSTD001", "size": 111042009,
+    "asset": "standard-tablebase-v2/standard-through-six.packed",
+    "sha": "e44f49b354eff78e4155bbb63b00f1a66493f934c2433a76fd526a9223a7c12c"
+  }
+]
