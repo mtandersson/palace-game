@@ -47,6 +47,14 @@ jobs:
       # Installs the version in rust-toolchain.toml.
       - run: rustup toolchain install
       - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libgl1-mesa-dev
+      - name: Cache Rust dependencies
+        if: ${{ !inputs.release && needs.changes.outputs.docs != 'true' }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: lint
+          cache-bin: false
+          cache-workspace-crates: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Test the observer tables too
@@ -72,6 +80,14 @@ jobs:
         if: needs.changes.outputs.docs != 'true'
       - if: needs.changes.outputs.docs != 'true' && runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libgl1-mesa-dev
+      - name: Cache Rust dependencies
+        if: ${{ !inputs.release && needs.changes.outputs.docs != 'true' }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: desktop-${{ matrix.os }}
+          cache-bin: false
+          cache-workspace-crates: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --release
         if: needs.changes.outputs.docs != 'true'
       - name: Build and smoke-test Palace.app with Sparkle
