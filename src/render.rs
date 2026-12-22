@@ -343,6 +343,7 @@ fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
     }
     let detail = match config.difficulty {
         Difficulty::Easy => "The original opponent.",
+        Difficulty::Medium if !house => "Uses Neural for hand cards once the stock runs out.",
         Difficulty::Medium => "Stronger opening setup and the previous Hard strategy.",
         Difficulty::Hard => "Stronger opening setup and a short search for tricky moves.",
         Difficulty::Neural if house => "Trained by self-play; beats Hard about 4 games in 5.",

@@ -5,15 +5,18 @@ A native Rust desktop card game for one person against one computer opponent. Th
 When you open Palace or choose **New game**, choose the rules, card count
 and opponent before dealing. Only opponents available for the selected
 rules and row size appear. **Easy** is the original computer player.
-**Medium** is the previous Hard opponent: the L13 opening arrangement
+On Standard, **Medium** plays like Easy while the stock lasts. Once it
+runs out, Medium uses the built-in Standard network for hand cards and
+returns to Easy for open and blind cards. It never uses the endgame table.
+On House, **Medium** is the previous Hard opponent: the L13 opening arrangement
 with its archived playing policy. **Hard** uses the same arrangement
 and adds a short search over possible card distributions in selected
 positions. **Neural** automatically selects the built-in network trained
 by self-play for your rules. On Standard it uses the usual opening and
 scored 82.14% against Easy in 10,000 games without an endgame table
 (draws count half). On House it uses the L13 opening and scores about
-80% against Hard. Medium, Hard and the House network require House with
-3 or 4 cards per row. All three advanced opponents use a
+80% against Hard. On House, Medium, Hard and Neural require
+3 or 4 cards per row. These three House opponents use a
 compatible endgame table when available and can play without it. The
 computer's face-up exchanges and temporary stacks are public, but its
 stock draws and unrevealed hand cards stay private. Card counting is a
@@ -154,7 +157,7 @@ In House, Auto draw shows the same movements as manual placement. Press **M** to
 skip the remaining animations. Drop a card on a visible card
 back to fill that slot without revealing the hidden card.
 
-Easy exchanges cards without stacking. Medium and Hard can also stack during setup.
+Easy exchanges cards without stacking. House Medium and Hard can also stack during setup.
 You see the original face-up cards, then each exchange. Incoming cards turn
 face up on landing. A card you saw go back into the computer's hand stays
 known until played. Reduced motion skips the flights and lists those cards
