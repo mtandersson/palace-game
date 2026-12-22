@@ -41,7 +41,7 @@ jobs:
     if: needs.changes.outputs.docs != 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Installs the version in rust-toolchain.toml.
@@ -74,7 +74,7 @@ jobs:
       - name: Documentation only
         if: needs.changes.outputs.docs == 'true'
         run: echo "Skipping ${{ matrix.os }} build"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.docs != 'true'
       - run: rustup toolchain install
         if: needs.changes.outputs.docs != 'true'
