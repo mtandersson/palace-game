@@ -5,10 +5,8 @@ use palace::{DealSize, RuleSet};
 
 pub(crate) const PICK_STANDARD: Rect = Rect::new(394., 230., 137., 44.);
 pub(crate) const PICK_HOUSE: Rect = Rect::new(545., 230., 137., 44.);
-pub(crate) const PICK_EASY: Rect = Rect::new(394., 399., 90., 44.);
-pub(crate) const PICK_MEDIUM: Rect = Rect::new(492., 399., 90., 44.);
-pub(crate) const PICK_HARD: Rect = Rect::new(590., 399., 90., 44.);
-pub(crate) const PICK_NEURAL: Rect = Rect::new(688., 399., 96., 44.);
+const OPPONENT_SLOTS: [Rect; 4] =
+    [Rect::new(394., 399., 90., 44.), Rect::new(492., 399., 90., 44.), Rect::new(590., 399., 90., 44.), Rect::new(688., 399., 96., 44.)];
 pub(crate) const DEAL: Rect = Rect::new(616., 536., 168., 49.);
 pub(crate) const CANCEL: Rect = Rect::new(216., 536., 129., 49.);
 
@@ -69,10 +67,21 @@ impl NewGame {
         }
     }
 
+    /// Filter before assigning slots so the remaining buttons stay together.
+    pub(crate) fn opponent_buttons(self) -> impl Iterator<Item = (Difficulty, Rect)> {
+        use Difficulty::*;
+        [Easy, Medium, Hard, Neural]
+            .into_iter()
+            .filter(move |level| match level {
+                Easy => true,
+                Medium | Hard => self.advanced_available(),
+                Neural => self.neural_available(),
+            })
+            .zip(OPPONENT_SLOTS)
+    }
+
     fn check_difficulty(&mut self) {
-        if (matches!(self.difficulty, Difficulty::Medium | Difficulty::Hard) && !self.advanced_available())
-            || (self.difficulty == Difficulty::Neural && !self.neural_available())
-        {
+        if !self.opponent_buttons().any(|(level, _)| level == self.difficulty) {
             self.difficulty = Difficulty::Easy;
         }
     }
@@ -107,14 +116,8 @@ impl Table {
             config.rules = RuleSet::Standard;
         } else if clicked(PICK_HOUSE) {
             config.rules = RuleSet::House;
-        } else if clicked(PICK_EASY) {
-            config.difficulty = Difficulty::Easy;
-        } else if clicked(PICK_MEDIUM) && config.advanced_available() {
-            config.difficulty = Difficulty::Medium;
-        } else if clicked(PICK_HARD) && config.advanced_available() {
-            config.difficulty = Difficulty::Hard;
-        } else if clicked(PICK_NEURAL) && config.neural_available() {
-            config.difficulty = Difficulty::Neural;
+        } else if let Some((level, _)) = config.opponent_buttons().find(|(_, rect)| clicked(*rect)) {
+            config.difficulty = level;
         } else if config.rules == RuleSet::House {
             if let Some(size) = DealSize::ALL.into_iter().find(|&n| clicked(size_rect(n))) {
                 config.house_size = size;
@@ -151,13 +154,13 @@ mod tests {
         assert!(!frame.controls.can_interact && !frame.controls.play.enabled);
         t.step(Input { cancel: true, ..Input::default() }, 1.);
         click(&mut t, PLAY, 1.); // clicks on the covered table do not start play
-        click(&mut t, PICK_MEDIUM, 1.);
+        click(&mut t, OPPONENT_SLOTS[3], 1.);
         assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Easy);
-        click(&mut t, PICK_HARD, 1.);
+        click(&mut t, OPPONENT_SLOTS[2], 1.);
         assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Easy);
         click(&mut t, PICK_HOUSE, 1.);
         click(&mut t, size_rect(DealSize::new(4).unwrap()), 1.);
-        click(&mut t, PICK_HARD, 1.);
+        click(&mut t, OPPONENT_SLOTS[2], 1.);
         assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Hard);
         assert_eq!(t.game.rules(), RuleSet::Standard); // not applied to the covered deal
         click(&mut t, DEAL, 2.);
@@ -181,11 +184,11 @@ mod tests {
         assert!(t.counting);
         click(&mut t, RESTART, 2.);
         click(&mut t, PICK_HOUSE, 2.);
-        click(&mut t, PICK_HARD, 2.);
+        click(&mut t, OPPONENT_SLOTS[2], 2.);
         assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Hard);
         click(&mut t, size_rect(DealSize::new(5).unwrap()), 2.);
-        click(&mut t, PICK_HARD, 2.);
-        click(&mut t, PICK_MEDIUM, 2.);
+        click(&mut t, OPPONENT_SLOTS[2], 2.);
+        click(&mut t, OPPONENT_SLOTS[1], 2.);
         let config = t.frame(Vec2::ZERO, 2.).new_game.unwrap();
         assert!(!config.advanced_available());
         assert_eq!(config.difficulty, Difficulty::Easy);
@@ -199,7 +202,7 @@ mod tests {
     fn medium_is_selectable_and_keeps_its_label_after_dealing_and_reopening() {
         let mut t = Table::at_launch(0., true);
         click(&mut t, PICK_HOUSE, 1.);
-        click(&mut t, PICK_MEDIUM, 1.);
+        click(&mut t, OPPONENT_SLOTS[1], 1.);
         assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Medium);
         click(&mut t, DEAL, 2.);
         assert_eq!(t.frame(Vec2::ZERO, 2.).opponent, Difficulty::Medium);
@@ -209,10 +212,47 @@ mod tests {
     }
 
     #[test]
+    fn switching_rules_compacts_the_opponents_and_clears_unavailable_choices() {
+        use Difficulty::*;
+        let mut t = Table::at_launch(0., true);
+        let levels = |t: &Table| t.new_game.unwrap().opponent_buttons().map(|(level, _)| level).collect::<Vec<_>>();
+        let mut standard = vec![Easy];
+        if t.new_game.unwrap().neural_available() {
+            standard.push(Neural);
+        }
+        assert_eq!(levels(&t), standard);
+        click(&mut t, PICK_HOUSE, 1.);
+        let mut full = vec![Easy, Medium, Hard];
+        if t.new_game.unwrap().neural_available() {
+            full.push(Neural);
+        }
+        for size in DealSize::ALL {
+            click(&mut t, size_rect(size), 2.);
+            if matches!(size.get(), 3 | 4) {
+                assert_eq!(levels(&t), full);
+            } else {
+                assert_eq!(levels(&t), [Easy]);
+            }
+        }
+        click(&mut t, size_rect(DealSize::STANDARD), 3.);
+        click(&mut t, OPPONENT_SLOTS[1], 4.);
+        assert_eq!(t.new_game.unwrap().difficulty, Medium);
+        click(&mut t, PICK_STANDARD, 5.);
+        assert_eq!(levels(&t), standard);
+        assert_eq!(t.new_game.unwrap().difficulty, Easy);
+        click(&mut t, OPPONENT_SLOTS[1], 6.);
+        assert_eq!(t.new_game.unwrap().difficulty, *standard.last().unwrap());
+        click(&mut t, PICK_HOUSE, 7.);
+        assert_eq!(t.new_game.unwrap().difficulty, if full.contains(&Neural) { *standard.last().unwrap() } else { Easy });
+        click(&mut t, size_rect(DealSize::new(5).unwrap()), 8.);
+        assert_eq!(t.new_game.unwrap().difficulty, Easy);
+    }
+
+    #[test]
     fn standard_neural_uses_standard_setup_when_available() {
         let mut t = Table::at_launch(0., true);
         let available = t.new_game.unwrap().neural_available();
-        click(&mut t, PICK_NEURAL, 1.);
+        click(&mut t, OPPONENT_SLOTS[1], 1.);
         click(&mut t, DEAL, 2.);
         assert_eq!(t.standard.is_some(), available);
         assert!(t.hard.is_none() && t.hard_setup.is_none());
@@ -226,7 +266,7 @@ mod tests {
         let before = t.game.observation();
         click(&mut t, RESTART, 2.);
         click(&mut t, PICK_HOUSE, 3.);
-        click(&mut t, PICK_HARD, 3.);
+        click(&mut t, OPPONENT_SLOTS[2], 3.);
         click(&mut t, COUNTING, 4.);
         click(&mut t, PLAY, 4.);
         t.step(Input { pickup: true, right_click: true, ..Input::default() }, 5.);

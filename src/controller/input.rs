@@ -83,8 +83,10 @@ impl Table {
             && (t.game.setup || passing || hidden_turn || selection_ok || (t.selected.is_empty() && stock));
         let take = if !t.game.setup {
             Some(Button { label: "Pick up pile", enabled: input && t.game.can_pickup() })
-        } else {
+        } else if t.game.rules() == RuleSet::House {
             Some(Button { label: "Auto draw", enabled: input })
+        } else {
+            None
         };
         Controls { can_interact, mine, stock, play: Button { label: play_text, enabled: playable }, take }
     }
@@ -314,43 +316,57 @@ mod tests {
     }
 
     #[test]
-    fn animated_auto_draw_continues_manual_house_moves_and_standard_stacks() {
-        for rules in [RuleSet::House, RuleSet::Standard] {
-            let mut t = Table::from_seed(0., false, rules, palace::DealSize::STANDARD, 38521);
-            if rules == RuleSet::House {
-                assert!(t.game.move_setup_card(0, Some(2)));
-                assert!(t.game.setup_empty(0));
-            } else {
-                t.selected = vec![0];
-                t.stack(0, 0, 1.);
-                t.advance_motion(3.);
-                t.advance_motion(5.);
-            }
-            let mut expected = t.game.clone();
-            assert!(expected.auto_draw_setup().unwrap() > 0);
-            t.step(Input { pointer: TAKE.center(), click: true, ..Input::default() }, 10.);
-            let mut returns = 0;
-            let mut draws = 0;
-            for frame in 1..100 {
-                if t.auto_draw_run.is_none() {
-                    break;
+    fn standard_setup_is_manual_even_after_a_stack() {
+        for reduced in [false, true] {
+            let mut t = Table::from_seed(0., reduced, RuleSet::Standard, palace::DealSize::STANDARD, 38521);
+            for now in [10., 20.] {
+                assert!(t.controls(now).take.is_none());
+                let before = format!("{:?}", t.game);
+                t.step(Input { pointer: TAKE.center(), click: true, ..Input::default() }, now);
+                t.step(Input { pickup: true, ..Input::default() }, now + 0.1);
+                t.auto_draw(now + 0.2);
+                assert!(t.auto_draw_run.is_none());
+                assert_eq!(format!("{:?}", t.game), before);
+                if now == 10. {
+                    t.selected = vec![0];
+                    t.stack(0, 0, now + 1.);
+                    t.advance_motion(now + 3.);
+                    t.advance_motion(now + 5.);
+                    assert!(!t.game.can_swap_open(0));
                 }
-                let now = 10. + frame as f64;
-                assert!(!t.controls(now).play.enabled);
-                assert!(!t.can_change_rules());
-                returns += t.setup_returns.len();
-                draws += usize::from(t.moving_refill().is_some());
-                t.frame(Vec2::ZERO, now);
-                t.advance_motion(now);
             }
-            assert!(t.auto_draw_run.is_none());
-            assert!(draws > 0);
-            assert_eq!(returns > 0, rules == RuleSet::House);
-            assert_eq!(t.game.stock, expected.stock);
-            assert_eq!(t.game.players[0].hand, expected.players[0].hand);
-            for i in 0..2 {
-                assert_eq!(t.game.players[i].open, expected.players[i].open);
+        }
+    }
+
+    #[test]
+    fn animated_auto_draw_continues_manual_house_moves() {
+        let mut t = Table::from_seed(0., false, RuleSet::House, palace::DealSize::STANDARD, 38521);
+        assert!(t.game.move_setup_card(0, Some(2)));
+        assert!(t.game.setup_empty(0));
+        let mut expected = t.game.clone();
+        assert!(expected.auto_draw_setup().unwrap() > 0);
+        t.step(Input { pointer: TAKE.center(), click: true, ..Input::default() }, 10.);
+        let mut returns = 0;
+        let mut draws = 0;
+        for frame in 1..100 {
+            if t.auto_draw_run.is_none() {
+                break;
             }
+            let now = 10. + frame as f64;
+            assert!(!t.controls(now).play.enabled);
+            assert!(!t.can_change_rules());
+            returns += t.setup_returns.len();
+            draws += usize::from(t.moving_refill().is_some());
+            t.frame(Vec2::ZERO, now);
+            t.advance_motion(now);
+        }
+        assert!(t.auto_draw_run.is_none());
+        assert!(draws > 0);
+        assert!(returns > 0);
+        assert_eq!(t.game.stock, expected.stock);
+        assert_eq!(t.game.players[0].hand, expected.players[0].hand);
+        for i in 0..2 {
+            assert_eq!(t.game.players[i].open, expected.players[i].open);
         }
     }
 
