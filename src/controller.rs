@@ -150,7 +150,7 @@ pub(crate) struct Table {
     opponent: Difficulty,
     new_game: Option<NewGame>,
     hard: Option<HardBot>,
-    standard: Option<Box<dyn palace::bot::Bot>>,
+    standard: Option<palace::hard_bot::StandardBot>,
     hard_setup: Option<HardSetupTrace>,
     selected: Vec<usize>,
     message: String,
@@ -213,11 +213,9 @@ impl Table {
             Some((game, bot, trace)) => (game, difficulty, Some(bot), Some(trace)),
             None => (Game::with_observed_setup(deal_seed, rules, house_deal_size), Difficulty::Easy, None, None),
         };
-        let standard: Option<Box<dyn palace::bot::Bot>> = match (rules, difficulty) {
-            (RuleSet::Standard, Difficulty::Medium) => Some(Box::new(palace::bot::StandardMedium::new(deal_seed))),
-            (RuleSet::Standard, Difficulty::Neural) => {
-                palace::hard_bot::StandardBot::open(deal_seed).map(|bot| Box::new(bot) as Box<dyn palace::bot::Bot>)
-            }
+        let standard = match (rules, difficulty) {
+            (RuleSet::Standard, Difficulty::Medium) => Some(palace::hard_bot::StandardBot::medium(deal_seed)),
+            (RuleSet::Standard, Difficulty::Neural) => palace::hard_bot::StandardBot::open(deal_seed),
             _ => None,
         };
         let opponent = if standard.is_some() { difficulty } else { opponent };
@@ -995,7 +993,7 @@ impl Table {
             self.apply_bot_turn(now, |game| game.bot_turn_with(&mut bot));
             self.hard = Some(bot);
         } else if let Some(mut bot) = self.standard.take() {
-            self.apply_bot_turn(now, |game| game.bot_turn_with(bot.as_mut()));
+            self.apply_bot_turn(now, |game| game.bot_turn_with(&mut bot));
             self.standard = Some(bot);
         } else {
             self.apply_bot_turn(now, Game::try_bot_turn);

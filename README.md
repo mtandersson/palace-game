@@ -7,7 +7,8 @@ and opponent before dealing. Only opponents available for the selected
 rules and row size appear. **Easy** is the original computer player.
 On Standard, **Medium** plays like Easy while the stock lasts. Once it
 runs out, Medium uses the built-in Standard network for hand cards and
-returns to Easy for open and blind cards. It never uses the endgame table.
+returns to Easy for open and blind cards. Like Neural, it follows the endgame
+table whenever a recommended move is available.
 On House, **Medium** is the previous Hard opponent: the L13 opening arrangement
 with its archived playing policy. **Hard** uses the same arrangement
 and adds a short search over possible card distributions in selected
@@ -219,11 +220,11 @@ table. When no local file or override exists, Palace can download that
 ruleset's table from GitHub Releases and verify it before caching it.
 Set `PALACE_TABLEBASE_DOWNLOAD=0` to skip this background worker.
 
-Standard Neural checks
+Standard Medium and Neural check
 `target/palace-tablebase/standard/standard-through-six.packed`.
 Set `PALACE_STANDARD_TABLEBASE` to use a different local file.
 The [Standard download](https://github.com/mtandersson/palace-game/releases/tag/standard-tablebase-v2)
-is about 111 MB. Standard falls back to the network when the public
+is about 111 MB. Each bot uses its own strategy when the public
 information rules out hidden assignments the table assumes possible.
 
 House Medium, Hard and Neural automatically consult the packed table at
