@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/mtandersson/palace-game/compare/v0.2.0...v0.3.0) (2026-12-22)
+
+
+### New features
+
+* **counting:** show face-down odds on your own cards only when needed ([8863e92](https://github.com/mtandersson/palace-game/commit/8863e92d5df7618eaa1f78a7b003d2368043242b))
+* **neural:** play Standard with the trained round eight opponent ([94e2f20](https://github.com/mtandersson/palace-game/commit/94e2f20dfc6799c1a2a59511fe3d0cd826fbce3f))
+* **neural:** select a dedicated opponent for Standard rules ([f286ed2](https://github.com/mtandersson/palace-game/commit/f286ed2b194e4ca568e7488165ab3269acd92879))
+* show the computer's whole move and the pile by move ([0057393](https://github.com/mtandersson/palace-game/commit/00573931e883dea5f94b97deba397d37e8aab24d))
+* **standard:** add a Medium opponent between Easy and Neural ([3634464](https://github.com/mtandersson/palace-game/commit/3634464b687e27c62ea7db894713ef9fa2e54f4a))
+* **standard:** let players autoplay their only legal move ([1378ead](https://github.com/mtandersson/palace-game/commit/1378eade843d94eb73ae42d57038f85e5efd0623))
+* **standard:** offer the retrained neural opponent as Hard ([#16](https://github.com/mtandersson/palace-game/issues/16)) ([d750fd1](https://github.com/mtandersson/palace-game/commit/d750fd179891fae9030cf93d5af0ad07bd8f3ed6))
+* **standard:** use endgame moves and show expected points ([e9e29e2](https://github.com/mtandersson/palace-game/commit/e9e29e22ad87ba3f314d75a8be78d39fefb74fa2))
+
+
+### Bug fixes
+
+* **animation:** let visible computer cards glide to the pile ([8cb0fe6](https://github.com/mtandersson/palace-game/commit/8cb0fe6883bd48241e4ee1badf1ff79719c7a4c8))
+* **rules:** draw repeated Standard endgames after the stock runs out ([ea3347c](https://github.com/mtandersson/palace-game/commit/ea3347ce0324c9c35210881954fc9058ddd1c867))
+* **setup:** keep Standard stacks on their three slots and refill on matches ([0b75aa4](https://github.com/mtandersson/palace-game/commit/0b75aa40600aca7f465ae6f3913bad69be3d0c7c))
+* **setup:** show only available opponents and keep Standard setup manual ([c546c81](https://github.com/mtandersson/palace-game/commit/c546c81ca12ee3e759cc2d4b9dd057e2a1c51215))
+
 ## [0.2.0](https://github.com/mtandersson/palace-game/compare/v0.1.0...v0.2.0) (2026-12-19)
 
 
