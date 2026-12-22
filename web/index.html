@@ -5,12 +5,20 @@
 <link rel="icon" href="./icon.png">
 <style>
 body { margin:0; background:#10372e; color:ivory; font:18px system-ui; }
-canvas { display:block; width:100vw; height:100vh; outline:none; }
+canvas { display:block; width:100vw; height:calc(100vh - 32px); outline:none; }
 p { position:absolute; inset:40% 0 auto; text-align:center; }
+details { position:fixed; right:0; bottom:0; background:#0b2924; font-size:14px; }
+summary { line-height:32px; padding:0 16px; color:#f5da9a; cursor:pointer; }
+details[open] { border-radius:12px 0 0; box-shadow:0 0 16px #0006; }
+section { padding:12px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+section span { color:#bce1cf; margin-left:auto; }
+button { background:#bce1cf; color:#10372e; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; }
 </style>
 <canvas id="glcanvas" tabindex="0" aria-label="Palace"></canvas>
 <p role="status">Loading Palace…</p>
+<details><summary>Endgame tables</summary><section>Automatic during play with advanced bots or card counting.</section><div id="tables"></div></details>
 <script src="./gl.js"></script>
+<script src="./tables.js"></script>
 <script>
 const message = document.querySelector("p");
 function failed() {

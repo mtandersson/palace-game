@@ -149,11 +149,22 @@ async fn main() {
         clear_background(BG);
         set_camera(&camera);
         render::draw_table(&fonts, &deck, &felt, &frame);
-        // Defer optional downloads until the player actually deals that ruleset.
-        #[cfg(feature = "desktop")]
-        {
-            let slot = usize::from(frame.house);
-            if frame.new_game.is_none() && (frame.counting || frame.opponent != controller::Difficulty::Easy) {
+        // Activate downloads only while playing a ruleset that needs a table.
+        if frame.new_game.is_none() && (frame.counting || frame.opponent != controller::Difficulty::Easy) {
+            #[cfg(target_arch = "wasm32")]
+            {
+                #[link(wasm_import_module = "env")]
+                extern "C" {
+                    fn table_select(standard: u32);
+                }
+                // SAFETY: the browser accepts a scalar ruleset selector.
+                unsafe {
+                    table_select(u32::from(!frame.house));
+                }
+            }
+            #[cfg(feature = "desktop")]
+            {
+                let slot = usize::from(frame.house);
                 let rx = updates[slot].get_or_insert_with(if frame.house { download::start } else { download::start_standard });
                 while let Ok(status) = rx.try_recv() {
                     table_status[slot] = Some(status);
