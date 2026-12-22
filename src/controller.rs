@@ -87,6 +87,9 @@ struct CountingFrame {
     known_hand: Vec<Card>,
     human_hand_size: usize,
     opponent_hand_size: usize,
+    // Pre-play public slots of cards left behind, in post-play display order.
+    remaining: Option<(Zone, Vec<Vec2>)>,
+    under_open: Vec<Vec2>,
 }
 
 // A clear has no remaining engine pile. Retain only its count and public
@@ -586,6 +589,7 @@ impl Table {
             },
             human_hand_size: self.game.players[0].hand.len(),
             opponent_hand_size: self.game.players[1].hand.len(),
+            ..Default::default()
         }
     }
 
@@ -1005,7 +1009,10 @@ impl Table {
         let old_pile = self.game.pile.len();
         let old_discarded = self.game.discarded_count();
         let old_top = self.game.pile.last().copied();
-        let counting = self.before_counting_motion();
+        let mut counting = self.before_counting_motion();
+        if open.is_some() && !self.reduced_motion && !self.standard_piles[1].is_empty() {
+            counting.under_open = self.board_row(1, true);
+        }
         let Ok(action) = apply(&mut self.game) else {
             self.bot_ready = now + 0.54;
             return;
@@ -1052,6 +1059,21 @@ impl Table {
                 let mut leading = Vec::new();
                 if !self.reduced_motion {
                     leading = motion::group(self.game.last_public_play(), public_origin);
+                }
+                if !blind && !self.reduced_motion && (open.is_some() || self.counting) {
+                    let faces = open.as_deref().unwrap_or(&counting.known_hand);
+                    let played = self.game.last_public_play();
+                    // Consume anonymous backs from the left, never the actual hand indices.
+                    let unknown = played.iter().filter(|c| !faces.contains(c)).count();
+                    let remaining = points
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(i, at)| {
+                            let stays = faces.get(i).map_or(i >= faces.len() + unknown, |c| !played.contains(c));
+                            stays.then_some(at)
+                        })
+                        .collect();
+                    counting.remaining = Some((zone, remaining));
                 }
                 self.animate(origin, PILE, value, blind, now, counting);
                 if !blind {
@@ -1235,6 +1257,73 @@ mod counting_motion_tests {
     fn presented(t: &Table, now: f64) -> Vec<Card> {
         let live = t.game.card_knowledge(0);
         t.presented_opponent_hand(now, live.as_ref()).to_vec()
+    }
+
+    #[test]
+    fn visible_bot_plays_slide_remaining_cards_without_duplicates() {
+        for open in [true, false] {
+            for reduced in [false, true] {
+                let mut t = table(true);
+                t.reduced_motion = reduced;
+                let (played, remaining) = (c(7, 1), c(12, 2));
+                t.game.stock.clear();
+                if open {
+                    t.game.players[1].hand.clear();
+                    t.game.players[1].open = vec![played, remaining];
+                }
+                let zone = if open { Zone::Open } else { Zone::Hand };
+                let old = t.zone_row(1, zone);
+                let slot = t.game.players[1].hand.iter().position(|&c| c == played).unwrap_or(0);
+                t.apply_bot_turn(1., |game| {
+                    let action = Action::Play {
+                        from: if open { palace::bot::VisibleZone::Open } else { palace::bot::VisibleZone::Hand },
+                        slots: vec![slot],
+                    };
+                    assert!(game.apply_action(&action));
+                    Ok(action)
+                });
+                let end = t.zone_row(1, zone)[0];
+                assert_ne!(old[1], end);
+                for (time, fraction) in [(1., 0.), (1.145, 0.5), (1.29, 1.)] {
+                    let frame = t.frame(Vec2::ZERO, time);
+                    let visible = frame.cards.iter().filter(|c| c.at.y < 300. && c.face == Some(remaining)).collect::<Vec<_>>();
+                    assert_eq!(visible.len(), 1);
+                    assert!(visible[0].at.distance(old[1].lerp(end, if reduced { 1. } else { fraction })) < 0.001);
+                    assert!(!frame.cards.iter().any(|c| c.at.y < 300. && c.face == Some(played)));
+                    if reduced {
+                        assert!(frame.flights.is_empty());
+                    } else {
+                        assert_eq!(frame.flights.len(), 1);
+                        let card = &frame.flights[0];
+                        assert_eq!(card.face, Some(played));
+                        let expected = old[0].lerp(PILE, fraction) + vec2(0., if fraction == 0.5 { 18. } else { 0. });
+                        assert!(card.at.distance(expected) < 0.001);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn counting_flight_is_independent_of_hidden_hand_order() {
+        let prepare = |reverse: bool| {
+            let mut t = table(true);
+            t.game.players[1].hand.push(c(5, 2));
+            if reverse {
+                t.game.players[1].hand.reverse();
+            }
+            t.game.pile = vec![c(8, 3)];
+            t.game.stock.clear();
+            t.update_bot(1.);
+            t
+        };
+        let (a, b) = (prepare(false), prepare(true));
+        for time in [1., 1.0725, 1.145, 1.2175, 1.29] {
+            let frame = a.frame(Vec2::ZERO, time);
+            assert_eq!(frame, b.frame(Vec2::ZERO, time));
+            assert_eq!(frame.flights[0].face, Some(c(12, 2)));
+            assert_eq!(frame.cards.iter().filter(|card| card.at.y == 107. && card.face.is_none()).count(), 2);
+        }
     }
 
     #[test]

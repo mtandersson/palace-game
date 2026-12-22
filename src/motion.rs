@@ -81,13 +81,13 @@ pub(super) fn group(cards: &[Card], origin: impl Fn(Card) -> Option<Vec2>) -> Ve
 
 /// Stagger at most 28% of the existing flight. Fan out even when every
 /// played card comes from the same anonymous back, then collect on the pile.
-pub(super) fn arc(from: Vec2, to: Vec2, t: f32, index: usize, last: usize) -> Vec2 {
+pub(super) fn arc(from: Vec2, to: Vec2, t: f32, index: usize, last: usize, downward_play: bool) -> Vec2 {
     let span = (last as f32 * 0.12).min(0.28);
     let offset = index as f32 / last.max(1) as f32;
     let f = ((t - span * offset) / (1. - span)).clamp(0., 1.);
     let spread = (index as f32 - last as f32 / 2.) * 32.;
     let lift = 4. * f * (1. - f);
-    from.lerp(to, ease(f)) + vec2(spread, -18.) * lift
+    from.lerp(to, ease(f)) + vec2(spread, if downward_play { 18. } else { -18. }) * lift
 }
 
 /// A single light pulse at impact, then two trailing outlines. The caller
@@ -146,11 +146,11 @@ mod tests {
     fn longest_run_fans_even_from_a_single_origin_and_closes_on_time() {
         let from = vec2(370., 107.);
         for i in 0..8 {
-            assert_eq!(arc(from, PILE, 0., i, 7), from);
-            assert!(arc(from, PILE, 1., i, 7).distance(PILE) < 0.001);
+            assert_eq!(arc(from, PILE, 0., i, 7, true), from);
+            assert!(arc(from, PILE, 1., i, 7, true).distance(PILE) < 0.001);
         }
-        let left = arc(from, PILE, 0.5, 0, 7);
-        let right = arc(from, PILE, 0.5, 7, 7);
+        let left = arc(from, PILE, 0.5, 0, 7, true);
+        let right = arc(from, PILE, 0.5, 7, 7, true);
         assert!(right.x - left.x > 65.);
     }
 
