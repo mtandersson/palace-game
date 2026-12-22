@@ -194,6 +194,11 @@ fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey) -> Op
     if let Some(table) = download::TABLE.get() {
         return table.try_lock().ok()?.lookup(view, key);
     }
+    #[cfg(all(target_arch = "wasm32", feature = "web"))]
+    {
+        crate::observation_open::packed::browser::lookup(view, key)
+    }
+    #[cfg(not(all(target_arch = "wasm32", feature = "web")))]
     None
 }
 
@@ -309,13 +314,13 @@ impl EndgameScore {
     /// Returns the stored point value in units of POINT per point.
     /// Uses the table's modeled continuation from the acting seat.
     pub fn points(&mut self, view: &Observation) -> Option<u16> {
-        if cfg!(target_arch = "wasm32") {
-            return None;
-        }
         if view.rules == RuleSet::Standard {
             return self.standard.points(view);
         }
         let key = ObsKey::from_observation(view)?;
+        if cfg!(target_arch = "wasm32") {
+            return lookup(None, view, key).map(|r| r.points);
+        }
         if let Some((previous, points)) = self.last {
             if previous == key {
                 return points;
