@@ -745,3 +745,96 @@ f16 export of `rl/runs/ladder-018.pt`:
   stock empty Hard picks up voluntarily 0.8 times per game, Medium about 0.
 - **Decision:** champion 18 is the candidate to replace champion 16 in
   `assets/neural/palace.palnet`.
+
+## Standard baseline
+
+The embedded House champion 18 scored 67.55% ± 1.22 percentage points
+against Easy under Standard rules on 2,000 paired deals starting at
+seed 2^55 (2,683 wins, 1,279 losses, 38 draws, all 38 at the ply limit).
+Both games used desktop setup with Auto draw. The Rust benchmark uses the
+built-in half-precision policy, with no endgame table. These seeds are
+separate from training, promotion and final qualification.
+
+## Standard PPO round1
+
+- Against house from seed 72057594037937936, 68.36% ± 1.15% (2620 wins, 1151 losses, 229 draws, 229 truncated).
+
+Promoted.
+
+## Standard PPO round2
+
+- Against rl/runs/standard/round1/policy.palnet from seed 72057594037947936, 54.11% ± 1.07% (1823 wins, 1494 losses, 683 draws, 683 truncated).
+- Against house from seed 72057594037947936, 67.89% ± 1.16% (2584 wins, 1153 losses, 263 draws, 263 truncated).
+
+Promoted.
+
+## Standard PPO round3
+
+- Against rl/runs/standard/round2/policy.palnet from seed 72057594037957936, 51.88% ± 1.06% (1782 wins, 1632 losses, 586 draws, 586 truncated).
+- Against rl/runs/standard/round1/policy.palnet from seed 72057594037957936, 56.21% ± 1.06% (1919 wins, 1422 losses, 659 draws, 659 truncated).
+- Against house from seed 72057594037957936, 69.01% ± 1.15% (2614 wins, 1093 losses, 293 draws, 293 truncated).
+
+Promoted.
+
+## Standard PPO round4
+
+- Against rl/runs/standard/round3/policy.palnet from seed 72057594037967936, 52.89% ± 1.04% (1813 wins, 1582 losses, 605 draws, 605 truncated).
+- Against rl/runs/standard/round2/policy.palnet from seed 72057594037967936, 53.67% ± 1.06% (1811 wins, 1517 losses, 672 draws, 672 truncated).
+- Against rl/runs/standard/round1/policy.palnet from seed 72057594037967936, 57.43% ± 1.07% (1913 wins, 1319 losses, 768 draws, 768 truncated).
+
+Promoted.
+
+## Standard PPO round5
+
+- Against rl/runs/standard/round4/policy.palnet from seed 72057594037977936, 51.28% ± 1.07% (1691 wins, 1589 losses, 720 draws, 720 truncated).
+- Against rl/runs/standard/round3/policy.palnet from seed 72057594037977936, 52.92% ± 1.05% (1797 wins, 1563 losses, 640 draws, 640 truncated).
+- Against rl/runs/standard/round2/policy.palnet from seed 72057594037977936, 55.02% ± 1.04% (1856 wins, 1454 losses, 690 draws, 690 truncated).
+
+Promoted.
+
+## Standard PPO round6
+
+- Against rl/runs/standard/round5/policy.palnet from seed 72057594037987936, 51.86% ± 1.07% (1715 wins, 1566 losses, 719 draws, 719 truncated).
+- Against rl/runs/standard/round4/policy.palnet from seed 72057594037987936, 53.46% ± 1.08% (1783 wins, 1506 losses, 711 draws, 711 truncated).
+- Against rl/runs/standard/round3/policy.palnet from seed 72057594037987936, 53.59% ± 1.06% (1803 wins, 1516 losses, 681 draws, 681 truncated).
+
+Promoted.
+
+## Standard PPO round7
+
+- Against rl/runs/standard/round6/policy.palnet from seed 72057594037997936, 51.61% ± 1.03% (1657 wins, 1528 losses, 815 draws, 815 truncated).
+- Against rl/runs/standard/round5/policy.palnet from seed 72057594037997936, 52.14% ± 1.01% (1659 wins, 1488 losses, 853 draws, 853 truncated).
+- Against rl/runs/standard/round4/policy.palnet from seed 72057594037997936, 53.30% ± 1.07% (1740 wins, 1476 losses, 784 draws, 784 truncated).
+
+Promoted.
+
+## Standard PPO round8
+
+- Against rl/runs/standard/round7/policy.palnet from seed 72057594038007936, 51.94% ± 1.05% (1640 wins, 1485 losses, 875 draws, 875 truncated).
+- Against rl/runs/standard/round6/policy.palnet from seed 72057594038007936, 52.61% ± 1.07% (1691 wins, 1482 losses, 827 draws, 827 truncated).
+- Against rl/runs/standard/round5/policy.palnet from seed 72057594038007936, 52.56% ± 1.05% (1646 wins, 1441 losses, 913 draws, 913 truncated).
+
+Promoted.
+
+## Standard PPO round9
+
+- Against rl/runs/standard/round8/policy.palnet from seed 72057594038017936, 50.56% ± 1.07% (1618 wins, 1573 losses, 809 draws, 809 truncated).
+- Against rl/runs/standard/round7/policy.palnet from seed 72057594038017936, 52.08% ± 1.08% (1677 wins, 1511 losses, 812 draws, 812 truncated).
+- Against rl/runs/standard/round6/policy.palnet from seed 72057594038017936, 51.75% ± 1.11% (1700 wins, 1560 losses, 740 draws, 740 truncated).
+
+Not promoted.
+
+## Standard PPO round10
+
+- Against rl/runs/standard/round8/policy.palnet from seed 72057594038027936, 51.08% ± 1.09% (1668 wins, 1582 losses, 750 draws, 750 truncated).
+- Against rl/runs/standard/round7/policy.palnet from seed 72057594038027936, 51.64% ± 1.08% (1663 wins, 1532 losses, 805 draws, 805 truncated).
+- Against rl/runs/standard/round6/policy.palnet from seed 72057594038027936, 52.12% ± 1.05% (1678 wins, 1508 losses, 814 draws, 814 truncated).
+
+Not promoted.
+
+## Standard PPO final
+
+- Against easy from seed 288230376151711744, 82.14% ± 0.66% (7987 wins, 1558 losses, 455 draws, 455 truncated).
+- Against house from seed 288230376151711744, 69.99% ± 0.70% (6314 wins, 2316 losses, 1370 draws, 1370 truncated).
+
+Qualified rl/runs/standard/round8/policy.palnet.

@@ -7,12 +7,12 @@ and opponent before dealing. **Easy** is the original computer player.
 **Medium** is the previous Hard opponent: the L13 opening arrangement
 with its archived playing policy. **Hard** uses the same arrangement
 and adds a short search over possible card distributions in selected
-positions. **Neural** uses the same arrangement and plays with a neural
-network trained by self-play, built into the app. It beats Hard about 4
-games in 5 on House with either 3 or 4 cards per row. Medium and Hard
-require **House** with **3 or 4 cards per row**, as does the House network.
-Builds with a qualified Standard network also offer **Neural** on Standard.
-It uses the usual Standard opening and selects its own model automatically. They use a
+positions. **Neural** automatically selects the built-in network trained
+by self-play for your rules. On Standard it uses the usual opening and
+scored 82.14% against Easy in 10,000 games without an endgame table
+(draws count half). On House it uses the L13 opening and scores about
+80% against Hard. Medium, Hard and the House network require House with
+3 or 4 cards per row. All three advanced opponents use a
 compatible endgame table when available and can play without it. The
 computer's face-up exchanges and temporary stacks are public, but its
 stock draws and unrevealed hand cards stay private. Card counting is a

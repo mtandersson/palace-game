@@ -224,14 +224,7 @@ impl NeuralBot {
         let net = if let Some(path) = std::env::var_os("PALACE_NEURAL_STANDARD") {
             Network::load(Path::new(&path))
         } else {
-            #[cfg(standard_network)]
-            {
-                Network::parse(include_bytes!("../assets/neural/standard.palnet"))
-            }
-            #[cfg(not(standard_network))]
-            {
-                None
-            }
+            Network::parse(include_bytes!("../assets/neural/standard.palnet"))
         };
         net.map(|n| Self::new(n, seed))
     }
