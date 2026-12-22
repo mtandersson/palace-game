@@ -134,6 +134,11 @@ preset but unlocks it for the new deal.
 
 ## Playing with the mouse or keyboard
 
+During Standard play, turn on **Autoplay** to play your only legal move
+after a short pause. It starts off each game. Picking up the pile or
+trying the stock counts as a choice, as does each hidden card. You can
+switch Autoplay off at any time during play.
+
 Your hand is sorted by rank (2 to ace). Before you start, drag a hand card
 onto a face-up card. Valid targets light up while dragging. Drop elsewhere,
 press Esc or right-click to cancel. You can also click the hand card,
