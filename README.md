@@ -54,8 +54,24 @@ Without Nix, use the pinned Rust toolchain, `rustup target add wasm32-unknown-un
 Bash and Python 3, then run the last two commands. Serve over localhost or HTTPS
 with the `application/wasm` MIME type. All assets use relative paths.
 
-Both rulesets use the desktop controls and embedded networks. The web build
-plays without endgame tables, so card counting omits table-based scores.
+Both rulesets use the desktop controls and embedded networks. As on desktop,
+playing against an advanced opponent or enabling card counting starts a
+background download for that ruleset (Standard 111 MB, House 127 MB).
+Play continues without table moves or scores until the data is ready.
+Open the endgame status below the board to retry or remove a table.
+
+The browser stores verified, versioned Blobs in IndexedDB. A worker needs
+temporary memory for the initial download and SHA-256 verification. Later
+games read the index and individual compressed blocks from local storage.
+Clearing site data or browser eviction causes another download on demand.
+
+Pages serves the release files from the same origin. To include them locally,
+run `python3 scripts/stage-tables.py` with Python 3.11+ after building.
+Pass a directory with `standard-v1.packed` and `house-v1.packed` to reuse
+desktop downloads. The regenerated Standard v2 file has the same digest as v1.
+With the server running, use the same Playwright dependency as the Pages
+workflow and run `node scripts/check-tables.cjs http://127.0.0.1:8022/`.
+Set `CHROME_BIN` to your Chromium executable if needed.
 
 ## Install on macOS
 

@@ -17,8 +17,11 @@ observer-zstd = ["observer-tables", "zstd"]
 # rustc-only research scripts can still build the library without Cargo.
 zstd = ["dep:zstd"]
 client = ["dep:macroquad"]
-web = ["client"]
+web = ["client", "dep:ruzstd"]
 desktop = ["client", "dep:ureq", "dep:sha2", "dep:dirs", "dep:tempfile", "dep:x11rb", "dep:windows-sys", "dep:objc2", "dep:objc2-app-kit", "zstd"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+ruzstd = { version = "0.8", optional = true }
 
 [dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }

@@ -508,8 +508,6 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
             "If a blind card cannot be played, take the pile.",
             if house {
                 "No finish on 2, 10 or ace. A final blind one fails."
-            } else if cfg!(target_arch = "wasm32") {
-                "A draw counts as one point for each player."
             } else {
                 "Counting shows Standard endgame points when covered. Draws count as 1."
             },

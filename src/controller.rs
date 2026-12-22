@@ -1004,6 +1004,24 @@ impl Table {
         if self.help || self.game.setup || self.game.is_finished() || self.game.turn != 1 || self.in_motion(now) || now < self.bot_ready {
             return;
         }
+        // A browser table miss starts an asynchronous Blob read. Leave the game
+        // untouched until the next frame, or use the normal policy on failure.
+        #[cfg(target_arch = "wasm32")]
+        if self.opponent != Difficulty::Easy
+            && self.game.stock.is_empty()
+            && self.game.pile.is_empty()
+            && (46..=50).contains(&self.game.discarded_count())
+        {
+            #[link(wasm_import_module = "env")]
+            extern "C" {
+                fn table_pending() -> bool;
+            }
+            self.endgame_score.borrow_mut().points(&self.game.observation());
+            // SAFETY: the loader returns a boolean and bounds each read to 500 ms.
+            if unsafe { table_pending() } {
+                return;
+            }
+        }
         if let Some(mut bot) = self.hard.take() {
             self.apply_bot_turn(now, |game| game.bot_turn_with(&mut bot));
             self.hard = Some(bot);
