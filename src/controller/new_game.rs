@@ -74,7 +74,8 @@ impl NewGame {
             .into_iter()
             .filter(move |level| match level {
                 Easy => true,
-                Medium | Hard => self.advanced_available(),
+                Medium => self.rules == RuleSet::Standard || self.advanced_available(),
+                Hard => self.advanced_available(),
                 Neural => self.neural_available(),
             })
             .zip(OPPONENT_SLOTS)
@@ -156,8 +157,7 @@ mod tests {
         click(&mut t, PLAY, 1.); // clicks on the covered table do not start play
         click(&mut t, OPPONENT_SLOTS[3], 1.);
         assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Easy);
-        click(&mut t, OPPONENT_SLOTS[2], 1.);
-        assert_eq!(t.new_game.unwrap().difficulty, Difficulty::Easy);
+        assert!(!t.new_game.unwrap().opponent_buttons().any(|(level, _)| level == Difficulty::Hard));
         click(&mut t, PICK_HOUSE, 1.);
         click(&mut t, size_rect(DealSize::new(4).unwrap()), 1.);
         click(&mut t, OPPONENT_SLOTS[2], 1.);
@@ -216,7 +216,7 @@ mod tests {
         use Difficulty::*;
         let mut t = Table::at_launch(0., true);
         let levels = |t: &Table| t.new_game.unwrap().opponent_buttons().map(|(level, _)| level).collect::<Vec<_>>();
-        let mut standard = vec![Easy];
+        let mut standard = vec![Easy, Medium];
         if t.new_game.unwrap().neural_available() {
             standard.push(Neural);
         }
@@ -239,20 +239,30 @@ mod tests {
         assert_eq!(t.new_game.unwrap().difficulty, Medium);
         click(&mut t, PICK_STANDARD, 5.);
         assert_eq!(levels(&t), standard);
-        assert_eq!(t.new_game.unwrap().difficulty, Easy);
-        click(&mut t, OPPONENT_SLOTS[1], 6.);
+        assert_eq!(t.new_game.unwrap().difficulty, Medium);
+        click(&mut t, OPPONENT_SLOTS[standard.len() - 1], 6.);
         assert_eq!(t.new_game.unwrap().difficulty, *standard.last().unwrap());
         click(&mut t, PICK_HOUSE, 7.);
-        assert_eq!(t.new_game.unwrap().difficulty, if full.contains(&Neural) { *standard.last().unwrap() } else { Easy });
+        assert_eq!(t.new_game.unwrap().difficulty, if full.contains(standard.last().unwrap()) { *standard.last().unwrap() } else { Easy });
         click(&mut t, size_rect(DealSize::new(5).unwrap()), 8.);
         assert_eq!(t.new_game.unwrap().difficulty, Easy);
+    }
+
+    #[test]
+    fn standard_medium_uses_the_regular_standard_opening() {
+        let mut t = Table::at_launch(0., true);
+        click(&mut t, OPPONENT_SLOTS[1], 1.);
+        click(&mut t, DEAL, 2.);
+        assert_eq!(t.opponent, Difficulty::Medium);
+        assert!(t.standard.is_some() && t.hard.is_none() && t.hard_setup.is_none());
+        assert_eq!(t.game.rules(), RuleSet::Standard);
     }
 
     #[test]
     fn standard_neural_uses_standard_setup_when_available() {
         let mut t = Table::at_launch(0., true);
         let available = t.new_game.unwrap().neural_available();
-        click(&mut t, OPPONENT_SLOTS[1], 1.);
+        click(&mut t, OPPONENT_SLOTS[2], 1.);
         click(&mut t, DEAL, 2.);
         assert_eq!(t.standard.is_some(), available);
         assert!(t.hard.is_none() && t.hard_setup.is_none());

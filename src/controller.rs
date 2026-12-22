@@ -213,12 +213,12 @@ impl Table {
             Some((game, bot, trace)) => (game, difficulty, Some(bot), Some(trace)),
             None => (Game::with_observed_setup(deal_seed, rules, house_deal_size), Difficulty::Easy, None, None),
         };
-        let standard = if rules == RuleSet::Standard && difficulty == Difficulty::Neural {
-            palace::hard_bot::StandardBot::open(deal_seed)
-        } else {
-            None
+        let standard = match (rules, difficulty) {
+            (RuleSet::Standard, Difficulty::Medium) => Some(palace::hard_bot::StandardBot::medium(deal_seed)),
+            (RuleSet::Standard, Difficulty::Neural) => palace::hard_bot::StandardBot::open(deal_seed),
+            _ => None,
         };
-        let opponent = if standard.is_some() { Difficulty::Neural } else { opponent };
+        let opponent = if standard.is_some() { difficulty } else { opponent };
         let summary = || bot_setup::summary(&game, hard_setup.as_ref());
         let message = reduced_motion.then(summary).flatten().unwrap_or_else(|| match rules {
             RuleSet::House => "Drag cards to arrange them or use Auto draw.".into(),

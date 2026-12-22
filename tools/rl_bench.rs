@@ -4,7 +4,8 @@
 //! cargo run --release --no-default-features --bin palace-rl-bench -- duel <a> <b> <deals> <threads>
 //!   bots: random, easy, medium, hard, hard-table, neural; each deal is played twice
 //!   (hard-table needs `--features zstd` and PALACE_TABLEBASE or the default path)
-use palace::bot::Bot;
+//! cargo run --release --no-default-features --bin palace-rl-bench -- standard medium <easy|network-path> <first-seed> <deals>
+use palace::bot::{Bot, StandardMedium};
 use palace::hard_bot::{two_seat_deal, HardBot};
 use palace::rl::{Opponent, RandomBot, VecEnv, ACT_DIM, OBS_DIM, PRIV_DIM};
 use palace::{bot::HeuristicBot, DealSize};
@@ -152,7 +153,7 @@ fn standard_duel(args: &[String]) {
         for worker in 0..workers {
             let load = &load;
             scope.spawn(move || {
-                let a = load(&args[2]);
+                let a = (args[2] != "medium").then(|| load(&args[2]));
                 let b = (args[3] != "easy").then(|| load(&args[3]));
                 for i in (worker..count).step_by(workers as usize) {
                     let seed = start + i;
@@ -160,14 +161,17 @@ fn standard_duel(args: &[String]) {
                     let mut truncated = 0;
                     for (home, result) in results.iter_mut().enumerate() {
                         let mut game = palace::rl::standard_deal(seed);
-                        let mut candidate = NeuralBot::new(a.clone(), seed ^ 0x1234);
+                        let mut candidate: Box<dyn Bot> = match &a {
+                            Some(net) => Box::new(NeuralBot::new(net.clone(), seed ^ 0x1234)),
+                            None => Box::new(StandardMedium::new(seed)),
+                        };
                         let mut opponent = b.as_ref().map(|net| NeuralBot::new(net.clone(), seed ^ 0xabcd));
                         for _ in 0..palace::rl::MAX_PLIES {
                             if game.is_finished() {
                                 break;
                             }
                             if game.turn == home {
-                                game.bot_turn_with(&mut candidate)
+                                game.bot_turn_with(candidate.as_mut())
                             } else if let Some(bot) = opponent.as_mut() {
                                 game.bot_turn_with(bot)
                             } else {
