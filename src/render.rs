@@ -434,7 +434,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     if let Some(n) = t.cleared {
         button(fonts, CLEARED, &format!("Cleared · {}", n), m, n > 0, false);
     }
-    fonts.bold.label(t.heading, 27).draw(79., 348., if t.controls.mine { GOLD } else { IVORY });
+    fonts.bold.label(t.heading, 27).draw(79., 348., if t.controls.mine || t.draw.is_some() { GOLD } else { IVORY });
     fonts.regular.label(t.stage, 17).draw(80., 375., MINT);
     if let Some(points) = t.endgame_score {
         let score = palace::hard_bot::EndgameScore::display_points(points);
@@ -452,15 +452,25 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
         draw_sweep(deck, sweep);
     }
 
-    let play = t.controls.play;
-    button(fonts, PLAY, play.label, m, play.enabled, true);
-    if let Some(take) = t.controls.take {
-        button(fonts, TAKE, take.label, m, take.enabled, false);
+    if let Some(reason) = t.draw {
+        rounded(Rect::new(34., 651., 934., 63.), 12., BELT);
+        let explanation = match reason {
+            palace::DrawReason::ThreefoldRepetition => "The same position occurred three times with the same player to move.",
+            palace::DrawReason::NoFinishers => "Only twos, tens and aces remain. Neither player can finish on those cards.",
+        };
+        fonts.bold.label(explanation, 18).fit(680.).draw(50., 678., IVORY);
+        fonts.regular.label("Choose New game or press Enter to set up another game.", 15).draw(50., 700., MINT);
+        button(fonts, crate::NEXT_GAME, "New game", m, true, true);
+    } else {
+        let play = t.controls.play;
+        button(fonts, PLAY, play.label, m, play.enabled, true);
+        if let Some(take) = t.controls.take {
+            button(fonts, TAKE, take.label, m, take.enabled, false);
+        }
+        let width = 570.;
+        fonts.regular.label(t.message, 18).fit(width).draw(44., 682., IVORY);
+        fonts.regular.label(t.hint, 14).fit(width).draw(44., 704., MINT);
     }
-    let width = 570.;
-    fonts.regular.label(t.message, 18).fit(width).draw(44., 682., IVORY);
-    fonts.regular.label(t.hint, 14).fit(width).draw(44., 704., MINT);
-
     if let Some((seat, progress)) = t.outcome {
         draw_outcome(seat, progress);
     }

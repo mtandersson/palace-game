@@ -23,6 +23,7 @@ pub(crate) struct Frame<'a> {
     pub stock: usize,
     pub pile: (usize, Option<Card>),
     pub cleared: Option<usize>,
+    pub draw: Option<DrawReason>,
     pub heading: &'static str,
     pub stage: &'static str,
     pub message: &'a str,
@@ -340,7 +341,7 @@ impl Table {
                 "Computer wins"
             }
         } else if t.game.is_draw() {
-            "Draw"
+            "Game over"
         } else if t.game.setup {
             "Before we start"
         } else if t.game.turn == 1 {
@@ -351,11 +352,8 @@ impl Table {
         let passing = mine && t.game.can_pass();
         let stage = if resolving || !t.setup_returns.is_empty() {
             ""
-        } else if let Some(reason) = t.game.draw_reason() {
-            match reason {
-                DrawReason::NoFinishers => "Only twos, tens and aces remain.",
-                DrawReason::ThreefoldRepetition => "Same position three times.",
-            }
+        } else if t.game.is_draw() {
+            "The game ended in a draw."
         } else if t.game.winner.is_some() {
             "Start a new game any time."
         } else if t.game.setup && house {
@@ -469,6 +467,7 @@ impl Table {
             stock: prep.as_ref().and_then(|p| p.stock).unwrap_or_else(|| t.visible_stock()),
             pile,
             cleared: if t.game.setup { None } else { knowledge.as_ref().map(|k| k.cleared.len()) },
+            draw: if resolving { None } else { t.game.draw_reason() },
             heading,
             stage,
             message: shown,
@@ -585,14 +584,21 @@ mod tests {
                 if !reduced {
                     let frame = table.frame(Vec2::ZERO, 10.01);
                     assert_eq!((frame.heading, frame.stage), ("Playing…", ""));
+                    assert_eq!(frame.draw, None);
                 }
                 let now = if reduced { 10. } else { 12. };
                 table.step(Input::default(), now);
                 let frame = table.frame(Vec2::ZERO, now);
-                assert_eq!((frame.heading, frame.stage), ("Draw", "Same position three times."));
+                assert_eq!((frame.heading, frame.stage), ("Game over", "The game ended in a draw."));
+                assert_eq!(frame.draw, Some(DrawReason::ThreefoldRepetition));
                 assert!(!frame.controls.can_interact && frame.active.is_none() && frame.outcome.is_none());
+                let pointer = vec2(crate::NEXT_GAME.x + 5., crate::NEXT_GAME.y + 5.);
+                table.step(Input { click: !reduced, confirm: reduced, pointer, ..Input::default() }, 13.);
+                assert!(table.new_game.is_some());
+                table.step(Input { cancel: true, ..Input::default() }, 13.001);
+                assert!(table.new_game.is_none() && table.game.is_draw());
                 let pointer = vec2(crate::RESTART.x + 5., crate::RESTART.y + 5.);
-                table.step(Input { click: true, pointer, ..Input::default() }, 13.);
+                table.step(Input { click: true, pointer, ..Input::default() }, 13.002);
                 assert!(table.new_game.is_some());
                 table.step(Input { confirm: true, ..Input::default() }, 13.01);
                 assert!(table.game.setup && !table.game.is_finished());

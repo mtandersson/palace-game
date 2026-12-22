@@ -152,7 +152,8 @@ impl Table {
             t.new_game_input(&keys, now);
             return;
         }
-        if !t.help && click && RESTART.contains(m) {
+        let draw_ready = t.game.is_draw() && !t.in_motion(now);
+        if !t.help && ((click && RESTART.contains(m)) || (draw_ready && (keys.confirm || (click && crate::NEXT_GAME.contains(m))))) {
             t.open_new_game(true);
             return;
         }
