@@ -25,12 +25,13 @@ pub(crate) enum Difficulty {
 }
 
 impl Difficulty {
-    pub(crate) fn label(self) -> &'static str {
+    /// Menu and in-game names. Keep the underlying policy when switching rules.
+    pub(crate) fn labels(self, house: bool) -> (&'static str, &'static str) {
         match self {
-            Self::Easy => "Easy",
-            Self::Medium => "Medium",
-            Self::Hard => "Hard",
-            Self::Neural => "Neural",
+            Self::Easy => ("Easy", "EASY OPPONENT"),
+            Self::Medium => ("Medium", "MEDIUM OPPONENT"),
+            Self::Neural if house => ("Neural", "NEURAL OPPONENT"),
+            Self::Hard | Self::Neural => ("Hard", "HARD OPPONENT"),
         }
     }
 
@@ -246,6 +247,13 @@ mod tests {
         assert_eq!(t.new_game.unwrap().difficulty, if full.contains(&Neural) { *standard.last().unwrap() } else { Easy });
         click(&mut t, size_rect(DealSize::new(5).unwrap()), 8.);
         assert_eq!(t.new_game.unwrap().difficulty, Easy);
+    }
+
+    #[test]
+    fn only_standard_displays_the_neural_policy_as_hard() {
+        assert_eq!(Difficulty::Neural.labels(false), ("Hard", "HARD OPPONENT"));
+        assert_eq!(Difficulty::Neural.labels(true), ("Neural", "NEURAL OPPONENT"));
+        assert_eq!(Difficulty::Hard.labels(true), ("Hard", "HARD OPPONENT"));
     }
 
     #[test]

@@ -54,9 +54,9 @@ impl StandardBot {
         let path = path();
         let local = PackedFile::open(&path);
         if local.is_some() {
-            eprintln!("Standard Neural opened packed tablebase at {}", path.display());
+            eprintln!("Standard Hard opened packed tablebase at {}", path.display());
         } else if path.exists() || std::env::var_os(ENV).is_some() {
-            eprintln!("Standard Neural could not open packed tablebase at {}", path.display());
+            eprintln!("Standard Hard could not open packed tablebase at {}", path.display());
         }
         Some(Self { neural, local })
     }
@@ -66,7 +66,7 @@ impl Bot for StandardBot {
     fn choose(&mut self, view: &Observation) -> Option<Action> {
         if let Some(key) = ObsKey::from_observation(view) {
             if let Some(hit) = lookup(self.local.as_mut(), view, key).and_then(|r| r.action) {
-                eprintln!("Standard Neural used tablebase move {hit:?}");
+                eprintln!("Standard Hard used tablebase move {hit:?}");
                 return Some(hit);
             }
         }

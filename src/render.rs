@@ -339,7 +339,7 @@ fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
 
     fonts.bold.label("Opponent", 17).draw(216., 428., IVORY);
     for (level, rect) in config.opponent_buttons() {
-        button(fonts, rect, level.label(), m, true, config.difficulty == level);
+        button(fonts, rect, level.labels(house).0, m, true, config.difficulty == level);
     }
     let detail = match config.difficulty {
         Difficulty::Easy => "The original opponent.",
@@ -366,12 +366,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     }
     rounded(Rect::new(22., 14., 956., 53.), 14., BELT);
     fonts.bold.label("PALACE", 31).draw(39., 52., IVORY);
-    let opponent = match t.opponent {
-        Difficulty::Easy => "EASY OPPONENT",
-        Difficulty::Medium => "MEDIUM OPPONENT",
-        Difficulty::Hard => "HARD OPPONENT",
-        Difficulty::Neural => "NEURAL OPPONENT",
-    };
+    let (_, opponent) = t.opponent.labels(t.house);
     fonts.regular.label(opponent, 14).fit(160.).draw(184., 47., MINT);
     let house = t.house;
     if t.can_set_rules {

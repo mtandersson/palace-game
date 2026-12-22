@@ -5,17 +5,18 @@ A native Rust desktop card game for one person against one computer opponent. Th
 When you open Palace or choose **New game**, choose the rules, card count
 and opponent before dealing. Only opponents available for the selected
 rules and row size appear. **Easy** is the original computer player.
-**Medium** is the previous Hard opponent: the L13 opening arrangement
-with its archived playing policy. **Hard** uses the same arrangement
-and adds a short search over possible card distributions in selected
-positions. **Neural** automatically selects the built-in network trained
-by self-play for your rules. On Standard it uses the usual opening and
-scored 81.2% against Easy in 10,000 games with the Standard table
-(draws count half). On House it uses the L13 opening and scores about
-80% against Hard. Medium, Hard and the House network require House with
-3 or 4 cards per row. All three advanced opponents use a
-compatible endgame table when available and can play without it. The
-computer's face-up exchanges and temporary stacks are public, but its
+On Standard, **Hard** uses the usual opening and a neural network trained
+by self-play. It scored 81.2% against Easy in 10,000 games with the Standard
+endgame table (draws count half).
+
+On House, **Medium** uses the L13 opening arrangement and the archived
+playing policy. **Hard** adds a short search over possible card distributions
+in selected positions. **Neural** uses the same opening and a separate
+network that scores about 80% against House Hard. These three House
+opponents require 3 or 4 cards per row.
+
+Advanced opponents use a compatible endgame table when available and
+can play without it. The computer's face-up exchanges and temporary stacks are public, but its
 stock draws and unrevealed hand cards stay private. Card counting is a
 separate setting. **Cancel** returns to the current game without redealing.
 
@@ -216,7 +217,7 @@ table. When no local file or override exists, Palace can download that
 ruleset's table from GitHub Releases and verify it before caching it.
 Set `PALACE_TABLEBASE_DOWNLOAD=0` to skip this background worker.
 
-Standard Neural checks
+Standard Hard checks
 `target/palace-tablebase/standard/standard-through-six.packed`.
 Set `PALACE_STANDARD_TABLEBASE` to use a different local file.
 The [Standard download](https://github.com/mtandersson/palace-game/releases/tag/standard-tablebase-v2)
