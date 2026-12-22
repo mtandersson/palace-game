@@ -41,6 +41,9 @@ fn tablebase_path() -> std::path::PathBuf {
 }
 
 fn open_tablebase() -> Option<PackedFile> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
     let path = tablebase_path();
     let table = PackedFile::open(&path);
     if table.is_some() {
@@ -306,6 +309,9 @@ impl EndgameScore {
     /// Returns the stored point value in units of POINT per point.
     /// Uses the table's modeled continuation from the acting seat.
     pub fn points(&mut self, view: &Observation) -> Option<u16> {
+        if cfg!(target_arch = "wasm32") {
+            return None;
+        }
         if view.rules == RuleSet::Standard {
             return self.standard.points(view);
         }

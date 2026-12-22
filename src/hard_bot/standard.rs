@@ -59,6 +59,9 @@ impl StandardBot {
     }
 
     fn with_policy(level: &'static str, policy: impl Bot + 'static) -> Self {
+        if cfg!(target_arch = "wasm32") {
+            return Self { fallback: Box::new(policy), level, local: None };
+        }
         let path = path();
         let local = PackedFile::open(&path);
         if local.is_some() {

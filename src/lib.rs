@@ -2263,3 +2263,6 @@ const STANDARD_TABLE: bool = false;
 
 #[allow(dead_code)]
 pub mod standard_open;
+
+#[cfg(target_arch = "wasm32")]
+mod web_clock;

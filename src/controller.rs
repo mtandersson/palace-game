@@ -23,8 +23,19 @@ use palace::{Card, DealSize, Game, RuleSet, Zone};
 #[cfg(test)]
 use palace::{Rank, Suit};
 use std::collections::VecDeque;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(target_arch = "wasm32")]
+fn seed() -> u64 {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn palace_random() -> u32;
+    }
+    // SAFETY: the loader supplies independent random words.
+    unsafe { (u64::from(palace_random()) << 32) | u64::from(palace_random()) }
+}
+#[cfg(not(target_arch = "wasm32"))]
 fn seed() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(2026, |d| d.as_nanos() as u64)
 }

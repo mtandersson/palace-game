@@ -1,6 +1,6 @@
 # Palace
 
-A native Rust desktop card game for one person against one computer opponent. The default rules follow Swedish Vändtia, not one of the many English-language Palace variants. No browser, account or network is needed to play.
+A Rust card game for desktop and web for one person against one computer opponent. The default rules follow Swedish Vändtia, not one of the many English-language Palace variants. The desktop game works without a browser, account or network.
 
 When you open Palace or choose **New game**, choose the rules, card count
 and opponent before dealing. Only opponents available for the selected
@@ -24,6 +24,24 @@ Advanced opponents use a compatible endgame table when available and
 can play without it. The computer's face-up exchanges and temporary stacks are public, but its
 stock draws and unrevealed hand cards stay private. Card counting is a
 separate setting. **Cancel** returns to the current game without redealing.
+
+## Play locally in a browser
+
+From the repository root, run:
+
+```sh
+nix develop .#web
+./scripts/build-web.sh
+python3 -m http.server 8022 --bind 127.0.0.1 --directory target/web
+```
+
+Open [Palace](http://127.0.0.1:8022/) in Chromium or Firefox with WebGL enabled.
+Without Nix, use the pinned Rust toolchain, `rustup target add wasm32-unknown-unknown`,
+Bash and Python 3, then run the last two commands. Serve over localhost or HTTPS
+with the `application/wasm` MIME type. All assets use relative paths.
+
+Both rulesets use the desktop controls and embedded networks. The web build
+plays without endgame tables, so card counting omits table-based scores.
 
 ## Install on macOS
 
@@ -253,6 +271,12 @@ read and write access to Contents, Issues and Pull requests on this
 repository. Keep its ID in the Actions variable `RELEASE_APP_ID` and its
 private key in the Actions secret `RELEASE_APP_PRIVATE_KEY`. Follow the
 [commit conventions](AGENTS.md) to keep the notes relevant to players.
+
+Browser-only changes deploy independently of the desktop version. Use
+`build(web)` for the web client, `ci(web)` for deployment and `chore(web)`
+for maintenance in both commits and PR titles. Release Please uses the type
+to select desktop changes. Reserve `feat`, `fix` and `perf` for changes that
+also affect desktop players and give them a game-specific scope.
 
 Review the version, player-facing notes and breaking changes before merging.
 Merging the release PR creates a `vX.Y.Z` tag and publishes the GitHub Release.

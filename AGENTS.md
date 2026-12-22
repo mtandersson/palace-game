@@ -12,6 +12,8 @@ Choose the type based on who experiences the change.
 - Use `build` for Cargo, Flatpak, Nix and other packaging or installation changes.
   Use `ci` for workflows and release automation. A new distribution format
   stays out of game release notes even when players can download it.
+- Use `build(web)`, `ci(web)` or `chore(web)` for browser-only changes.
+  Reserve `feat`, `fix` and `perf` for changes affecting desktop players.
 - Use `docs`, `test`, `refactor` or `chore` for other internal work.
 - Mark breaking changes with `!` before the colon and explain migration steps in
   a `BREAKING CHANGE:` footer.

@@ -62,6 +62,7 @@
           };
         in
         {
+          web = pkgs.mkShell { packages = [ (rust.override { targets = [ "wasm32-unknown-unknown" ]; }) pkgs.python3 pkgs.bash ]; };
           default = pkgs.mkShell {
             packages = [ rust ] ++ (with pkgs; [ pkg-config bash python3 ]);
             buildInputs = [ pkgs.zstd ] ++ pkgs.lib.optionals isLinux linuxLibraries;

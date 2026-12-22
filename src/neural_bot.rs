@@ -17,12 +17,18 @@ pub static EMBEDDED: &[u8] = include_bytes!("../assets/neural/palace.palnet");
 /// `PALACE_NEURAL`: a weights file to use in place of the built-in network
 /// (for trying a new checkpoint without rebuilding).
 pub fn weights_path() -> Option<PathBuf> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
     std::env::var_os("PALACE_NEURAL").map(PathBuf::from)
 }
 
 /// `PALACE_NEURAL_SETUP`: an optional setup network for the face-up row.
 /// Unset, the Neural opponent uses Hard's deep setup.
 pub fn setup_path() -> Option<PathBuf> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
     std::env::var_os("PALACE_NEURAL_SETUP").map(PathBuf::from)
 }
 
@@ -225,7 +231,9 @@ impl NeuralBot {
     }
 
     pub fn standard(seed: u64) -> Option<Self> {
-        let net = if let Some(path) = std::env::var_os("PALACE_NEURAL_STANDARD") {
+        let net = if cfg!(target_arch = "wasm32") {
+            Network::standard_embedded()
+        } else if let Some(path) = std::env::var_os("PALACE_NEURAL_STANDARD") {
             Network::load(Path::new(&path))
         } else {
             Network::standard_embedded()

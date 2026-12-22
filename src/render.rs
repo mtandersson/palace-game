@@ -343,6 +343,7 @@ fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
     }
     let detail = match config.difficulty {
         Difficulty::Easy => "The original opponent.",
+        Difficulty::Medium if !house && cfg!(target_arch = "wasm32") => "Easy opening, then Hard for hand cards.",
         Difficulty::Medium if !house => "Easy openings, Neural hand play and endgame table.",
         Difficulty::Medium => "Stronger opening setup and the previous Hard strategy.",
         Difficulty::Hard => "Stronger opening setup and a short search for tricky moves.",
@@ -507,6 +508,8 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
             "If a blind card cannot be played, take the pile.",
             if house {
                 "No finish on 2, 10 or ace. A final blind one fails."
+            } else if cfg!(target_arch = "wasm32") {
+                "A draw counts as one point for each player."
             } else {
                 "Counting shows Standard endgame points when covered. Draws count as 1."
             },

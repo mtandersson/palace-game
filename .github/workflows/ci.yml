@@ -11,6 +11,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Keep browser-only changes out of desktop releases
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          subjects=$(git log --format=%s "$BASE..$HEAD_SHA")
+          if grep -Ei '^(feat|fix|perf)\(web\)!?:' <<< "$TITLE"$'\n'"$subjects"; then
+            echo "::error::Use build(web), ci(web) or chore(web) for browser-only changes in commits and the PR title."
+            exit 1
+          fi
       # Installs the version in rust-toolchain.toml.
       - run: rustup toolchain install
       - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libgl1-mesa-dev
