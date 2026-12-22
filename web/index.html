@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta name="theme-color" content="#10372e">
+<link rel="manifest" href="./manifest.webmanifest">
 <title>Palace</title>
 <link rel="icon" href="./icon.png">
 <style>
@@ -13,9 +15,11 @@ details[open] { border-radius:12px 0 0; box-shadow:0 0 16px #0006; }
 section { padding:12px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
 section span { color:#bce1cf; margin-left:auto; }
 button { background:#bce1cf; color:#10372e; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; }
+#offline { position:fixed; bottom:0; left:12px; font-size:13px; line-height:32px; color:#bce1cf; }
 </style>
 <canvas id="glcanvas" tabindex="0" aria-label="Palace"></canvas>
 <p role="status">Loading Palace…</p>
+<span id="offline" aria-live="polite"></span>
 <details><summary>Endgame tables</summary><section>Automatic during play with advanced bots or card counting.</section><div id="tables"></div></details>
 <script src="./gl.js"></script>
 <script src="./tables.js"></script>
@@ -42,5 +46,36 @@ miniquad_add_plugin({
 // Macroquad logs fetch and compilation failures without rejecting load().
 setTimeout(() => { if (!message.hidden) failed(); }, 30000);
 load("./palace.wasm");
+</script>
+
+<script>
+if ("serviceWorker" in navigator) {
+    const offline = document.querySelector("#offline");
+    const sw = navigator.serviceWorker;
+    const script = new URL("./sw.js", location.href).href;
+    const registrationPromise = sw.controller?.scriptURL === script
+        ? sw.getRegistration()
+        : sw.register(script, { scope: "./", updateViaCache: "none" });
+    registrationPromise
+        .then(registration => {
+            function status() {
+                offline.textContent = registration.waiting && registration.active
+                    ? "Update ready · Close all Palace windows to apply"
+                    : registration.active ? "Ready offline" : "Saving for offline play…";
+            }
+            function watch() {
+                const worker = registration.installing;
+                worker?.addEventListener("statechange", () => {
+                    if (worker.state === "redundant" && !registration.active) {
+                        offline.textContent = "Offline setup failed · Reload to retry";
+                    } else status();
+                });
+                status();
+            }
+            registration.addEventListener("updatefound", watch);
+            watch();
+            navigator.serviceWorker.ready.then(status);
+        }).catch(() => { offline.textContent = "Offline play unavailable"; });
+}
 </script>
 </html>
