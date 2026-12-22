@@ -10,7 +10,7 @@ with its archived playing policy. **Hard** uses the same arrangement
 and adds a short search over possible card distributions in selected
 positions. **Neural** automatically selects the built-in network trained
 by self-play for your rules. On Standard it uses the usual opening and
-scored 82.14% against Easy in 10,000 games without an endgame table
+scored 81.2% against Easy in 10,000 games with the Standard table
 (draws count half). On House it uses the L13 opening and scores about
 80% against Hard. Medium, Hard and the House network require House with
 3 or 4 cards per row. All three advanced opponents use a

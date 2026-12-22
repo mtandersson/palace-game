@@ -838,3 +838,108 @@ Not promoted.
 - Against house from seed 288230376151711744, 69.99% ± 0.70% (6314 wins, 2316 losses, 1370 draws, 1370 truncated).
 
 Qualified rl/runs/standard/round8/policy.palnet.
+
+## Standard PPO threefold round1
+
+- Against rl/runs/standard/threefold/base.palnet from seed 144115188075865872, 55.04% ± 0.97% (1407 wins, 1004 losses, 1589 draws, 1477 by repetition, 112 truncated). Candidate table moves 54.
+
+Promoted.
+
+## Standard PPO threefold round2
+
+- Against rl/runs/standard/threefold/round1/policy.palnet from seed 144115188075875872, 51.16% ± 0.94% (1131 wins, 1038 losses, 1831 draws, 1738 by repetition, 93 truncated). Candidate table moves 44.
+- Against rl/runs/standard/threefold/base.palnet from seed 144115188075875872, 56.61% ± 0.94% (1390 wins, 861 losses, 1749 draws, 1637 by repetition, 112 truncated). Candidate table moves 51.
+
+Promoted.
+
+## Standard PPO threefold round3
+
+- Against rl/runs/standard/threefold/round2/policy.palnet from seed 144115188075885872, 50.85% ± 0.92% (998 wins, 930 losses, 2072 draws, 1895 by repetition, 177 truncated). Candidate table moves 40.
+- Against rl/runs/standard/threefold/round1/policy.palnet from seed 144115188075885872, 52.84% ± 0.93% (1163 wins, 936 losses, 1901 draws, 1759 by repetition, 142 truncated). Candidate table moves 48.
+- Against rl/runs/standard/threefold/base.palnet from seed 144115188075885872, 56.95% ± 0.94% (1371 wins, 815 losses, 1814 draws, 1656 by repetition, 158 truncated). Candidate table moves 41.
+
+Not promoted.
+
+## Standard PPO threefold round4
+
+- Against rl/runs/standard/threefold/round2/policy.palnet from seed 144115188075895872, 51.52% ± 0.92% (1047 wins, 925 losses, 2028 draws, 1908 by repetition, 120 truncated). Candidate table moves 33.
+- Against rl/runs/standard/threefold/round1/policy.palnet from seed 144115188075895872, 52.86% ± 0.93% (1161 wins, 932 losses, 1907 draws, 1815 by repetition, 92 truncated). Candidate table moves 41.
+- Against rl/runs/standard/threefold/base.palnet from seed 144115188075895872, 56.43% ± 0.96% (1364 wins, 850 losses, 1786 draws, 1673 by repetition, 113 truncated). Candidate table moves 45.
+
+Promoted.
+
+## Standard PPO threefold round5
+
+- Against rl/runs/standard/threefold/round4/policy.palnet from seed 144115188075905872, 49.81% ± 0.90% (944 wins, 959 losses, 2097 draws, 1992 by repetition, 105 truncated). Candidate table moves 49.
+- Against rl/runs/standard/threefold/round2/policy.palnet from seed 144115188075905872, 52.16% ± 0.93% (1042 wins, 869 losses, 2089 draws, 1976 by repetition, 113 truncated). Candidate table moves 47.
+- Against rl/runs/standard/threefold/round1/policy.palnet from seed 144115188075905872, 53.27% ± 0.91% (1152 wins, 890 losses, 1958 draws, 1881 by repetition, 77 truncated). Candidate table moves 55.
+
+Not promoted.
+
+## Standard PPO threefold round6
+
+- Against rl/runs/standard/threefold/round4/policy.palnet from seed 144115188075915872, 51.11% ± 0.90% (967 wins, 878 losses, 2155 draws, 2052 by repetition, 103 truncated). Candidate table moves 34.
+- Against rl/runs/standard/threefold/round2/policy.palnet from seed 144115188075915872, 52.00% ± 0.89% (1015 wins, 855 losses, 2130 draws, 2022 by repetition, 108 truncated). Candidate table moves 41.
+- Against rl/runs/standard/threefold/round1/policy.palnet from seed 144115188075915872, 53.65% ± 0.94% (1153 wins, 861 losses, 1986 draws, 1879 by repetition, 107 truncated). Candidate table moves 49.
+
+Promoted.
+
+## Standard PPO threefold round7
+
+- Against rl/runs/standard/threefold/round6/policy.palnet from seed 144115188075925872, 50.92% ± 0.87% (906 wins, 832 losses, 2262 draws, 2162 by repetition, 100 truncated). Candidate table moves 35.
+- Against rl/runs/standard/threefold/round4/policy.palnet from seed 144115188075925872, 51.39% ± 0.90% (981 wins, 870 losses, 2149 draws, 2039 by repetition, 110 truncated). Candidate table moves 43.
+- Against rl/runs/standard/threefold/round2/policy.palnet from seed 144115188075925872, 52.18% ± 0.90% (1011 wins, 837 losses, 2152 draws, 2034 by repetition, 118 truncated). Candidate table moves 32.
+
+Promoted.
+
+## Standard PPO threefold round8
+
+- Against rl/runs/standard/threefold/round7/policy.palnet from seed 144115188075935872, 51.09% ± 0.89% (941 wins, 854 losses, 2205 draws, 2093 by repetition, 112 truncated). Candidate table moves 28.
+- Against rl/runs/standard/threefold/round6/policy.palnet from seed 144115188075935872, 51.39% ± 0.91% (989 wins, 878 losses, 2133 draws, 2033 by repetition, 100 truncated). Candidate table moves 42.
+- Against rl/runs/standard/threefold/round4/policy.palnet from seed 144115188075935872, 52.49% ± 0.95% (1066 wins, 867 losses, 2067 draws, 1955 by repetition, 112 truncated). Candidate table moves 47.
+
+Promoted.
+
+## Standard PPO threefold round9
+
+- Against rl/runs/standard/threefold/round8/policy.palnet from seed 144115188075945872, 51.21% ± 0.91% (979 wins, 882 losses, 2139 draws, 2069 by repetition, 70 truncated). Candidate table moves 37.
+- Against rl/runs/standard/threefold/round7/policy.palnet from seed 144115188075945872, 50.01% ± 0.85% (894 wins, 893 losses, 2213 draws, 2136 by repetition, 77 truncated). Candidate table moves 34.
+- Against rl/runs/standard/threefold/round6/policy.palnet from seed 144115188075945872, 51.62% ± 0.88% (994 wins, 864 losses, 2142 draws, 2050 by repetition, 92 truncated). Candidate table moves 37.
+
+Promoted.
+
+## Standard PPO threefold round10
+
+- Against rl/runs/standard/threefold/round9/policy.palnet from seed 144115188075955872, 50.72% ± 0.87% (909 wins, 851 losses, 2240 draws, 2152 by repetition, 88 truncated). Candidate table moves 30.
+- Against rl/runs/standard/threefold/round8/policy.palnet from seed 144115188075955872, 50.76% ± 0.89% (942 wins, 881 losses, 2177 draws, 2087 by repetition, 90 truncated). Candidate table moves 38.
+- Against rl/runs/standard/threefold/round7/policy.palnet from seed 144115188075955872, 51.31% ± 0.87% (888 wins, 783 losses, 2329 draws, 2219 by repetition, 110 truncated). Candidate table moves 14.
+
+Not promoted.
+
+## Standard PPO threefold final
+
+- Against easy from seed 576460752303423488, 81.19% ± 0.55% (7075 wins, 836 losses, 2089 draws, 2089 by repetition, 0 truncated). Candidate table moves 158.
+- Against house from seed 576460752303423488, 72.01% ± 0.57% (5606 wins, 1204 losses, 3190 draws, 3157 by repetition, 33 truncated). Candidate table moves 111.
+
+Qualified rl/runs/standard/threefold/round9/policy.palnet.
+
+## Threefold controls and direct comparison
+
+Replaying the original 5,000 paired deals per opponent with the original
+Standard round 8 policy and threefold repetition, without table moves,
+yielded 81.71% ± 0.65 percentage points against Easy (7810/1468/722,
+all draws by repetition) and 68.99% ± 0.67 against the House policy
+(5862/2064/2074, 1769 by repetition and 305 truncated). The combined
+truncation count fell from 1825 to 305.
+
+The new ladder used the v2 Standard table. Its packed bytes match v1.
+During training the learner played 95,521 table moves across ten runs.
+The final comparison used the table for each neural seat. Easy used its
+usual policy. Against Easy, 7075 wins and 2089 draws give 81.195%.
+
+On an independent 2,000 paired deals starting at seed 2^60, threefold
+round 9 scored 58.59% ± 0.92 percentage points against original Standard
+round 8 with both using the same Standard table. There were 1409 wins,
+722 losses and 1869 draws (1784 repetitions and 85 truncations).
+The candidate used 38 table moves. The high draw rate limits how far
+results against similar neural policies generalize to human opponents.
