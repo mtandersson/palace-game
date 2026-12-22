@@ -46,4 +46,3 @@ fn pack_verified(raw: &Path, path: &Path) -> Result<()> {
     );
     Ok(())
 }
-
