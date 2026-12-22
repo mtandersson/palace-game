@@ -3,11 +3,15 @@
 //! Create one memory per seat and match; reset on redeal. Invoke at every turn
 //! for that seat, in order (a retained turn counts). A result is a legal move
 //! ordering hint, not a recommendation to skip the current search.
+#[cfg(target_arch = "wasm32")]
+use crate::web_clock::Instant;
 use crate::{
     bot::{Action, Observation, Phase, PlayerView, PublicEvent, RevealSource, VisibleZone, HISTORY_LIMIT},
     Card, RuleSet,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 const MAX_LINES: usize = 16;
 // With no stock, an opponent can retain its turn only by clearing. At most

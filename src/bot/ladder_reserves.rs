@@ -2,9 +2,13 @@
 //! L2 remains unchanged; this extension only sees stock-empty positions
 //! with a surviving face-down card and at most three unlocated cards.
 use super::{Action, Observation, Phase, VisibleZone};
+#[cfg(target_arch = "wasm32")]
+use crate::web_clock::Instant;
 use crate::{Card, DealSize, Game, Player, Rank, RuleSet};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 const MAX_UNKNOWN: usize = 3;
 const MAX_DEPTH: usize = 5;

@@ -1,8 +1,12 @@
 //! A proof-only House endgame override. Sees exactly what a human can count.
 //! The ladder runner supplies the incumbent's choice as the fallback.
 use super::{Action, Observation, Phase, VisibleZone};
+#[cfg(target_arch = "wasm32")]
+use crate::web_clock::Instant;
 use crate::{Card, DealSize, Game, Player, RuleSet, Zone};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 const MAX_PLIES: usize = 6;
 const MAX_NODES: usize = 384;

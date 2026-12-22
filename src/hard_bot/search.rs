@@ -1,5 +1,7 @@
 //! The qualified stage-four House search. Its only live input is an observation.
 use super::search_memory::{HintMemory, RerootHint};
+#[cfg(target_arch = "wasm32")]
+use crate::web_clock::Instant;
 use crate::{
     bot::{
         house_ladder::{CapacityGuard, HouseV2, HouseV2Profile},
@@ -8,10 +10,9 @@ use crate::{
     counting::{Concealed, PublicMemory},
     Card, DealSize, Game, Player, RuleSet,
 };
-use std::{
-    cell::Cell,
-    time::{Duration, Instant},
-};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+use std::{cell::Cell, time::Duration};
 
 const SEARCH_TIME: Duration = Duration::from_millis(75);
 const WORLDS_PER_BATCH: usize = 12;

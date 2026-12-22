@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --locked --release --no-default-features --features web --target wasm32-unknown-unknown --bin palace
+mq=$(cargo metadata --locked --format-version 1 --no-default-features --features web --filter-platform wasm32-unknown-unknown | python3 -c 'import json,sys,os
+print(next(os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"] if p["name"]=="macroquad"))')
+out=target/web
+mkdir -p "$out"
+cp web/index.html "$mq/js/mq_js_bundle.js" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/palace.wasm" "$out/"
+cp LICENSE "$out/"
+cp "$mq/LICENSE-MIT" "$out/macroquad-license.txt"
+cp assets/deck/LICENSE "$out/deck-license.txt"
+cp assets/fonts/LICENSE.txt "$out/font-license.txt"
+cp assets/icon/icon-64.png "$out/icon.png"
