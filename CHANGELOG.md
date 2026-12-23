@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/mtandersson/palace-game/compare/v0.3.0...v0.3.1) (2026-12-23)
+
+
+### Bug fixes
+
+* **ui:** make draws clear and offer a new game ([88edc9e](https://github.com/mtandersson/palace-game/commit/88edc9ebaef5141e20f20109730fbd9c8b70f807))
+
 ## [0.3.0](https://github.com/mtandersson/palace-game/compare/v0.2.0...v0.3.0) (2026-12-22)
 
 
