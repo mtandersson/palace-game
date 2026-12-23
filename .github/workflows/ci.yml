@@ -57,6 +57,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Check training bindings on dependency updates
+        if: startsWith(github.head_ref, 'renovate/')
+        run: cargo check --manifest-path rl/palace-py/Cargo.toml
       - name: Check desktop without table downloads
         run: cargo check --locked --no-default-features --features desktop --bin palace
       - name: Test the observer tables too

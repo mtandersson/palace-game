@@ -1,0 +1,46 @@
+name: Merge tested Actions updates
+on:
+  workflow_run:
+    workflows: [Palace CI, Palace Web, Palace Nix shell]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/github_actions/actions-')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      statuses: read
+    steps:
+      # No checkout or execution of PR code. Only the minor/patch group qualifies.
+      - name: Verify the bot, exact revision and all checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --base main --head "$BRANCH" --state open \
+            --json number,author,headRefOid,isCrossRepository,isDraft \
+            | jq -r '.[] | select(.author.login == "app/dependabot" and
+              .headRefOid == env.HEAD_SHA and (.isCrossRepository | not) and (.isDraft | not)) | .number')
+          [[ "$pr" =~ ^[0-9]+$ ]] || exit 0
+          checks=$(gh pr checks "$pr" --json name,bucket) || {
+            code=$?
+            [[ $code == 8 ]] && exit 0
+            exit "$code"
+          }
+          jq -e 'all(.[]; .bucket == "pass" or .bucket == "skipping") and
+            (["lint","build","build (ubuntu-24.04)","build (macos-15)","build (windows-2025)"]
+              - [.[] | select(.bucket == "pass") | .name] == [])' <<< "$checks" || exit 0
+          gh pr merge "$pr" --rebase --match-head-commit "$HEAD_SHA"
