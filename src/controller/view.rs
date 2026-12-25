@@ -162,7 +162,10 @@ impl Table {
         let dealing = !t.reduced_motion && now < t.deal_began + motion::DEAL_DURATION;
         let deal_size = t.game.deal_size().get();
         for who in [1, 0] {
-            for (z, is_hidden) in [(0, true), (1, false), (2, false)] {
+            // In portrait the opponent's hand reaches in behind their table cards.
+            let zones = if who == 1 && layout::portrait().is_some() { [2, 0, 1] } else { [0, 1, 2] };
+            for z in zones {
+                let is_hidden = z == 0;
                 let player = &t.game.players[who];
                 let (mut points, zone) = match z {
                     0 => (t.board_row(who, true), Zone::Hidden),
@@ -291,9 +294,7 @@ impl Table {
                         };
                     }
                     let portrait = layout::portrait().is_some();
-                    if settled && portrait && who == 1 && zone == Zone::Hand {
-                        // Portrait shows the number of cards instead.
-                    } else if settled {
+                    if settled {
                         // Without a pointer, show where a raised card may go.
                         let raised = t.selected.first().filter(|_| t.tap_lifts && t.game.setup && unlocked && !dragging);
                         let offered = zone == Zone::Open && raised.is_some_and(|&hand| t.allows_hand_drop(hand, who, i));
