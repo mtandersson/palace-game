@@ -32,6 +32,8 @@ pub(crate) struct Frame<'a> {
     /// Names the raised cards on the portrait play button.
     pub play_label: Option<String>,
     pub sheet: Option<SheetView>,
+    /// With card counting, the chance that a blind draw allowed now can be played.
+    pub draw_chance: Option<f64>,
     pub flights: Vec<MovingCard>,
     pub sweep: Option<Sweep>,
     pub pickup: Option<(Vec2, usize, Card)>,
@@ -70,10 +72,24 @@ pub(crate) enum SheetView {
     },
     Pile {
         groups: Vec<PileGroup>,
-        /// Only with card counting: cards per rank that you have not seen,
-        /// and the cards you know in the computer's hand.
-        counts: Option<([usize; Rank::COUNT], Vec<Card>)>,
+        /// Only with card counting.
+        counts: Option<PileCounts>,
     },
+    Odds {
+        /// Missing when every card in the computer's hand is known.
+        odds: Option<Tooltip>,
+        known_hand: Vec<Card>,
+        /// The sheet asks before it draws blind.
+        draw: bool,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct PileCounts {
+    /// Cards per rank that you have not seen.
+    pub unseen: [usize; Rank::COUNT],
+    pub cleared: [usize; Rank::COUNT],
+    pub known_hand: Vec<Card>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -506,6 +522,7 @@ impl Table {
             hint,
             play_label: t.play_label(&controls),
             sheet: t.sheet_view(knowledge.as_ref()),
+            draw_chance: knowledge.as_ref().and_then(|k| super::tooltip::draw_chance(k, t.game.gamble_outcomes(0))),
             controls,
             flights,
             sweep,

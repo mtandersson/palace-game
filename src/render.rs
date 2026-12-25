@@ -221,7 +221,7 @@ fn who_tag(fonts: &Fonts, s: &str, x: f32, y: f32, active: bool) {
     fonts.bold.label(s, 20).fit(111.).draw(x + 17., y, if active { IVORY } else { MINT });
 }
 
-fn percent(p: f64) -> String {
+pub(super) fn percent(p: f64) -> String {
     if p == 0. {
         "–".to_owned()
     } else {
