@@ -346,4 +346,63 @@ mod tests {
         assert_eq!(faces.iter().flatten().count(), 2);
         assert!(faces.contains(&Some(c(4, 2))) && faces.contains(&Some(c(5, 2))));
     }
+
+    fn setup_table(hand: Vec<Card>) -> Table {
+        let mut t = table(RuleSet::Standard);
+        t.game.setup = true;
+        t.game.pile.clear();
+        t.game.players[0].hand = hand;
+        t.game.players[0].open = vec![c(5, 0), c(6, 1), c(9, 2)];
+        t.game.players[1].open = vec![c(13, 0), c(14, 1), c(11, 2)];
+        t.message = crate::controller::setup_drag::START_STANDARD.into();
+        t
+    }
+
+    fn open(t: &Table, index: usize) -> Vec2 {
+        t.board_row(0, false)[index] + vec2(10., 40.)
+    }
+
+    fn offers(t: &Table) -> Vec<&'static str> {
+        t.frame(Vec2::ZERO, 50.).cards.iter().filter_map(|card| card.offer).collect()
+    }
+
+    #[test]
+    fn setup_cards_swap_whichever_is_tapped_first() {
+        for table_first in [false, true] {
+            let mut t = setup_table(vec![c(3, 0), c(12, 1), c(7, 3)]);
+            assert!(t.frame(Vec2::ZERO, 50.).message.starts_with("Tap a hand card"));
+            let (from, to) = (hand(&t, 1), open(&t, 0));
+            tap(&mut t, if table_first { to } else { from }, 51.);
+            assert_eq!(offers(&t), ["Swap"; 3]);
+            assert!(t.frame(Vec2::ZERO, 51.5).message.starts_with("Now tap"));
+            tap(&mut t, if table_first { from } else { to }, 52.);
+            assert_eq!(t.game.players[0].open[0], c(12, 1));
+            assert_eq!(t.game.players[0].hand[1], c(5, 0));
+            assert!(offers(&t).is_empty() && t.picked_open().is_none());
+        }
+    }
+
+    #[test]
+    fn a_second_tap_on_the_same_table_card_lets_go_of_it() {
+        let mut t = setup_table(vec![c(3, 0), c(12, 1), c(7, 3)]);
+        let at = open(&t, 0);
+        tap(&mut t, at, 51.);
+        tap(&mut t, at, 52.);
+        assert!(t.picked_open().is_none());
+        let from = hand(&t, 0);
+        tap(&mut t, from, 53.);
+        assert_eq!(t.selected, [0]);
+        assert_eq!(t.game.players[0].open[0], c(5, 0));
+    }
+
+    #[test]
+    fn equal_ranks_are_offered_as_a_stack() {
+        let mut t = setup_table(vec![c(3, 0), c(6, 3), c(7, 3)]);
+        let at = open(&t, 1);
+        tap(&mut t, at, 51.);
+        assert_eq!(offers(&t).iter().filter(|&&offer| offer == "Stack").count(), 1);
+        let from = hand(&t, 1);
+        tap(&mut t, from, 52.);
+        assert_eq!(t.game.players[0].open[1..3], [c(6, 1), c(6, 3)]);
+    }
 }

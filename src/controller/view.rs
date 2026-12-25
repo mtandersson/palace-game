@@ -51,6 +51,8 @@ pub(crate) struct CardView {
     pub emphasized: bool,
     pub marked: bool,
     pub marker: Option<Marker>,
+    /// What a tap here does with the card chosen before it.
+    pub offer: Option<&'static str>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -296,11 +298,12 @@ impl Table {
                     let portrait = layout::portrait().is_some();
                     if settled {
                         // Without a pointer, show where a raised card may go.
-                        let raised = t.selected.first().filter(|_| t.tap_lifts && t.game.setup && unlocked && !dragging);
-                        let offered = zone == Zone::Open && raised.is_some_and(|&hand| t.allows_hand_drop(hand, who, i));
-                        let matching =
-                            offered && raised.is_some_and(|&hand| face.map(|c| c.rank) == Some(t.game.players[0].hand[hand].rank));
-                        let target = offered || (zone == Zone::Open && drag.is_some_and(|g| g.allows(t, who, i)));
+                        let offer = (t.tap_lifts && t.game.setup && unlocked && !dragging && !is_hidden)
+                            .then(|| t.setup_offer(who, zone, i))
+                            .flatten();
+                        let matching = offer == Some("Stack");
+                        let picked = who == 0 && zone == Zone::Open && t.picked_open() == Some(i);
+                        let target = offer.is_some() || (zone == Zone::Open && drag.is_some_and(|g| g.allows(t, who, i)));
                         let highlighted = selectable && (over || (hovered.is_none() && focused));
                         let marker = if selectable && !selected && !highlighted {
                             Some(Marker::Available)
@@ -314,8 +317,9 @@ impl Table {
                             face,
                             highlight: target || highlighted,
                             emphasized: target || selectable || who != 0 || (portrait && zone != current_zone),
-                            marked: selected || matching || (target && over),
+                            marked: selected || matching || picked || (target && over),
                             marker: marker.filter(|_| !portrait),
+                            offer: offer.filter(|_| portrait),
                         });
                     } else {
                         flights.push(MovingCard { at: a, face, width, emphasized: face.is_some(), marked: false });
@@ -445,7 +449,7 @@ impl Table {
         } else if t.flight.as_ref().is_some_and(|f| f.is_revealing(now)) {
             "Revealing a card…"
         } else {
-            t.message.as_str()
+            layout::portrait().and_then(|_| t.setup_prompt()).unwrap_or(t.message.as_str())
         };
         let hint = if dragging {
             "Release over a highlighted target   ·   Esc or right-click to cancel"

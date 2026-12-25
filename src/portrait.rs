@@ -56,6 +56,14 @@ fn outline(fonts: &Fonts, r: Rect, label: &str, behind: Color, ink: Color) {
     fonts.bold.label(label, 16).fit(r.w - 16.).center(r.x + r.w / 2., r.y + r.h / 2. + 6., ink);
 }
 
+/// Names what a tap on the card does.
+fn tag(fonts: &Fonts, card: Rect, text: &str) {
+    let label = fonts.bold.label(text, 13).fit(card.w - 8.);
+    let r = Rect::new(card.x + 2., card.y + card.h / 2. - 11., card.w - 4., 22.);
+    rounded(r, 11., if text == "Stack" { GOLD } else { MINT });
+    label.center(r.x + r.w / 2., r.y + 16., INK);
+}
+
 fn who(fonts: &Fonts, p: Portrait, name: &str, count: usize, y: f32, active: bool) {
     let color = if active { GOLD } else { IVORY };
     let hand = format!("{count} in hand");
@@ -97,6 +105,9 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, p: Portrait, t: &Frame<'_>)
         card(deck, c.at, c.face, c.emphasized, c.marked, CW);
         if c.face.is_some() && !c.emphasized && !c.marked {
             shade(box_rect(c.at));
+        }
+        if let Some(offer) = c.offer {
+            tag(fonts, box_rect(c.at), offer);
         }
     }
     draw_middle(fonts, deck, t);
@@ -291,7 +302,7 @@ fn draw_rules(fonts: &Fonts, p: Portrait, house: bool) {
         ]
     } else {
         &[
-            "Before the start, swap your own cards first. Stacking a match on either side ends swaps.",
+            "Before the start, tap a hand card and then one of your table cards to swap them. Equal ranks stack instead, on either side, and end the swaps.",
             "With no legal move, draw blind or take the pile.",
         ]
     };

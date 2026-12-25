@@ -138,6 +138,7 @@ impl Table {
         self.grab = None;
         self.play_grab = None;
         self.sheet = None;
+        self.picked_open = None;
     }
 
     pub(super) fn new_game_input(&mut self, keys: &Input, now: f64) {
