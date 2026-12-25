@@ -44,8 +44,11 @@ run **Palace Web** manually on `main`.
 Hold the phone upright for a table made for touch. Tap a card to raise it, tap
 more cards of the same rank to add them, then press the Play button. You can
 also flick the cards up. Tap the pile to see the latest move. With card
-counting on it also shows the ranks you have not seen. The menu holds rules,
-autoplay, card counting, offline storage and new games.
+counting on it also shows the ranks you have not seen and those that have been
+cleared. Tap the stock, the computer's hand or its table cards for the odds that
+a mouse shows by hovering. When you may draw blind, the chance to play the card
+stands under the stock, and a tap shows the odds before you draw. The menu holds
+rules, autoplay, card counting, offline storage and new games.
 
 To install Palace on an iPhone or iPad, open it in Safari and choose **Share**,
 then **Add to Home Screen**. It then opens full screen, without browser bars.

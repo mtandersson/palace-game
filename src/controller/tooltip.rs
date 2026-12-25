@@ -109,14 +109,22 @@ fn estimate_tooltip_ranks(odds: &[CardOdds]) -> Option<[f64; Rank::COUNT]> {
     ((ranks.iter().sum::<f64>() - 1.).abs() < 1e-9).then_some(ranks)
 }
 
-fn stock_heading(outcomes: Option<[bool; Rank::COUNT]>, ranks: &[f64; Rank::COUNT]) -> Option<String> {
+fn playable_share(outcomes: Option<[bool; Rank::COUNT]>, ranks: &[f64; Rank::COUNT]) -> Option<f64> {
     let playable = outcomes?;
     // Empty odds mean the estimate is unavailable, not a 0% chance.
     if !ranks.iter().any(|&p| p > 0.) {
         return None;
     }
-    let chance: f64 = ranks.iter().zip(playable).filter_map(|(&p, accepted)| accepted.then_some(p)).sum();
-    Some(format!("Chance to play this draw: {:.1}%", chance * 100.))
+    Some(ranks.iter().zip(playable).filter_map(|(&p, accepted)| accepted.then_some(p)).sum())
+}
+
+fn stock_heading(outcomes: Option<[bool; Rank::COUNT]>, ranks: &[f64; Rank::COUNT]) -> Option<String> {
+    playable_share(outcomes, ranks).map(|chance| format!("Chance to play this draw: {:.1}%", chance * 100.))
+}
+
+/// The chance that a legal blind draw from the stock can be played.
+pub(super) fn draw_chance(k: &CardKnowledge, outcomes: Option<[bool; Rank::COUNT]>) -> Option<f64> {
+    playable_share(outcomes, &estimate_tooltip_ranks(&k.odds(Concealed::Stock))?)
 }
 
 impl Tooltip {

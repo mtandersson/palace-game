@@ -1,11 +1,12 @@
 //! Portrait bottom sheets. They replace the wide layout's header buttons and
 //! the details that a mouse finds by hovering.
 use super::input::{Controls, Input};
-use super::tooltip::{count_tooltip_ranks, pile_groups, play_summary};
-use super::view::SheetView;
+use super::tooltip::{count_tooltip_ranks, pile_groups, play_summary, CountHover, Tooltip};
+use super::view::{PileCounts, SheetView};
 use super::{layout, Table};
 use crate::box_rect;
-use palace::counting::CardKnowledge;
+use macroquad::prelude::Vec2;
+use palace::counting::{CardKnowledge, Concealed};
 use palace::Zone;
 
 /// The portrait play button once the game is over.
@@ -15,6 +16,8 @@ pub(crate) const NEW_GAME: &str = "New game";
 pub(crate) enum Sheet {
     Menu,
     Pile,
+    /// What card counting tells about cards that nobody has turned over.
+    Odds(Concealed),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,8 +61,8 @@ impl Table {
             }
             if p.menu().contains(m) {
                 self.sheet = Some(Sheet::Menu);
-            } else if box_rect(layout::pile()).contains(m) && !self.in_motion(now) && !self.game.pile.is_empty() {
-                self.sheet = Some(Sheet::Pile);
+            } else if let Some(sheet) = self.details_at(m, now) {
+                self.sheet = Some(sheet);
             } else {
                 return false;
             }
@@ -68,8 +71,12 @@ impl Table {
             return true;
         };
         self.advance_motion(now);
-        if keys.cancel || (keys.click && sheet == Sheet::Pile) {
+        if keys.cancel || (keys.click && sheet != Sheet::Menu) {
             self.sheet = None;
+            if !keys.cancel && sheet == Sheet::Odds(Concealed::Stock) && self.can_gamble() && p.primary(true).contains(m) {
+                self.selected.clear();
+                self.play(None, now);
+            }
         } else if keys.click {
             let rows = self.menu_rows();
             let rects = p.sheet_rows(rows.len());
@@ -95,6 +102,39 @@ impl Table {
         true
     }
 
+    /// The sheet with the details that hovering at this point shows elsewhere.
+    fn details_at(&self, m: Vec2, now: f64) -> Option<Sheet> {
+        if self.in_motion(now) {
+            return None;
+        }
+        let knowledge = if self.counting { self.game.card_knowledge(0) } else { None };
+        if box_rect(layout::pile()).contains(m) {
+            let cleared = knowledge.is_some_and(|k| !k.cleared.is_empty());
+            return (!self.game.pile.is_empty() || cleared).then_some(Sheet::Pile);
+        }
+        // Before the start, taps on these cards arrange the table.
+        let knowledge = knowledge.filter(|_| !self.game.setup && !self.game.is_finished())?;
+        let on = |row: Vec<Vec2>| row.into_iter().any(|at| box_rect(at).contains(m));
+        let on_table = |who| on(self.zone_row(who, Zone::Hidden)) || on(self.zone_row(who, Zone::Open));
+        let zone = if box_rect(layout::stock()).contains(m) {
+            Concealed::Stock
+        } else if on(self.hand_row(1)) {
+            Concealed::OpponentHand
+        } else if knowledge.hidden_count[1] > 0 && on_table(1) {
+            Concealed::Board
+        } else if knowledge.hidden_count[1] == 0
+            && (self.game.turn != 0 || self.game.zone() == Zone::Hand)
+            && on(self.zone_row(0, Zone::Hidden))
+        {
+            // A tap on your own card must stay a play when it can be one.
+            Concealed::Board
+        } else {
+            return None;
+        };
+        let known = zone == Concealed::OpponentHand && !knowledge.known_opponent_hand.is_empty();
+        (known || !knowledge.odds(zone).is_empty()).then_some(Sheet::Odds(zone))
+    }
+
     pub(super) fn sheet_view(&self, knowledge: Option<&CardKnowledge>) -> Option<SheetView> {
         Some(match self.sheet? {
             Sheet::Menu => SheetView::Menu { rows: self.menu_rows() },
@@ -103,8 +143,20 @@ impl Table {
                 if !self.counting {
                     groups.truncate(1);
                 }
-                let counts = knowledge.map(|k| (count_tooltip_ranks(&k.unknown), k.known_opponent_hand.clone()));
+                let counts = knowledge.map(|k| PileCounts {
+                    unseen: count_tooltip_ranks(&k.unknown),
+                    cleared: count_tooltip_ranks(&k.cleared),
+                    known_hand: k.known_opponent_hand.clone(),
+                });
                 SheetView::Pile { groups, counts }
+            }
+            Sheet::Odds(zone) => {
+                let k = knowledge?;
+                SheetView::Odds {
+                    odds: Tooltip::project(CountHover::Unknown(zone), k, self.game.gamble_outcomes(0)),
+                    known_hand: if zone == Concealed::OpponentHand { k.known_opponent_hand.clone() } else { Vec::new() },
+                    draw: zone == Concealed::Stock && self.can_gamble(),
+                }
             }
         })
     }
@@ -254,6 +306,84 @@ mod tests {
         assert!(t.counting && t.sheet == Some(Sheet::Menu));
         tap(&mut t, p.primary(false).center(), 32.);
         assert!(t.new_game.is_some() && t.sheet.is_none());
+    }
+
+    #[test]
+    fn counting_shows_the_odds_that_hovering_shows() {
+        let mut t = table(RuleSet::Standard);
+        t.game = palace::Game::with_rules(7, RuleSet::Standard, palace::DealSize::STANDARD);
+        t.game.setup = false;
+        t.game.turn = 0; // anything can lead, so a blind draw is not allowed
+        t.fit_layout(SCREEN, true);
+        let places = [
+            (Concealed::Stock, layout::stock() + vec2(20., 20.)),
+            (Concealed::OpponentHand, t.hand_row(1)[0] + vec2(4., 20.)),
+            (Concealed::Board, t.zone_row(1, Zone::Open)[0] + vec2(20., 30.)),
+            (Concealed::Board, t.zone_row(1, Zone::Open)[2] + vec2(20., 30.)),
+        ];
+        for (zone, at) in places {
+            t.counting = false;
+            tap(&mut t, at, 1.);
+            assert_eq!(t.sheet, None, "the odds belong to card counting");
+            t.counting = true;
+            tap(&mut t, at, 1.);
+            let Some(SheetView::Odds { odds: Some(odds), draw: false, .. }) = t.frame(Vec2::ZERO, 1.1).sheet else {
+                panic!("no odds for {zone:?}");
+            };
+            let knowledge = t.game.card_knowledge(0).unwrap();
+            assert_eq!(Some(odds), Tooltip::project(CountHover::Unknown(zone), &knowledge, None));
+            tap(&mut t, vec2(20., 300.), 1.);
+            assert_eq!(t.sheet, None);
+        }
+        // Your own face-down cards tell the same once theirs are gone.
+        let own = t.zone_row(0, Zone::Hidden)[0] + vec2(20., 3.);
+        tap(&mut t, own, 1.);
+        assert_eq!(t.sheet, None);
+        let gone = std::mem::take(&mut t.game.players[1].hidden);
+        t.game.stock.extend(gone);
+        tap(&mut t, own, 1.);
+        assert_eq!(t.sheet, Some(Sheet::Odds(Concealed::Board)));
+    }
+
+    #[test]
+    fn counting_shows_the_chance_before_a_blind_draw() {
+        for draws in [false, true] {
+            let mut t = table(RuleSet::House);
+            t.game = palace::Game::with_rules(7, RuleSet::House, palace::DealSize::STANDARD);
+            t.game.setup = false;
+            t.game.turn = 0;
+            t.game.pile.push(t.game.stock.pop().unwrap());
+            t.counting = true;
+            t.fit_layout(SCREEN, true);
+            assert!(t.can_gamble());
+            let stock = t.game.stock.len();
+            let frame = t.frame(Vec2::ZERO, 1.);
+            assert!(frame.draw_chance.is_some_and(|chance| chance > 0. && chance < 1.));
+            tap(&mut t, layout::stock() + vec2(20., 20.), 1.);
+            assert!(matches!(t.frame(Vec2::ZERO, 1.1).sheet, Some(SheetView::Odds { draw: true, .. })));
+            assert_eq!(t.game.stock.len(), stock);
+            let p = layout::portrait().unwrap();
+            tap(&mut t, if draws { p.primary(true) } else { p.secondary() }.center(), 2.);
+            assert_eq!(t.sheet, None);
+            assert_eq!(t.game.stock.len() < stock, draws);
+        }
+    }
+
+    #[test]
+    fn counting_keeps_cleared_cards_in_reach_of_an_empty_pile() {
+        let mut t = table(RuleSet::Standard);
+        t.game.players[0].hand[0] = c(10, 3);
+        assert!(t.game.play(&[0]) && t.game.pile.is_empty());
+        let pile = layout::pile() + vec2(20., 20.);
+        tap(&mut t, pile, 1.);
+        assert_eq!(t.sheet, None);
+        t.counting = true;
+        tap(&mut t, pile, 2.);
+        let Some(SheetView::Pile { groups, counts: Some(counts) }) = t.frame(Vec2::ZERO, 2.1).sheet else {
+            panic!("no counts");
+        };
+        assert!(groups.is_empty());
+        assert_eq!(counts.cleared[Rank::Four.index()], 1);
     }
 
     #[test]

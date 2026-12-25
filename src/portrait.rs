@@ -1,10 +1,10 @@
 //! Paint pass for phones held upright. It draws the same frame as render.rs.
 use crate::controller::new_game::{size_rect, slots};
 use crate::controller::sheet::{MenuRow, NEW_GAME};
-use crate::controller::view::{Frame, PileGroup, SheetView};
+use crate::controller::view::{Frame, PileCounts, PileGroup, Ranks, SheetView, Tooltip};
 use crate::controller::NewGame;
 use crate::layout::{self, Portrait, PW};
-use crate::render::{card, draw_outcome, draw_pile, draw_sweep, half_card, opponent_detail, placeholder, rounded};
+use crate::render::{card, draw_outcome, draw_pile, draw_sweep, half_card, opponent_detail, percent, placeholder, rounded};
 use crate::typography::Face;
 use crate::{box_rect, Deck, Fonts, BELT, CW, FELT, GOLD, INK, IVORY, LINE, MINT, PAPER_DIM};
 use macroquad::prelude::*;
@@ -144,6 +144,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, p: Portrait, t: &Frame<'_>)
     match &t.sheet {
         Some(SheetView::Menu { rows }) => draw_menu(fonts, p, rows),
         Some(SheetView::Pile { groups, counts }) => draw_pile_sheet(fonts, deck, p, groups, counts.as_ref()),
+        Some(SheetView::Odds { odds, known_hand, draw }) => draw_odds_sheet(fonts, deck, p, odds.as_ref(), known_hand, *draw),
         None if t.help => draw_rules(fonts, p, t.house),
         None => {}
     }
@@ -195,7 +196,8 @@ fn draw_middle(fonts: &Fonts, deck: &Deck, t: &Frame<'_>) {
         None => placeholder(pile),
     }
     let count = t.pickup.map_or(count, |(_, count, _)| count);
-    for (at, label) in [(stock, format!("Stock {}", t.stock)), (pile, format!("Pile {count}"))] {
+    let chance = t.draw_chance.map_or(String::new(), |chance| format!(" · {:.0}%", chance * 100.));
+    for (at, label) in [(stock, format!("Stock {}{chance}", t.stock)), (pile, format!("Pile {count}"))] {
         let r = box_rect(at);
         fonts.regular.label(&label, 14).center(r.x + r.w / 2., r.y + r.h + 17., MINT);
     }
@@ -213,7 +215,7 @@ fn draw_menu(fonts: &Fonts, p: Portrait, rows: &[(MenuRow, Option<bool>)]) {
     for (&(row, on), r) in rows.iter().zip(rects) {
         let (title, detail) = match row {
             MenuRow::Autoplay => ("Autoplay", "Plays your only legal move"),
-            MenuRow::Counting => ("Card counting", "Tap the pile to see what is left"),
+            MenuRow::Counting => ("Card counting", "Tap the pile, stock or their cards for odds"),
             MenuRow::Rules => ("Rules", "How to play"),
             MenuRow::Storage => ("Offline play", "Saved files and endgame tables"),
         };
@@ -237,10 +239,9 @@ fn cards_in_line(deck: &Deck, cards: &[Card], x: f32, y: f32) {
     }
 }
 
-fn draw_pile_sheet(fonts: &Fonts, deck: &Deck, p: Portrait, groups: &[PileGroup], counts: Option<&([usize; Rank::COUNT], Vec<Card>)>) {
+fn draw_pile_sheet(fonts: &Fonts, deck: &Deck, p: Portrait, groups: &[PileGroup], counts: Option<&PileCounts>) {
     const ROW: f32 = 44.;
-    const GRID: f32 = 136.;
-    let known = counts.map(|(_, known)| known.as_slice()).unwrap_or_default();
+    let known = counts.map(|c| c.known_hand.as_slice()).unwrap_or_default();
     let below = if counts.is_some() { GRID } else { 0. } + if known.is_empty() { 0. } else { ROW + 6. };
     let back = p.primary(false);
     let fits = (((back.y - below - 110.) / ROW) as usize).clamp(1, 6);
@@ -249,7 +250,11 @@ fn draw_pile_sheet(fonts: &Fonts, deck: &Deck, p: Portrait, groups: &[PileGroup]
     let lines = shown.len() + usize::from(!earlier.is_empty());
     let top = back.y - 14. - below - lines as f32 * ROW - 46.;
     panel(p, top);
-    let title = if counts.is_some() { "Pile, latest first" } else { "Latest move" };
+    let title = match (counts, groups) {
+        (None, _) => "Latest move",
+        (_, []) => "The pile is empty",
+        _ => "Pile, latest first",
+    };
     fonts.bold.label(title, 20).draw(20., top + 32., IVORY);
     let mut y = top + 46.;
     for group in shown {
@@ -270,20 +275,55 @@ fn draw_pile_sheet(fonts: &Fonts, deck: &Deck, p: Portrait, groups: &[PileGroup]
         cards_in_line(deck, known, 118., y + 3.);
         y += ROW + 6.;
     }
-    if let Some((unseen, _)) = counts {
-        fonts.bold.label("Not seen yet", 16).draw(20., y + 20., IVORY);
-        let w = (PW - 40. - 6. * 6.) / 7.;
-        for rank in Rank::ALL {
-            let i = rank.index();
-            let r = Rect::new(20. + (i % 7) as f32 * (w + 6.), y + 30. + (i / 7) as f32 * 50., w, 45.);
-            rounded(r, 8., FELT);
-            let n = unseen[i];
-            let color = if n == 0 { MINT } else { IVORY };
-            fonts.bold.label(rank.label(), 16).center(r.x + w / 2., r.y + 19., color);
-            fonts.regular.label(&n.to_string(), 14).center(r.x + w / 2., r.y + 37., MINT);
-        }
+    if let Some(PileCounts { unseen, cleared, .. }) = counts {
+        let any_cleared = cleared.iter().any(|&n| n > 0);
+        fonts.bold.label(if any_cleared { "Not seen yet / cleared" } else { "Not seen yet" }, 16).draw(20., y + 20., IVORY);
+        rank_grid(fonts, y + 30., |i| {
+            let text = if any_cleared { format!("{} / {}", unseen[i], cleared[i]) } else { unseen[i].to_string() };
+            (text, unseen[i] > 0)
+        });
     }
     outline(fonts, back, "Back to game", BELT, IVORY);
+}
+
+/// Height of a rank grid with its heading.
+const GRID: f32 = 136.;
+
+/// One box per rank with a value, dimmed for ranks that cannot turn up.
+fn rank_grid(fonts: &Fonts, top: f32, value: impl Fn(usize) -> (String, bool)) {
+    let w = (PW - 40. - 6. * 6.) / 7.;
+    for rank in Rank::ALL {
+        let i = rank.index();
+        let r = Rect::new(20. + (i % 7) as f32 * (w + 6.), top + (i / 7) as f32 * 50., w, 45.);
+        rounded(r, 8., FELT);
+        let (text, possible) = value(i);
+        fonts.bold.label(rank.label(), 16).center(r.x + w / 2., r.y + 19., if possible { IVORY } else { MINT });
+        fonts.regular.label(&text, 14).fit(w - 4.).center(r.x + w / 2., r.y + 37., MINT);
+    }
+}
+
+fn draw_odds_sheet(fonts: &Fonts, deck: &Deck, p: Portrait, odds: Option<&Tooltip>, known: &[Card], draw: bool) {
+    let known_row = if known.is_empty() { 0. } else { 80. };
+    let grid = if odds.is_some() { GRID + 26. } else { 0. };
+    let top = p.primary(draw).y - 14. - known_row - grid;
+    panel(p, top);
+    let mut y = top;
+    if !known.is_empty() {
+        fonts.bold.label("Known in their hand", 20).draw(20., y + 32., GOLD);
+        cards_in_line(deck, known, 20., y + 43.);
+        y += known_row;
+    }
+    if let Some(Tooltip { heading, explanation, ranks: Ranks::Chances(chances) }) = odds {
+        fonts.bold.label(heading, 20).fit(PW - 40.).draw(20., y + 32., GOLD);
+        fonts.regular.label(explanation, 14).draw(20., y + 51., MINT);
+        rank_grid(fonts, y + 62., |i| (percent(chances[i]), chances[i] > 0.));
+    }
+    if draw {
+        button(fonts, p.primary(true), "Draw blind", GOLD, INK);
+        outline(fonts, p.secondary(), "Back", BELT, IVORY);
+    } else {
+        outline(fonts, p.primary(false), "Back to game", BELT, IVORY);
+    }
 }
 
 fn draw_rules(fonts: &Fonts, p: Portrait, house: bool) {
