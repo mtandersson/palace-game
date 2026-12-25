@@ -358,7 +358,7 @@ impl Table {
 
     fn board_row(&self, who: usize, hidden: bool) -> Vec<Vec2> {
         let player = &self.game.players[who];
-        let b = layout::board();
+        let b = layout::board(who);
         let y = if hidden { b.hidden[who] } else { b.open[who] };
         if self.game.setup && self.game.rules() == RuleSet::House && who == 0 {
             let extras = (0..player.open.len()).filter(|&i| self.game.is_setup_extra(i)).count();

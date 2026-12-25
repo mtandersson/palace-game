@@ -23,7 +23,7 @@ pub(super) fn end(trace: &HardSetupTrace) -> f64 {
 fn slots(state: &HardSetupState) -> Vec<Vec2> {
     let bases = state.extra.iter().filter(|&&b| !b).count();
     let extras = state.open.len() - bases;
-    let b = layout::board();
+    let b = layout::board(1);
     if extras == 0 {
         return layout::row(b.card, bases, b.center, b.open[1], b.width, b.step);
     }
