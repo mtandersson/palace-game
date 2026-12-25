@@ -323,4 +323,27 @@ mod tests {
             assert!(t.game.is_finished() || t.game.is_draw(), "{rules:?} {size:?}");
         }
     }
+
+    #[test]
+    fn the_opponents_hand_shows_backs_and_only_counted_faces() {
+        let mut t = table(RuleSet::Standard);
+        t.game.stock.clear();
+        t.game.players[1].hand = vec![c(9, 0), c(11, 1)];
+        t.game.pile = vec![c(4, 2), c(5, 2)];
+        let theirs = |t: &Table| {
+            let y = layout::hand_row(1, 1)[0].y;
+            t.frame(Vec2::ZERO, 50.).cards.iter().filter(|card| card.at.y == y).map(|card| card.face).collect::<Vec<_>>()
+        };
+        assert_eq!(theirs(&t), [None, None]);
+        t.game.turn = 1;
+        t.game.players[1].hand = vec![c(3, 0), c(3, 1)];
+        assert!(t.game.pickup());
+        t.game.turn = 0;
+        t.fit_layout(SCREEN, true);
+        assert_eq!(theirs(&t), [None; 4]);
+        t.counting = true;
+        let faces = theirs(&t);
+        assert_eq!(faces.iter().flatten().count(), 2);
+        assert!(faces.contains(&Some(c(4, 2))) && faces.contains(&Some(c(5, 2))));
+    }
 }

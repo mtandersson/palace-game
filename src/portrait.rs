@@ -59,7 +59,11 @@ fn outline(fonts: &Fonts, r: Rect, label: &str, behind: Color, ink: Color) {
 fn who(fonts: &Fonts, p: Portrait, name: &str, count: usize, y: f32, active: bool) {
     let color = if active { GOLD } else { IVORY };
     let hand = format!("{count} in hand");
-    if p.full_rows {
+    if p.full_rows && y == p.opponent {
+        // Beside their hand, which fills the space above the row.
+        fonts.bold.label(name, 16).draw(16., y - 22., color);
+        fonts.regular.label(&hand, 14).draw(16., y - 5., MINT);
+    } else if p.full_rows {
         fonts.bold.label(name, 16).draw(16., y - 7., color);
         fonts.regular.label(&hand, 14).right(PW - 16., y - 7., MINT);
     } else {

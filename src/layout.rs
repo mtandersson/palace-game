@@ -31,6 +31,8 @@ pub struct Portrait {
     pub k: f32,
     /// Rows of five or more cards use the full width below their label.
     pub full_rows: bool,
+    /// The opponent's hand, partly behind their table cards.
+    pub opponent_hand: f32,
     pub opponent: f32,
     pub text: f32,
     pub middle: f32,
@@ -41,24 +43,26 @@ pub struct Portrait {
 
 impl Portrait {
     fn new(h: f32, cards_per_row: usize, hand_cards: usize) -> Self {
-        // Heights at full size: two table rows, status text, stock and pile, hand.
-        const ROW: f32 = 93.;
+        // Heights at full size: the visible part of the opponent's hand, two table rows, status text, stock and pile, hand.
+        const PEEK: f32 = 44.;
+        const ROW: f32 = 85. + BACKS;
         const TEXT: f32 = 72.;
         const MIDDLE: f32 = 131.;
         const COUNTS: f32 = 22.;
         const HAND: f32 = 168.;
         let full_rows = cards_per_row > 4;
         let label = if full_rows { 22. } else { 0. };
-        let room = h - HEADER - BAR - BOTTOM - 6. - 2. * label - TEXT - COUNTS;
-        let units = 2. * ROW + MIDDLE + HAND;
+        let room = h - HEADER - BAR - BOTTOM - 6. - label - TEXT - COUNTS;
+        let units = PEEK + 2. * ROW + MIDDLE + HAND;
         let k = (room / units).min(1.);
         let gap = (room - units * k) / 5.;
-        let opponent = HEADER + gap + label;
+        let opponent_hand = HEADER + gap;
+        let opponent = opponent_hand + PEEK * k;
         let text = opponent + ROW * k + gap;
         let middle = text + TEXT;
         let own = middle + MIDDLE * k + COUNTS + gap + label;
         let hand_area = own + ROW * k + gap;
-        Self { h, k, full_rows, opponent, text, middle, own, hand_area, hand_cards }
+        Self { h, k, full_rows, opponent_hand, opponent, text, middle, own, hand_area, hand_cards }
     }
 
     fn hand_rows(count: usize) -> usize {
@@ -96,6 +100,10 @@ impl Portrait {
             .collect()
     }
 
+    fn opponent_card(&self) -> f32 {
+        46. * self.k
+    }
+
     fn table_width(&self) -> f32 {
         CW * self.k
     }
@@ -107,14 +115,16 @@ impl Portrait {
     fn scale_at(&self, y: f32) -> f32 {
         let table = self.table_width() / CW;
         let stops = [
-            (self.opponent + 8. * self.k, table),
+            (self.opponent_hand, self.opponent_card() / CW),
+            (self.opponent, table),
+            (self.opponent + BACKS * self.k, table),
             (self.middle, self.middle_width() / CW),
             (self.own, table),
-            (self.own + 8. * self.k, table),
+            (self.own + BACKS * self.k, table),
             (self.hand_top(self.hand_cards) - LIFT, self.hand_width(self.hand_cards) / CW),
         ];
         if y <= stops[0].0 {
-            return table;
+            return stops[0].1;
         }
         for pair in stops.windows(2) {
             let ((y0, a), (y1, b)) = (pair[0], pair[1]);
@@ -122,7 +132,7 @@ impl Portrait {
                 return a + (b - a) * (y - y0) / (y1 - y0).max(1.);
             }
         }
-        stops[4].1
+        stops[6].1
     }
 
     pub fn menu(&self) -> Rect {
@@ -149,6 +159,8 @@ impl Portrait {
 
 /// How far a selected card is raised.
 const LIFT: f32 = 14.;
+/// How much of the face-down cards shows above the face-up ones.
+const BACKS: f32 = 13.;
 
 /// Choose the layout for the current screen, and the part of the table to show.
 pub fn update(screen: Vec2, allow_portrait: bool, cards_per_row: usize, hand_cards: usize) -> Rect {
@@ -223,7 +235,7 @@ pub fn board() -> Board {
         step: card + 8.,
         extra: 20. * p.k,
         card,
-        open: [p.own + 8. * p.k, p.opponent + 8. * p.k],
+        open: [p.own + BACKS * p.k, p.opponent + BACKS * p.k],
         hidden: [p.own, p.opponent],
     }
 }
@@ -235,22 +247,31 @@ pub fn row(card: f32, len: usize, center: f32, y: f32, max_width: f32, normal_st
     (0..len).map(|i| vec2(left + i as f32 * step, y)).collect()
 }
 
-/// Hand positions from left to right, top to bottom. Portrait only counts the
-/// opponent's cards, so theirs arrive and leave past the top edge.
+/// Hand positions from left to right, top to bottom.
 pub fn hand_row(who: usize, len: usize) -> Vec<Vec2> {
     match portrait() {
         Some(p) if who == 0 => p.hand_row(len),
-        Some(_) => vec![vec2(24., -100.); len],
+        Some(p) => {
+            let card = p.opponent_card();
+            row(card, len, 247., p.opponent_hand, 254., card + 6.)
+        }
         None => row(CW, len, 500., if who == 0 { 552. } else { 107. }, 718., 74.),
     }
 }
 
 /// An anonymous spot beside the opponent's hand.
 pub fn dock() -> Vec2 {
+    portrait().map_or(vec2(746., 107.), |p| vec2(PW - 4. - p.opponent_card(), p.opponent_hand))
+}
+
+/// The same kind of spot, right after the last card of the opponent's hand.
+pub fn after_hand(last: Option<Vec2>) -> Vec2 {
+    let last = last.unwrap_or_else(|| hand_row(1, 1)[0] + vec2(CW + 9., 0.));
     if portrait().is_some() {
-        vec2(24., -100.)
+        let next = vec2(last.x + CW * scale_at(last.y) + 9., last.y);
+        next.min(dock())
     } else {
-        vec2(746., 107.)
+        last + vec2(CW + 17., 0.)
     }
 }
 
@@ -343,6 +364,12 @@ mod tests {
                     let b = board();
                     let bottom = |y: f32| card_rect(vec2(0., y)).y + card_rect(vec2(0., y)).h;
                     assert!(bottom(b.open[1]) < p.text);
+                    let theirs = hand_row(1, cards);
+                    assert!(theirs[0].y >= HEADER);
+                    // Enough of each card shows to read a known one's rank.
+                    assert!(b.hidden[1] - theirs[0].y >= 25.);
+                    theirs.into_iter().for_each(|at| inside(card_rect(at), p.text));
+                    inside(card_rect(dock()), p.text);
                     assert!(p.middle - p.text > 55.);
                     assert!(bottom(p.middle) + 18. <= b.hidden[0]);
                     let hand = hand_row(0, cards);
