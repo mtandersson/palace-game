@@ -1,7 +1,14 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#163d34" media="(max-aspect-ratio: 4/5)">
 <meta name="theme-color" content="#10372e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Palace">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>Palace</title>
 <link rel="icon" href="./icon.png">
@@ -16,11 +23,41 @@ section { padding:12px 16px; display:flex; gap:12px; align-items:center; flex-wr
 section span { color:#bce1cf; margin-left:auto; }
 button { background:#bce1cf; color:#10372e; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; }
 #offline { position:fixed; bottom:0; left:12px; font-size:13px; line-height:32px; color:#bce1cf; }
+#done { display:none; }
+html, body { height:100%; overflow:hidden; overscroll-behavior:none; }
+body { box-sizing:border-box; -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100%;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+canvas { touch-action:none; width:100%; -webkit-tap-highlight-color:transparent;
+    height:calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+details { right:env(safe-area-inset-right); bottom:env(safe-area-inset-bottom); }
+#offline { left:calc(12px + env(safe-area-inset-left)); bottom:env(safe-area-inset-bottom); }
+/* Phones held upright. Matches PORTRAIT_ASPECT in src/layout.rs. The game's
+   own menu opens the storage panel, so the footer gives its space to the table. */
+@media (max-aspect-ratio: 4/5) {
+    body { background:#163d34; }
+    canvas { height:calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+    footer { display:none; }
+    .storage footer { display:block; position:fixed; inset:auto 0 0; background:#0b2924; border-radius:20px 20px 0 0;
+        padding:20px 16px calc(12px + env(safe-area-inset-bottom)); box-shadow:0 0 0 100vmax #05120fa8; }
+    details, #offline { position:static; font-size:16px; line-height:24px; background:none; }
+    #offline { font-weight:600; color:ivory; }
+    details[open] { box-shadow:none; }
+    summary { display:none; }
+    section { padding:12px 0; }
+    footer button { min-height:44px; font-size:16px; }
+    #done { display:block; width:100%; min-height:50px; margin-top:12px;
+        background:none; border:1px solid #456859; border-radius:12px; color:ivory; }
+}
 </style>
 <canvas id="glcanvas" tabindex="0" aria-label="Palace"></canvas>
 <p role="status">Loading Palace…</p>
+<footer>
 <span id="offline" aria-live="polite"></span>
 <details><summary>Endgame tables</summary><section>Automatic during play with advanced bots or card counting.</section><div id="tables"></div></details>
+<button id="done">Back to game</button>
+</footer>
 <script src="./gl.js"></script>
 <script src="./tables.js"></script>
 <script>
@@ -39,9 +76,18 @@ canvas.addEventListener("keydown", event => {
 miniquad_add_plugin({
     register_plugin(imports) {
         imports.env.palace_seconds = () => performance.now() / 1000;
+        imports.env.palace_storage = () => {
+            document.body.classList.add("storage");
+            document.querySelector("details").open = true;
+        };
         imports.env.palace_random = () => crypto.getRandomValues(new Uint32Array(1))[0];
     },
     on_init() { message.hidden = true; }
+});
+document.querySelector("#done").addEventListener("click", () => {
+    document.body.classList.remove("storage");
+    document.querySelector("details").open = false;
+    canvas.focus();
 });
 // Macroquad logs fetch and compilation failures without rejecting load().
 setTimeout(() => { if (!message.hidden) failed(); }, 30000);

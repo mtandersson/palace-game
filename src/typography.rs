@@ -35,7 +35,7 @@ impl Face {
     }
 
     pub fn label<'a>(&'a self, s: &'a str, size: u16) -> Label<'a> {
-        let zoom = (screen_width() / super::W).min(screen_height() / super::H);
+        let zoom = crate::layout::zoom(vec2(screen_width(), screen_height()));
         let (font_size, font_scale) = raster(size, zoom, screen_dpi_scale());
         let width = measure_text(s, Some(&self.0), font_size, font_scale).width;
         Label { s, width, params: TextParams { font: Some(&self.0), font_size, font_scale, ..Default::default() } }
@@ -49,6 +49,10 @@ pub struct Label<'a> {
 }
 
 impl Label<'_> {
+    pub fn width(&self) -> f32 {
+        self.width
+    }
+
     pub fn fit(mut self, max_width: f32) -> Self {
         if self.width > max_width && self.width > 0. {
             self.params.font_scale *= max_width / self.width;

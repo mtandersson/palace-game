@@ -1,7 +1,9 @@
 //! Thin native shell: poll once, update, snapshot, paint.
 mod controller;
 mod deck;
+mod layout;
 mod motion;
+mod portrait;
 mod render;
 mod typography;
 mod window_size;
@@ -81,7 +83,7 @@ fn window_icon() -> miniquad::conf::Icon {
 }
 
 fn box_rect(at: Vec2) -> Rect {
-    Rect::new(at.x, at.y, CW, CH)
+    layout::card_rect(at)
 }
 
 fn ease(t: f32) -> f32 {
@@ -111,16 +113,16 @@ async fn main() {
     let deck = Deck::load();
     let felt = motion::felt();
     let mut t = Table::at_launch(get_time(), false);
+    let mut touched_at = None;
     #[cfg(feature = "table-downloads")]
     let mut updates = [None, None];
     #[cfg(feature = "table-downloads")]
     let mut table_status = [None, None];
     loop {
         let now = get_time();
-        let aspect = screen_width().max(1.) / screen_height().max(1.);
-        let virtual_w = W.max(H * aspect);
-        let virtual_h = H.max(W / aspect);
-        let scene = Rect::new((W - virtual_w) / 2., (H - virtual_h) / 2., virtual_w, virtual_h);
+        // The desktop window keeps one table at every size. Browsers include phones.
+        let screen = vec2(screen_width(), screen_height());
+        let scene = t.fit_layout(screen, cfg!(target_arch = "wasm32"));
         let mut camera = Camera2D::from_display_rect(scene);
         // Keep screen-space y increasing downward with Macroquad's on-screen pass.
         // Use this same camera for rendering and pointer hit testing.
@@ -128,9 +130,18 @@ async fn main() {
         // screen_width/height and mouse_position are all logical units.
         // Scaling the pointer again by screen_dpi_scale() would offset hits.
         let (x, y) = mouse_position();
-        let m = camera.screen_to_world(vec2(x, y));
+        // A lifted finger leaves the simulated mouse behind. Keep it for the
+        // release frame, then park it so nothing stays hovered.
+        if !touches().is_empty() {
+            touched_at = Some((x, y));
+        } else if touched_at.is_some_and(|at| at != (x, y)) {
+            touched_at = None;
+        }
+        let parked = touched_at.is_some() && touches().is_empty();
+        let m = if parked { vec2(-1e5, -1e5) } else { camera.screen_to_world(vec2(x, y)) };
         let input = Input {
             pointer: m,
+            tap_lifts: touched_at.is_some() || layout::portrait().is_some(),
             click: is_mouse_button_pressed(MouseButton::Left),
             right_click: is_mouse_button_pressed(MouseButton::Right),
             down: is_mouse_button_down(MouseButton::Left),
@@ -146,10 +157,15 @@ async fn main() {
             mark: is_key_pressed(KeyCode::Space),
         };
         t.step(input, now);
+        // The hand may have changed, and its size decides the card sizes.
+        t.fit_layout(screen, cfg!(target_arch = "wasm32"));
         let frame = t.frame(m, now);
-        clear_background(BG);
+        clear_background(if layout::portrait().is_some() { FELT } else { BG });
         set_camera(&camera);
-        render::draw_table(&fonts, &deck, &felt, &frame);
+        match layout::portrait() {
+            Some(p) => portrait::draw_table(&fonts, &deck, p, &frame),
+            None => render::draw_table(&fonts, &deck, &felt, &frame),
+        }
         // Activate downloads only while playing a ruleset that needs a table.
         #[cfg(any(target_arch = "wasm32", feature = "table-downloads"))]
         if frame.new_game.is_none() && (frame.counting || frame.opponent != controller::Difficulty::Easy) {

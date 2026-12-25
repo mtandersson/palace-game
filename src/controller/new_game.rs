@@ -1,5 +1,6 @@
 //! Options for the next deal, never mutations of the deal underneath.
 use super::{seed, Input, Table};
+use crate::layout::{self, PW};
 use macroquad::prelude::Rect;
 use palace::{DealSize, RuleSet};
 
@@ -10,7 +11,39 @@ const OPPONENT_SLOTS: [Rect; 4] =
 pub(crate) const DEAL: Rect = Rect::new(616., 536., 168., 49.);
 pub(crate) const CANCEL: Rect = Rect::new(216., 536., 129., 49.);
 
+/// The menu's controls in the current layout.
+pub(crate) struct Slots {
+    pub standard: Rect,
+    pub house: Rect,
+    pub opponents: [Rect; 4],
+    pub deal: Rect,
+    pub cancel: Rect,
+}
+
+pub(crate) fn slots(house: bool, can_cancel: bool) -> Slots {
+    let Some(p) = layout::portrait() else {
+        return Slots { standard: PICK_STANDARD, house: PICK_HOUSE, opponents: OPPONENT_SLOTS, deal: DEAL, cancel: CANCEL };
+    };
+    let w = PW - 40.;
+    let deal = p.primary(false);
+    // Up to four opponents share the space above the buttons.
+    let top = if house { 262. } else { 180. };
+    let step = ((deal.y - 10. - top) / 4.).min(70.);
+    let cancel = if can_cancel { Rect::new(20., deal.y, 110., deal.h) } else { Rect::new(-PW, deal.y, 0., 0.) };
+    let left = if can_cancel { 140. } else { 20. };
+    Slots {
+        standard: Rect::new(20., 94., (w - 8.) / 2., 50.),
+        house: Rect::new(20. + (w + 8.) / 2., 94., (w - 8.) / 2., 50.),
+        opponents: [0., 1., 2., 3.].map(|i| Rect::new(20., top + i * step, w, step - 8.)),
+        deal: Rect::new(left, deal.y, PW - 20. - left, deal.h),
+        cancel,
+    }
+}
+
 pub(crate) fn size_rect(size: DealSize) -> Rect {
+    if layout::portrait().is_some() {
+        return Rect::new(20. + (size.get() - 1) as f32 * 44., 178., 41., 48.);
+    }
     Rect::new(394. + (size.get() - 1) as f32 * 46., 315., 41., 40.)
 }
 
@@ -79,7 +112,7 @@ impl NewGame {
                 Hard => self.advanced_available(),
                 Neural => self.neural_available(),
             })
-            .zip(OPPONENT_SLOTS)
+            .zip(slots(self.rules == RuleSet::House, self.can_cancel).opponents)
     }
 
     fn check_difficulty(&mut self) {
@@ -104,19 +137,21 @@ impl Table {
         // A gesture begun before opening the menu cannot continue beneath it.
         self.grab = None;
         self.play_grab = None;
+        self.sheet = None;
     }
 
     pub(super) fn new_game_input(&mut self, keys: &Input, now: f64) {
         let Some(mut config) = self.new_game else { return };
+        let slots = slots(config.rules == RuleSet::House, config.can_cancel);
         let clicked = |rect: Rect| keys.click && rect.contains(keys.pointer);
-        if config.can_cancel && (keys.cancel || clicked(CANCEL)) {
+        if config.can_cancel && (keys.cancel || clicked(slots.cancel)) {
             self.new_game = None;
             return;
         }
 
-        if clicked(PICK_STANDARD) {
+        if clicked(slots.standard) {
             config.rules = RuleSet::Standard;
-        } else if clicked(PICK_HOUSE) {
+        } else if clicked(slots.house) {
             config.rules = RuleSet::House;
         } else if let Some((level, _)) = config.opponent_buttons().find(|(_, rect)| clicked(*rect)) {
             config.difficulty = level;
@@ -127,7 +162,7 @@ impl Table {
         }
         config.check_difficulty();
 
-        if keys.confirm || clicked(DEAL) {
+        if keys.confirm || clicked(slots.deal) {
             let mut next =
                 Self::from_seed_with_opponent(now, self.reduced_motion, config.rules, config.house_size, seed(), config.difficulty);
             next.counting = self.counting;

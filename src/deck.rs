@@ -41,7 +41,7 @@ impl Deck {
     /// index sits. `rect` holds just that part.
     pub fn draw_top(&self, rect: Rect, face: Option<Card>, bright: bool, portion: f32) {
         // Use the physical height, not width: a flipping card gets narrower.
-        let scale = (screen_width() / super::W).min(screen_height() / super::H);
+        let scale = crate::layout::zoom(vec2(screen_width(), screen_height()));
         let (texture, width) = if rect.h / portion * scale * screen_dpi_scale() <= 132. { (&self.small, 70.) } else { (&self.large, 200.) };
         draw_texture_ex(
             texture,

@@ -1,11 +1,11 @@
 //! Immutable, observer-safe display projection. No draw calls, polling or
 //! rule mutations; never forward a Game, a private slot, or a pending reveal.
 pub(crate) use super::tooltip::{PileGroup, Ranks, Tooltip};
-use super::{input::Controls, row, tooltip::CountHover, Difficulty, Flight, NewGame, PileClear, Table};
-use crate::{box_rect, motion, CLEARED, CW, PILE, STOCK};
+use super::{input::Controls, tooltip::CountHover, Difficulty, Flight, NewGame, PileClear, Table};
+use crate::{box_rect, layout, motion, CW};
 use macroquad::prelude::{vec2, Rect, Vec2};
 use palace::counting::Concealed;
-use palace::{Card, DrawReason, RuleSet, Zone};
+use palace::{Card, DrawReason, Rank, RuleSet, Zone};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Frame<'a> {
@@ -29,6 +29,9 @@ pub(crate) struct Frame<'a> {
     pub message: &'a str,
     pub hint: &'static str,
     pub controls: Controls,
+    /// Names the raised cards on the portrait play button.
+    pub play_label: Option<String>,
+    pub sheet: Option<SheetView>,
     pub flights: Vec<MovingCard>,
     pub sweep: Option<Sweep>,
     pub pickup: Option<(Vec2, usize, Card)>,
@@ -54,6 +57,21 @@ pub(crate) struct CardView {
 pub(crate) enum Marker {
     Available,
     Focus,
+}
+
+/// What a portrait bottom sheet shows.
+#[derive(Debug, PartialEq)]
+pub(crate) enum SheetView {
+    Menu {
+        /// The rows and whether each switch is on.
+        rows: Vec<(super::sheet::MenuRow, Option<bool>)>,
+    },
+    Pile {
+        groups: Vec<PileGroup>,
+        /// Only with card counting: cards per rank that you have not seen,
+        /// and the cards you know in the computer's hand.
+        counts: Option<([usize; Rank::COUNT], Vec<Card>)>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -83,7 +101,8 @@ impl Flight {
     fn project(&self, now: f64, cards: &mut Vec<MovingCard>) {
         let f = (self.progress(now) / self.reveal_portion).min(1.);
         let last = self.leading.len();
-        let downward_play = self.to == PILE && self.from.y < PILE.y && !self.flip;
+        let pile = layout::pile();
+        let downward_play = self.to == pile && self.from.y < pile.y && !self.flip;
         for (i, &(from, face)) in self.leading.iter().enumerate() {
             let at = motion::arc(from, self.to, f, i, last, downward_play);
             cards.push(MovingCard { at, face: Some(face), width: CW, emphasized: true, marked: false });
@@ -151,7 +170,7 @@ impl Table {
                     _ => (
                         if who == 1 {
                             if let Some(prep) = &prep {
-                                row(prep.opponent_hand, 500., 107., 718., super::HAND_STEP)
+                                layout::hand_row(1, prep.opponent_hand)
                             } else {
                                 t.visible_opponent_row()
                             }
@@ -240,7 +259,7 @@ impl Table {
                             (Zone::Hand, Zone::Hand) | (Zone::Open, Zone::Open) if !t.game.setup => t.selected.contains(&i),
                             _ => false,
                         };
-                    let delta = if selected { 8. } else { 0. };
+                    let delta = if selected { layout::lift() } else { 0. };
                     let pos = center - vec2(0., delta);
                     let over = hovered == Some((who, zone, i));
                     let focused =
@@ -271,8 +290,16 @@ impl Table {
                             _ => None,
                         };
                     }
-                    if settled {
-                        let target = zone == Zone::Open && drag.is_some_and(|g| g.allows(t, who, i));
+                    let portrait = layout::portrait().is_some();
+                    if settled && portrait && who == 1 && zone == Zone::Hand {
+                        // Portrait shows the number of cards instead.
+                    } else if settled {
+                        // Without a pointer, show where a raised card may go.
+                        let raised = t.selected.first().filter(|_| t.tap_lifts && t.game.setup && unlocked && !dragging);
+                        let offered = zone == Zone::Open && raised.is_some_and(|&hand| t.allows_hand_drop(hand, who, i));
+                        let matching =
+                            offered && raised.is_some_and(|&hand| face.map(|c| c.rank) == Some(t.game.players[0].hand[hand].rank));
+                        let target = offered || (zone == Zone::Open && drag.is_some_and(|g| g.allows(t, who, i)));
                         let highlighted = selectable && (over || (hovered.is_none() && focused));
                         let marker = if selectable && !selected && !highlighted {
                             Some(Marker::Available)
@@ -285,9 +312,9 @@ impl Table {
                             at: a,
                             face,
                             highlight: target || highlighted,
-                            emphasized: target || selectable || who != 0,
-                            marked: selected || (target && over),
-                            marker,
+                            emphasized: target || selectable || who != 0 || (portrait && zone != current_zone),
+                            marked: selected || matching || (target && over),
+                            marker: marker.filter(|_| !portrait),
                         });
                     } else {
                         flights.push(MovingCard { at: a, face, width, emphasized: face.is_some(), marked: false });
@@ -301,13 +328,13 @@ impl Table {
         let sweeping = t.flight.is_none() && t.pile_clear.is_some();
         let pile = (shown_count, if sweeping { None } else { shown_top });
         if let Some(k) = &knowledge {
-            if !k.cleared.is_empty() && CLEARED.contains(m) {
+            if !k.cleared.is_empty() && layout::ui(false).cleared.contains(m) {
                 hover = Some(CountHover::Cleared);
             }
-            if !k.pile.is_empty() && box_rect(PILE).contains(m) {
+            if !k.pile.is_empty() && box_rect(layout::pile()).contains(m) {
                 hover = Some(CountHover::Pile);
             }
-            if k.stock_count != 0 && box_rect(STOCK).contains(m) {
+            if k.stock_count != 0 && box_rect(layout::stock()).contains(m) {
                 hover = Some(CountHover::Unknown(Concealed::Stock));
             }
         }
@@ -317,7 +344,7 @@ impl Table {
             None
         };
         // Wait until the move in flight lands, so the list never reveals it early.
-        let pile_moves = (!dragging && !t.game.setup && !t.help && !t.in_motion(now) && box_rect(PILE).contains(m))
+        let pile_moves = (!dragging && !t.game.setup && !t.help && !t.in_motion(now) && box_rect(layout::pile()).contains(m))
             .then(|| {
                 let mut groups = super::tooltip::pile_groups(&t.game.pile, t.game.public_history());
                 // Buried cards are a memory aid: only card counting shows them.
@@ -472,6 +499,8 @@ impl Table {
             stage,
             message: shown,
             hint,
+            play_label: t.play_label(&controls),
+            sheet: t.sheet_view(knowledge.as_ref()),
             controls,
             flights,
             sweep,
@@ -488,6 +517,7 @@ impl Table {
 mod tests {
     use super::*;
     use crate::controller::Input;
+    use crate::PILE;
     use palace::DealSize;
 
     #[test]

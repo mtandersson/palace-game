@@ -12,6 +12,11 @@ for size in 16 32 64 192 512; do
     rsvg-convert -w "$size" -h "$size" "$svg" -o "assets/icon/icon-$size.png"
 done
 
+# Home screen icons for phones: opaque, square and safe to mask.
+square=packaging/io.github.mtandersson.Palace-square.svg
+rsvg-convert -w 180 -h 180 "$square" -o assets/icon/apple-touch-icon.png
+rsvg-convert -w 512 -h 512 "$square" -o assets/icon/icon-maskable-512.png
+
 # Windows executable icon.
 for size in 16 24 32 48 64 128 256; do
     rsvg-convert -w "$size" -h "$size" "$svg" -o "$tmp/win-$size.png"

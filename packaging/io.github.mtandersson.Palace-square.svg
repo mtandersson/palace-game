@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Phones cut their own outline, so the green reaches every edge and the
+       cards stay inside the central 80 percent that masks keep. -->
+  <rect width="128" height="128" fill="#125848"/>
+  <g transform="translate(64 64) scale(.8) translate(-63.5 -64)">
+    <g transform="rotate(-16 60 65)">
+      <rect x="23" y="21" width="58" height="81" rx="7" fill="#183348" stroke="#f8efd9" stroke-width="4"/>
+    </g>
+    <g transform="rotate(12 77 66)">
+      <rect x="48" y="23" width="60" height="84" rx="7" fill="#fff9eb"/>
+      <path d="M78 40 95 65 78 90 61 65Z" fill="#cd3648"/>
+    </g>
+  </g>
+</svg>

@@ -39,6 +39,17 @@ To roll back, revert the offending change through a PR against `main`.
 The merged revert publishes automatically. To retry the current version,
 run **Palace Web** manually on `main`.
 
+### Play on a phone
+
+Hold the phone upright for a table made for touch. Tap a card to raise it, tap
+more cards of the same rank to add them, then press the Play button. You can
+also flick the cards up. Tap the pile to see the latest move. With card
+counting on it also shows the ranks you have not seen. The menu holds rules,
+autoplay, card counting, offline storage and new games.
+
+To install Palace on an iPhone or iPad, open it in Safari and choose **Share**,
+then **Add to Home Screen**. It then opens full screen, without browser bars.
+
 ### Install and play offline
 
 Open Palace online and wait for **Ready offline**. In browsers that support
