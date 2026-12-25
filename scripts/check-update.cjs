@@ -20,13 +20,17 @@ async function check() {
   }).listen(0, "127.0.0.1");
   await new Promise(resolve => server.once("listening", resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
-  // Worker updates never finish in a persistent context, so use a plain one.
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_BIN || "/usr/bin/google-chrome",
     args: ["--enable-unsafe-swiftshader"],
   });
   const context = await browser.newContext({
     viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true,
+  });
+  // Drawing every frame without a GPU starves the browser's update check.
+  await context.addInitScript(() => {
+    const draw = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => setTimeout(() => draw(callback), 100);
   });
   try {
     const versions = page => page.evaluate(async () =>
