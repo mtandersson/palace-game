@@ -24,6 +24,9 @@ section span { color:#bce1cf; margin-left:auto; }
 button { background:#bce1cf; color:#10372e; border:0; border-radius:6px; padding:7px 12px; cursor:pointer; }
 #offline { position:fixed; bottom:0; left:12px; font-size:13px; line-height:32px; color:#bce1cf; }
 #done { display:none; }
+#update { position:fixed; z-index:1; bottom:calc(2px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+    min-height:28px; padding:0 16px; border-radius:18px; background:#f4c969; font-weight:600; white-space:nowrap; }
+#update[hidden] { display:none; }
 html, body { height:100%; overflow:hidden; overscroll-behavior:none; }
 body { box-sizing:border-box; -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100%;
     padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -38,6 +41,7 @@ details { right:env(safe-area-inset-right); bottom:env(safe-area-inset-bottom); 
     body { background:#163d34; }
     canvas { height:calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+    #update { top:calc(5px + env(safe-area-inset-top)); bottom:auto; left:12px; transform:none; min-height:38px; }
     footer { display:none; }
     .storage footer { display:block; position:fixed; inset:auto 0 0; background:#0b2924; border-radius:20px 20px 0 0;
         padding:20px 16px calc(12px + env(safe-area-inset-bottom)); box-shadow:0 0 0 100vmax #05120fa8; }
@@ -53,6 +57,7 @@ details { right:env(safe-area-inset-right); bottom:env(safe-area-inset-bottom); 
 </style>
 <canvas id="glcanvas" tabindex="0" aria-label="Palace"></canvas>
 <p role="status">Loading Palace…</p>
+<button id="update" hidden>New version · Restart to update</button>
 <footer>
 <span id="offline" aria-live="polite"></span>
 <details><summary>Endgame tables</summary><section>Automatic during play with advanced bots or card counting.</section><div id="tables"></div></details>
@@ -102,8 +107,24 @@ if ("serviceWorker" in navigator) {
     const registrationPromise = sw.controller?.scriptURL === script
         ? sw.getRegistration()
         : sw.register(script, { scope: "./", updateViaCache: "none" });
+    // Restart at once before the first tap or key. Later that would end a game.
+    let touched = false;
+    for (const type of ["pointerdown", "touchstart", "keydown"]) {
+        addEventListener(type, () => { touched = true; }, { capture: true, passive: true });
+    }
+    const button = document.querySelector("#update");
+    button.addEventListener("click", () => location.reload());
+    // The first installation never takes over an open page, so this is an update.
+    sw.addEventListener("controllerchange", () => {
+        if (touched) button.hidden = false;
+        else location.reload();
+    });
     registrationPromise
         .then(registration => {
+            // An app kept open in the background never loads the page again.
+            const look = () => registration.update().catch(() => {});
+            document.addEventListener("visibilitychange", () => { if (!document.hidden) look(); });
+            if (sw.controller) look();
             function status() {
                 offline.textContent = registration.waiting && registration.active
                     ? "Update ready · Close all Palace windows to apply"

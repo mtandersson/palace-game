@@ -1,4 +1,6 @@
-// The build prepends ASSETS and VERSION. Never replace a running game's worker.
+// The build prepends ASSETS and VERSION. A page has loaded its game before a new
+// version arrives, so a single window keeps playing and gets the new files on its
+// next load. With more windows open, the new version waits until they close.
 const prefix = "palace:" + self.registration.scope + ":";
 const current = prefix + VERSION;
 const assets = new Map(Object.entries(ASSETS).map(([name, hash]) =>
@@ -8,7 +10,10 @@ self.addEventListener("install", event => {
     // All files must match the same release, even while Pages is updating.
     const requests = Array.from(assets, ([url, integrity]) =>
         new Request(url, { cache: "reload", integrity }));
-    event.waitUntil(caches.open(current).then(cache => cache.addAll(requests)));
+    event.waitUntil(caches.open(current)
+        .then(cache => cache.addAll(requests))
+        .then(() => self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+        .then(windows => windows.length > 1 ? undefined : self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {
