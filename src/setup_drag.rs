@@ -1,6 +1,9 @@
 //! Pregame pointer capture. Only a completed, legal drop may change the deal.
 use super::*;
 
+pub(super) const START_HOUSE: &str = "Drag cards to arrange them or use Auto draw.";
+pub(super) const START_STANDARD: &str = "Match either side to stack. Swap different ranks on your side.";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Hand(usize),
@@ -196,9 +199,77 @@ impl Table {
         self.hand_drop(hand, who, open).is_some()
     }
 
+    /// The face-up card waiting for a hand card. Any change to it ends the wait.
+    pub(super) fn picked_open(&self) -> Option<usize> {
+        let (i, card) = self.picked_open?;
+        (self.game.setup && self.selected.is_empty() && self.game.players[0].open.get(i) == Some(&card)).then_some(i)
+    }
+
+    /// What a tap on this card would do with the card chosen before it.
+    pub(super) fn setup_offer(&self, who: usize, zone: Zone, i: usize) -> Option<&'static str> {
+        let (hand, seat, open) = match (zone, self.selected.first(), self.picked_open()) {
+            (Zone::Open, Some(&hand), _) => (hand, who, i),
+            (Zone::Hand, None, Some(open)) if who == 0 => (i, 0, open),
+            _ => return None,
+        };
+        self.hand_drop(hand, seat, open).map(|drop| match drop {
+            HandDrop::Stack(_) => "Stack",
+            HandDrop::Swap => "Swap",
+            HandDrop::Replace => "Replace",
+        })
+    }
+
+    /// Step by step help for taps. None keeps the latest message.
+    pub(super) fn setup_prompt(&self) -> Option<&'static str> {
+        if !self.game.setup {
+            return None;
+        }
+        let row = |zone, who: usize, len| (0..len).any(|i| self.setup_offer(who, zone, i).is_some());
+        let players = &self.game.players;
+        if !self.selected.is_empty() {
+            let offered = (0..2).any(|who| row(Zone::Open, who, players[who].open.len()));
+            return Some(if offered || self.game.rules() == RuleSet::House {
+                "Now tap the table card to change."
+            } else {
+                "No table card matches. Swaps ended when you stacked."
+            });
+        }
+        if self.picked_open().is_some() {
+            return Some("Now tap the hand card to put there.");
+        }
+        match self.message.as_str() {
+            START_STANDARD => Some("Tap a hand card, then one of your table cards to swap them."),
+            START_HOUSE => Some("Tap a hand card, then one of your table cards to swap them. Or use Auto draw."),
+            _ => None,
+        }
+    }
+
+    /// Without a chosen hand card, a tap chooses the face-up card first.
+    fn pick_open(&mut self, i: usize) {
+        if self.picked_open() == Some(i) {
+            self.picked_open = None;
+        } else if (0..self.game.players[0].hand.len()).any(|hand| self.allows_hand_drop(hand, 0, i)) {
+            self.picked_open = Some((i, self.game.players[0].open[i]));
+        } else {
+            self.picked_open = None;
+            self.message = "None of your hand cards can go there now.".into();
+        }
+    }
+
+    fn tap_hand(&mut self, i: usize, now: f64) {
+        let open = self.picked_open().filter(|&open| self.allows_hand_drop(i, 0, open));
+        self.picked_open = None;
+        match open {
+            Some(open) => self.apply_hand_drop(i, 0, open, Some(self.hand_row(0)[i]), now),
+            None => self.choose(i),
+        }
+    }
+
     fn click_open(&mut self, i: usize, now: f64) {
         if let Some(&hand) = self.selected.first() {
             self.apply_hand_drop(hand, 0, i, None, now);
+        } else if self.tap_lifts {
+            self.pick_open(i);
         } else {
             self.message = "Drag a card or select a hand card first.".into();
         }
@@ -262,7 +333,7 @@ impl Table {
         if release {
             if !grab.dragging {
                 match grab.source {
-                    Source::Hand(i) => self.choose(i),
+                    Source::Hand(i) => self.tap_hand(i, now),
                     Source::Board(i) => self.click_open(i, now),
                 }
             } else if let Some(target) = grab.target(self, m) {

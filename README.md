@@ -59,8 +59,11 @@ graphics and built-in opponents. To use endgame tables offline, play online
 until the relevant table shows **Active**. Without it, play continues with
 the built-in opponents.
 
-When an update is ready, finish your game, close all Palace tabs and windows,
-then reopen Palace. Refreshing or closing a game loses the current deal.
+Palace looks for updates when you open it or return to it. Before your first
+tap or key it restarts with the new version by itself. During a game it shows
+**New version · Restart to update** and waits for you. With several Palace
+windows open, close them all to update. Refreshing or closing a game loses the
+current deal.
 Clearing site data removes offline files and endgame tables. On browsers
 without service worker support, play online.
 

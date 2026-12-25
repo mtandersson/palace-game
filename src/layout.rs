@@ -44,24 +44,25 @@ pub struct Portrait {
 impl Portrait {
     fn new(h: f32, cards_per_row: usize, hand_cards: usize) -> Self {
         // Heights at full size: the visible part of the opponent's hand, two table rows, status text, stock and pile, hand.
-        const PEEK: f32 = 44.;
-        const ROW: f32 = 85. + BACKS;
+        const PEEK: f32 = 64.;
+        const THEIRS: f32 = 96. + BACKS;
+        const YOURS: f32 = 80. + BACKS;
         const TEXT: f32 = 72.;
-        const MIDDLE: f32 = 131.;
+        const MIDDLE: f32 = 110.;
         const COUNTS: f32 = 22.;
-        const HAND: f32 = 168.;
+        const HAND: f32 = 157.;
         let full_rows = cards_per_row > 4;
         let label = if full_rows { 22. } else { 0. };
         let room = h - HEADER - BAR - BOTTOM - 6. - label - TEXT - COUNTS;
-        let units = PEEK + 2. * ROW + MIDDLE + HAND;
+        let units = PEEK + THEIRS + YOURS + MIDDLE + HAND;
         let k = (room / units).min(1.);
         let gap = (room - units * k) / 5.;
         let opponent_hand = HEADER + gap;
         let opponent = opponent_hand + PEEK * k;
-        let text = opponent + ROW * k + gap;
+        let text = opponent + THEIRS * k + gap;
         let middle = text + TEXT;
         let own = middle + MIDDLE * k + COUNTS + gap + label;
-        let hand_area = own + ROW * k + gap;
+        let hand_area = own + YOURS * k + gap;
         Self { h, k, full_rows, opponent_hand, opponent, text, middle, own, hand_area, hand_cards }
     }
 
@@ -74,7 +75,7 @@ impl Portrait {
     }
 
     fn hand_width(&self, count: usize) -> f32 {
-        self.k * [84., 68., 60.][Self::hand_rows(count) - 1]
+        self.k * [74., 64., 58.][Self::hand_rows(count) - 1]
     }
 
     fn hand_top(&self, count: usize) -> f32 {
@@ -86,7 +87,7 @@ impl Portrait {
         let rows = Self::hand_rows(count);
         let per_row = count.div_ceil(rows);
         let width = self.hand_width(count);
-        let down = self.k * [0., 62., 36.][rows - 1];
+        let down = self.k * [0., 56., 32.][rows - 1];
         // A shorter last row keeps the spacing of the full ones.
         let room = PW - 2. * MARGIN;
         let step = (width + 8.).min((room - width) / per_row.saturating_sub(1).max(1) as f32);
@@ -101,26 +102,27 @@ impl Portrait {
     }
 
     fn opponent_card(&self) -> f32 {
-        46. * self.k
+        64. * self.k
     }
 
-    fn table_width(&self) -> f32 {
-        CW * self.k
+    /// Card width per seat. The opponent's cards are the larger ones.
+    fn table_width(&self, who: usize) -> f32 {
+        [58., 70.][who] * self.k
     }
 
     fn middle_width(&self) -> f32 {
-        96. * self.k
+        80. * self.k
     }
 
     fn scale_at(&self, y: f32) -> f32 {
-        let table = self.table_width() / CW;
+        let [yours, theirs] = [0, 1].map(|who| self.table_width(who) / CW);
         let stops = [
             (self.opponent_hand, self.opponent_card() / CW),
-            (self.opponent, table),
-            (self.opponent + BACKS * self.k, table),
+            (self.opponent, theirs),
+            (self.opponent + BACKS * self.k, theirs),
             (self.middle, self.middle_width() / CW),
-            (self.own, table),
-            (self.own + BACKS * self.k, table),
+            (self.own, yours),
+            (self.own + BACKS * self.k, yours),
             (self.hand_top(self.hand_cards) - LIFT, self.hand_width(self.hand_cards) / CW),
         ];
         if y <= stops[0].0 {
@@ -223,11 +225,11 @@ pub struct Board {
     pub hidden: [f32; 2],
 }
 
-pub fn board() -> Board {
+pub fn board(who: usize) -> Board {
     let Some(p) = portrait() else {
         return Board { center: 500., width: 610., step: 74., extra: 25., card: CW, open: [444., 214.], hidden: [435., 205.] };
     };
-    let card = p.table_width();
+    let card = p.table_width(who);
     let (center, width) = if p.full_rows { (PW / 2., PW - 2. * MARGIN) } else { (247., 254.) };
     Board {
         center,
@@ -361,7 +363,8 @@ mod tests {
                     let scene = update(vec2(w, h), true, size, cards);
                     let p = portrait().unwrap();
                     assert!(scene.x <= 0. && scene.w >= PW - 0.01);
-                    let b = board();
+                    let b = board(1);
+                    row(b.card, size, b.center, b.open[1], b.width, b.step).into_iter().for_each(|at| inside(card_rect(at), p.text));
                     let bottom = |y: f32| card_rect(vec2(0., y)).y + card_rect(vec2(0., y)).h;
                     assert!(bottom(b.open[1]) < p.text);
                     let theirs = hand_row(1, cards);
@@ -374,6 +377,7 @@ mod tests {
                     assert!(bottom(p.middle) + 18. <= b.hidden[0]);
                     let hand = hand_row(0, cards);
                     assert!(bottom(b.open[0]) <= hand[0].y - lift() + 4.);
+                    let b = board(0);
                     for at in row(b.card, size, b.center, b.open[0], b.width, b.step).into_iter().chain(hand) {
                         inside(card_rect(at), p.primary(true).y);
                     }

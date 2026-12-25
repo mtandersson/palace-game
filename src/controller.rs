@@ -168,6 +168,8 @@ pub(crate) struct Table {
     standard: Option<palace::hard_bot::StandardBot>,
     hard_setup: Option<HardSetupTrace>,
     selected: Vec<usize>,
+    /// A face-up card tapped before the hand card that should take its place.
+    picked_open: Option<(usize, Card)>,
     message: String,
     help: bool,
     sheet: Option<Sheet>,
@@ -241,8 +243,8 @@ impl Table {
         let opponent = if standard.is_some() { difficulty } else { opponent };
         let summary = || bot_setup::summary(&game, hard_setup.as_ref());
         let message = reduced_motion.then(summary).flatten().unwrap_or_else(|| match rules {
-            RuleSet::House => "Drag cards to arrange them or use Auto draw.".into(),
-            RuleSet::Standard => "Match either side to stack. Swap different ranks on your side.".into(),
+            RuleSet::House => setup_drag::START_HOUSE.into(),
+            RuleSet::Standard => setup_drag::START_STANDARD.into(),
         });
         Self {
             game,
@@ -253,6 +255,7 @@ impl Table {
             standard,
             hard_setup,
             selected: Vec::new(),
+            picked_open: None,
             message,
             help: false,
             sheet: None,
@@ -355,7 +358,7 @@ impl Table {
 
     fn board_row(&self, who: usize, hidden: bool) -> Vec<Vec2> {
         let player = &self.game.players[who];
-        let b = layout::board();
+        let b = layout::board(who);
         let y = if hidden { b.hidden[who] } else { b.open[who] };
         if self.game.setup && self.game.rules() == RuleSet::House && who == 0 {
             let extras = (0..player.open.len()).filter(|&i| self.game.is_setup_extra(i)).count();
