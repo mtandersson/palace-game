@@ -8,12 +8,16 @@ mod outcome;
 #[path = "setup_drag.rs"]
 mod setup_drag;
 pub(crate) use new_game::{Difficulty, NewGame};
+pub(crate) use sheet::Sheet;
 mod input;
 mod play_drag;
+pub(crate) mod sheet;
 mod tooltip;
 pub(crate) mod view;
 
-use crate::{box_rect, ease, motion, CW, PILE, STOCK};
+use crate::{box_rect, ease, layout, motion};
+#[cfg(test)]
+use crate::{CW, PILE, STOCK};
 pub(crate) use input::Input;
 use macroquad::prelude::{vec2, Rect, Vec2};
 use palace::bot::{Action, BotTurnError};
@@ -41,12 +45,12 @@ fn seed() -> u64 {
 }
 
 /// Hand and face-up rows share this spacing, so equal-length rows share columns.
+#[cfg(test)]
 const HAND_STEP: f32 = 74.;
 
+#[cfg(test)]
 fn row(len: usize, center: f32, y: f32, max_width: f32, normal_step: f32) -> Vec<Vec2> {
-    let step = if len > 1 { normal_step.min((max_width - CW) / (len - 1) as f32) } else { 0. };
-    let left = center - (CW + len.saturating_sub(1) as f32 * step) / 2.;
-    (0..len).map(|i| vec2(left + i as f32 * step, y)).collect()
+    layout::row(CW, len, center, y, max_width, normal_step)
 }
 
 fn compact_card(value: Card) -> String {
@@ -149,7 +153,7 @@ impl SetupSwap {
         let turn = vec2(74. * (p * std::f32::consts::PI).sin(), 0.);
         let outgoing = match self.released_at {
             Some(at) => at.lerp(self.open_at, ease((p * 2.).min(1.))),
-            None => (self.old_hand[self.hand] - vec2(0., 8.)).lerp(self.open_at, ease(p)) + turn,
+            None => (self.old_hand[self.hand] - vec2(0., layout::lift())).lerp(self.open_at, ease(p)) + turn,
         };
         (outgoing, self.open_at.lerp(self.new_hand[self.hand], ease(p)) - turn)
     }
@@ -166,6 +170,9 @@ pub(crate) struct Table {
     selected: Vec<usize>,
     message: String,
     help: bool,
+    sheet: Option<Sheet>,
+    /// Taps raise cards first, so groups need no second button or key.
+    tap_lifts: bool,
     reduced_motion: bool,
     outcome: outcome::Outcome,
     flight: Option<Flight>,
@@ -248,6 +255,8 @@ impl Table {
             selected: Vec::new(),
             message,
             help: false,
+            sheet: None,
+            tap_lifts: false,
             reduced_motion,
             outcome: outcome::Outcome::default(),
             flight: None,
@@ -271,6 +280,11 @@ impl Table {
             endgame_score: Default::default(),
             counting_motion: CountingFrame::default(),
         }
+    }
+
+    /// Lay the table out for this screen. Returns the visible part of it.
+    pub(crate) fn fit_layout(&self, screen: Vec2, allow_portrait: bool) -> Rect {
+        layout::update(screen, allow_portrait, self.game.deal_size().get(), self.display_order(0, Zone::Hand).len())
     }
 
     fn redeal_as(&mut self, now: f64, rules: RuleSet) {
@@ -331,7 +345,7 @@ impl Table {
     // All row coordinates (including refill destinations) are engine-indexed.
     fn hand_row(&self, who: usize) -> Vec<Vec2> {
         let order = self.display_order(who, Zone::Hand);
-        let slots = row(order.len(), 500., if who == 0 { 552. } else { 107. }, 718., HAND_STEP);
+        let slots = layout::hand_row(who, order.len());
         let mut points = vec![Vec2::ZERO; order.len()];
         for (i, p) in order.into_iter().zip(slots) {
             points[i] = p;
@@ -341,33 +355,34 @@ impl Table {
 
     fn board_row(&self, who: usize, hidden: bool) -> Vec<Vec2> {
         let player = &self.game.players[who];
-        const BOARD_WIDTH: f32 = 610.;
+        let b = layout::board();
+        let y = if hidden { b.hidden[who] } else { b.open[who] };
         if self.game.setup && self.game.rules() == RuleSet::House && who == 0 {
             let extras = (0..player.open.len()).filter(|&i| self.game.is_setup_extra(i)).count();
             let n = self.game.deal_size().get();
-            let span = (n - 1) as f32 * 74. + extras as f32 * 25.;
-            let scale = ((BOARD_WIDTH - CW) / span.max(1.)).min(1.);
-            let mut x = 500. - (CW + span * scale) / 2.;
+            let span = (n - 1) as f32 * b.step + extras as f32 * b.extra;
+            let scale = ((b.width - b.card) / span.max(1.)).min(1.);
+            let mut x = b.center - (b.card + span * scale) / 2.;
             let mut points = Vec::new();
             let mut i = 0;
             for slot in 0..n {
                 if hidden {
-                    points.push(vec2(x, 435.));
+                    points.push(vec2(x, y));
                 }
                 if !self.game.setup_empty(slot) {
                     if !hidden {
-                        points.push(vec2(x, 444.));
+                        points.push(vec2(x, y));
                     }
                     i += 1;
                     while self.game.is_setup_extra(i) {
-                        x += scale * 25.;
+                        x += scale * b.extra;
                         if !hidden {
-                            points.push(vec2(x, 444.));
+                            points.push(vec2(x, y));
                         }
                         i += 1;
                     }
                 }
-                x += scale * 74.;
+                x += scale * b.step;
             }
             return points;
         }
@@ -378,36 +393,27 @@ impl Table {
             let mut points = Vec::new();
             for pile in &self.standard_piles[who] {
                 if hidden {
-                    points.push(vec2(x, if who == 0 { 435. } else { 205. }));
+                    points.push(vec2(x, y));
                 }
                 for (i, _) in pile.iter().filter(|card| player.open.contains(card)).enumerate() {
                     if i > 0 {
-                        x += 25.;
+                        x += b.extra;
                     }
                     if !hidden {
-                        points.push(vec2(x, if who == 0 { 444. } else { 214. }));
+                        points.push(vec2(x, y));
                     }
                 }
-                x += 74.;
+                x += b.step;
             }
+            let span = x - b.step;
+            let scale = ((b.width - b.card) / span.max(1.)).min(1.);
             for point in &mut points {
-                point.x += 500. - (CW + x - 74.) / 2.;
+                point.x = b.center - (b.card + span * scale) / 2. + point.x * scale;
             }
             return points;
         }
         let len = if hidden { player.hidden.len() } else { player.open.len() };
-        row(
-            len,
-            500.,
-            match (who, hidden) {
-                (0, false) => 444.,
-                (0, true) => 435.,
-                (_, false) => 214.,
-                (_, true) => 205.,
-            },
-            BOARD_WIDTH,
-            74.,
-        )
+        layout::row(b.card, len, b.center, y, b.width, b.step)
     }
 
     fn zone_row(&self, who: usize, zone: Zone) -> Vec<Vec2> {
@@ -475,7 +481,7 @@ impl Table {
             self.refills.push_back((
                 seat,
                 Flight {
-                    from: STOCK,
+                    from: layout::stock(),
                     to: points[i],
                     face: (seat == 0).then(|| hand[i]),
                     began: 0.,
@@ -519,7 +525,7 @@ impl Table {
         if count < self.hand_after_refill_mask(1) {
             // Unanimated arrivals must not push the existing cards outward
             // either. Ordinary staged refills keep their final target slots.
-            row(count, 500., 107., 718., HAND_STEP)
+            layout::hand_row(1, count)
         } else {
             self.hand_row(1)
         }
@@ -809,7 +815,7 @@ impl Table {
         let mut points = self.zone_row(0, zone);
         for &i in &self.selected {
             if let Some(p) = points.get_mut(i) {
-                p.y -= 8.;
+                p.y -= layout::lift();
             }
         }
         // In a crowded hand the rightmost visible card is painted last.
@@ -846,7 +852,7 @@ impl Table {
         if self.help || self.game.setup || self.game.turn != 0 || self.game.is_finished() || self.in_motion(now) {
             return;
         }
-        if box_rect(STOCK).contains(m) {
+        if box_rect(layout::stock()).contains(m) {
             if !mark && self.can_gamble() {
                 // A direct stock click explicitly requests a draw, not a marked play.
                 self.selected.clear();
@@ -883,6 +889,35 @@ impl Table {
         }
     }
 
+    /// Raise or lower one card. Another rank starts over instead of refusing,
+    /// unless it extends a House straight.
+    fn lift_card(&mut self, m: Vec2, now: f64) {
+        let zone = self.game.zone();
+        if zone == Zone::Hidden {
+            self.click_in_play(m, false, now);
+            return;
+        }
+        let Some(i) = self.own_card_at(zone, m) else { return };
+        let player = &self.game.players[0];
+        let cards = if zone == Zone::Open { &player.open } else { &player.hand };
+        if !self.game.can_play(i) && !self.game.can_mark_run(&[i]) {
+            self.message = match self.game.pile.last() {
+                Some(&top) => format!("{} cannot go on {}.", compact_card(cards[i]), compact_card(top)),
+                None => format!("{} cannot be played now.", compact_card(cards[i])),
+            };
+            self.selected.clear();
+            return;
+        }
+        if !self.selected.contains(&i) && self.selected.iter().any(|&n| cards[n].rank != cards[i].rank) {
+            let mut run = self.selected.clone();
+            run.push(i);
+            if !self.game.can_mark_run(&run) {
+                self.selected.clear();
+            }
+        }
+        self.choose(i);
+    }
+
     fn play(&mut self, hidden_index: Option<usize>, now: f64) {
         self.play_from(hidden_index, None, now);
     }
@@ -903,7 +938,7 @@ impl Table {
         // Ask the engine which physical card lands on top. Runs end on
         // their highest rank, even if it was marked first.
         let from = if gambling {
-            STOCK
+            layout::stock()
         } else {
             let origin = if hidden {
                 index
@@ -925,7 +960,7 @@ impl Table {
             if hidden || fresh == Some(origin) {
                 point
             } else {
-                point - vec2(0., 8.)
+                point - vec2(0., layout::lift())
             }
         };
         let starts = if self.selected.len() > 1 && !self.reduced_motion {
@@ -935,7 +970,7 @@ impl Table {
             self.selected
                 .iter()
                 .map(|&i| {
-                    let lift = if fresh == Some(i) { 0. } else { 8. };
+                    let lift = if fresh == Some(i) { 0. } else { layout::lift() };
                     (faces[i], points[i] - vec2(0., lift))
                 })
                 .collect::<Vec<_>>()
@@ -958,7 +993,7 @@ impl Table {
             let value = self.game.last_card;
             let taken =
                 (hidden || gambling) && self.game.pile.is_empty() && self.game.turn != 0 && self.game.players[0].hand.len() > before;
-            self.animate(from, PILE, value, hidden || gambling, now, counting);
+            self.animate(from, layout::pile(), value, hidden || gambling, now, counting);
             if !gambling {
                 self.queue_refills(0, old_stock);
             }
@@ -983,7 +1018,7 @@ impl Table {
     fn pickup(&mut self, now: f64) {
         let counting = self.before_counting_motion();
         if self.game.pickup() {
-            self.animate(PILE, vec2(469., 552.), None, false, now, counting);
+            self.animate(layout::pile(), layout::hand_row(0, 1)[0], None, false, now, counting);
             self.selected.clear();
             self.focus = 0;
             self.message = "You picked up the pile.".into();
@@ -994,7 +1029,7 @@ impl Table {
     fn animate_bot_pickup(&mut self, count: usize, top: Card, revealed: bool) {
         let points = self.hand_row(1);
         // A public, geometric destination, not a reconstruction of private slots.
-        let landing = points.get(points.len() / 2).copied().unwrap_or(vec2(469., 107.));
+        let landing = points.get(points.len() / 2).copied().unwrap_or_else(|| layout::hand_row(1, 1)[0]);
         if let Some(f) = &mut self.flight {
             f.pickup = Some(motion::Pickup::new(count, top, landing, revealed));
         }
@@ -1037,7 +1072,7 @@ impl Table {
         let zone = self.game.zone();
         let points = self.zone_row(1, zone);
         let open = (zone == Zone::Open).then(|| self.game.players[1].open.clone());
-        let from = points.first().copied().unwrap_or(vec2(469., 115.));
+        let from = points.first().copied().unwrap_or_else(|| layout::hand_row(1, 1)[0] + vec2(0., 8.));
         let old_stock = self.game.stock.len();
         let old_pile = self.game.pile.len();
         let old_discarded = self.game.discarded_count();
@@ -1057,7 +1092,7 @@ impl Table {
                 return;
             }
             Action::PickUp => {
-                self.animate(PILE, from, None, false, now, counting);
+                self.animate(layout::pile(), from, None, false, now, counting);
                 if let Some((count, top)) = pickup {
                     self.animate_bot_pickup(count, top, false);
                 }
@@ -1074,7 +1109,7 @@ impl Table {
             Action::Gamble | Action::RevealBlind { .. } | Action::Play { .. } => {
                 let value = self.game.last_card;
                 let blind = matches!(action, Action::Gamble | Action::RevealBlind { .. });
-                let from = if action == Action::Gamble { STOCK } else { from };
+                let from = if action == Action::Gamble { layout::stock() } else { from };
                 // The bot's open cards are public, so use the actual slot
                 // without ever mapping its hidden cards to hand positions.
                 let public_origin = |face| {
@@ -1108,7 +1143,7 @@ impl Table {
                         .collect();
                     counting.remaining = Some((zone, remaining));
                 }
-                self.animate(origin, PILE, value, blind, now, counting);
+                self.animate(origin, layout::pile(), value, blind, now, counting);
                 if !blind {
                     self.queue_refills(1, old_stock);
                 }

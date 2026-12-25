@@ -89,7 +89,7 @@ pub(super) fn pile_groups<'a>(pile: &[Card], events: impl DoubleEndedIterator<It
     groups
 }
 
-fn count_tooltip_ranks(cards: &[Card]) -> [usize; Rank::COUNT] {
+pub(super) fn count_tooltip_ranks(cards: &[Card]) -> [usize; Rank::COUNT] {
     let mut ranks = [0; Rank::COUNT];
     for card in cards {
         ranks[card.rank.index()] += 1;

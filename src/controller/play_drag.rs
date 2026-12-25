@@ -1,11 +1,12 @@
 //! In-play pointer capture. A tap uses the normal quick-click path; a
 //! deliberate drag commits only over the play pile. Hidden cards stay backs.
 use super::{view::DragView, Table};
-use crate::{box_rect, PILE};
+use crate::{box_rect, layout};
 use macroquad::prelude::{vec2, Vec2};
 use palace::{Card, Zone};
 
-const DRAG_THRESHOLD: f32 = 5.;
+/// In portrait, letting go this far above the start plays the card.
+const FLICK: f32 = 60.;
 
 #[derive(Clone, Copy)]
 struct HeldCard {
@@ -34,7 +35,7 @@ impl Grab {
 
     pub(super) fn preview(&self, pointer: Vec2) -> DragView {
         let cards = self.move_.iter().flat_map(|m| m.cards.iter().map(|c| (pointer + c.offset, c.face))).collect();
-        DragView { target_area: self.move_.as_ref().map(|_| box_rect(PILE)), cards }
+        DragView { target_area: self.move_.as_ref().map(|_| box_rect(layout::pile())), cards }
     }
 
     pub(super) fn hint(&self) -> &'static str {
@@ -49,7 +50,8 @@ impl Grab {
         let Some(m) = self.move_ else {
             return;
         };
-        if !box_rect(PILE).contains(pointer) || self.zone != t.game.zone() {
+        let flicked = layout::portrait().is_some() && self.press.y - pointer.y > FLICK;
+        if !(flicked || box_rect(layout::pile()).contains(pointer)) || self.zone != t.game.zone() {
             return;
         }
         let hidden = self.zone == Zone::Hidden;
@@ -76,6 +78,15 @@ impl Grab {
 }
 
 impl Table {
+    /// Fingers wobble more than a mouse.
+    pub(super) fn drag_threshold(&self) -> f32 {
+        if self.tap_lifts {
+            10.
+        } else {
+            5.
+        }
+    }
+
     pub(super) fn play_drag(&self) -> Option<&Grab> {
         self.play_grab.as_ref().filter(|g| g.dragged)
     }
@@ -93,7 +104,7 @@ impl Table {
             let mut cards: Vec<_> = selection
                 .iter()
                 .map(|&index| {
-                    let lift = if zone != Zone::Hidden && self.selected.contains(&index) { 8. } else { 0. };
+                    let lift = if zone != Zone::Hidden && self.selected.contains(&index) { layout::lift() } else { 0. };
                     let face = match zone {
                         Zone::Open => Some(player.open[index]),
                         Zone::Hand => Some(player.hand[index]),
@@ -125,10 +136,12 @@ impl Table {
         let Some(mut grab) = self.play_grab.take() else {
             return;
         };
-        grab.dragged |= m.distance(grab.press) >= DRAG_THRESHOLD;
+        grab.dragged |= m.distance(grab.press) >= self.drag_threshold();
         if release {
             if grab.dragged {
                 grab.commit(self, m, now);
+            } else if self.tap_lifts {
+                self.lift_card(grab.press, now);
             } else {
                 self.click_in_play(grab.press, false, now);
             }
@@ -142,7 +155,7 @@ impl Table {
 mod tests {
     use super::super::input::Input;
     use super::*;
-    use crate::STOCK;
+    use crate::{PILE, STOCK};
     use palace::{Game, RuleSet};
 
     fn c(rank: u8, suit: u8) -> Card {

@@ -1,0 +1,326 @@
+//! Portrait bottom sheets. They replace the wide layout's header buttons and
+//! the details that a mouse finds by hovering.
+use super::input::{Controls, Input};
+use super::tooltip::{count_tooltip_ranks, pile_groups, play_summary};
+use super::view::SheetView;
+use super::{layout, Table};
+use crate::box_rect;
+use palace::counting::CardKnowledge;
+use palace::Zone;
+
+/// The portrait play button once the game is over.
+pub(crate) const NEW_GAME: &str = "New game";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sheet {
+    Menu,
+    Pile,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MenuRow {
+    Autoplay,
+    Counting,
+    Rules,
+    /// Endgame tables and offline status live in the web page itself.
+    Storage,
+}
+
+impl Table {
+    pub(super) fn has_take(&self) -> bool {
+        !self.game.is_finished() && (!self.game.setup || self.game.rules() == palace::RuleSet::House)
+    }
+
+    fn menu_rows(&self) -> Vec<(MenuRow, Option<bool>)> {
+        let mut rows = Vec::new();
+        if !self.game.setup && self.game.rules() == palace::RuleSet::Standard && !self.game.is_finished() {
+            rows.push((MenuRow::Autoplay, Some(self.autoplay)));
+        }
+        rows.push((MenuRow::Counting, Some(self.counting)));
+        rows.push((MenuRow::Rules, None));
+        if cfg!(target_arch = "wasm32") {
+            rows.push((MenuRow::Storage, None));
+        }
+        rows
+    }
+
+    /// Handle an open sheet, or a tap that opens one. An open sheet pauses the
+    /// computer and covers the table. Returns true when it used the input.
+    pub(super) fn sheet_input(&mut self, keys: &Input, now: f64) -> bool {
+        let Some(p) = layout::portrait() else {
+            self.sheet = None;
+            return false;
+        };
+        let m = keys.pointer;
+        let Some(sheet) = self.sheet else {
+            if self.help || !keys.click {
+                return false;
+            }
+            if p.menu().contains(m) {
+                self.sheet = Some(Sheet::Menu);
+            } else if box_rect(layout::pile()).contains(m) && !self.in_motion(now) && !self.game.pile.is_empty() {
+                self.sheet = Some(Sheet::Pile);
+            } else {
+                return false;
+            }
+            self.grab = None;
+            self.play_grab = None;
+            return true;
+        };
+        self.advance_motion(now);
+        if keys.cancel || (keys.click && sheet == Sheet::Pile) {
+            self.sheet = None;
+        } else if keys.click {
+            let rows = self.menu_rows();
+            let rects = p.sheet_rows(rows.len());
+            if p.primary(false).contains(m) {
+                self.open_new_game(true);
+            } else if let Some(i) = rects.iter().position(|r| r.contains(m)) {
+                match rows[i].0 {
+                    MenuRow::Autoplay => self.autoplay = !self.autoplay,
+                    MenuRow::Counting => self.counting = !self.counting,
+                    MenuRow::Rules => {
+                        self.sheet = None;
+                        self.help = true;
+                    }
+                    MenuRow::Storage => {
+                        self.sheet = None;
+                        open_storage();
+                    }
+                }
+            } else if m.y < rects[0].y {
+                self.sheet = None;
+            }
+        }
+        true
+    }
+
+    pub(super) fn sheet_view(&self, knowledge: Option<&CardKnowledge>) -> Option<SheetView> {
+        Some(match self.sheet? {
+            Sheet::Menu => SheetView::Menu { rows: self.menu_rows() },
+            Sheet::Pile => {
+                let mut groups = pile_groups(&self.game.pile, self.game.public_history());
+                if !self.counting {
+                    groups.truncate(1);
+                }
+                let counts = knowledge.map(|k| (count_tooltip_ranks(&k.unknown), k.known_opponent_hand.clone()));
+                SheetView::Pile { groups, counts }
+            }
+        })
+    }
+
+    pub(super) fn play_label(&self, controls: &Controls) -> Option<String> {
+        layout::portrait()?;
+        if self.game.is_finished() {
+            return Some(NEW_GAME.into());
+        }
+        if self.game.setup || self.new_game.is_some() {
+            return None;
+        }
+        if self.game.turn != 0 {
+            return Some("Computer's turn".into());
+        }
+        if !self.selected.is_empty() && self.game.selected_top(&self.selected).is_some() {
+            let player = &self.game.players[0];
+            let cards = if self.game.zone() == Zone::Open { &player.open } else { &player.hand };
+            let cards: Vec<_> = self.selected.iter().map(|&i| cards[i]).collect();
+            return Some(format!("Play {}", play_summary(&cards)));
+        }
+        (self.selected.is_empty() && controls.mine && !controls.play.enabled)
+            .then(|| if self.has_play() { "Choose a card" } else { "No card to play" }.into())
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn open_storage() {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn palace_storage();
+    }
+    // SAFETY: the page only shows its own panel.
+    unsafe { palace_storage() }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_storage() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use macroquad::prelude::{vec2, Vec2};
+    use palace::{Card, Rank, RuleSet, Suit};
+
+    /// A phone with the browser's own bars showing.
+    const SCREEN: Vec2 = vec2(390., 664.);
+
+    fn c(rank: u8, suit: u8) -> Card {
+        Card::new(Rank::try_from(rank).unwrap(), Suit::ALL[suit as usize])
+    }
+
+    /// A 4 on the pile. The hand holds 3, 8, 8 and queen.
+    fn table(rules: RuleSet) -> Table {
+        let mut t = Table::new(0., true);
+        t.game = palace::Game::with_rules(7, rules, palace::DealSize::STANDARD);
+        t.game.setup = false;
+        t.game.turn = 0;
+        t.game.players[0].hand = vec![c(12, 3), c(8, 0), c(3, 0), c(8, 1)];
+        t.game.pile = vec![c(4, 2)];
+        t.fit_layout(SCREEN, true);
+        t
+    }
+
+    fn tap(t: &mut Table, at: Vec2, now: f64) {
+        let input = |click, release| Input { pointer: at, tap_lifts: true, click, down: click, release, ..Input::default() };
+        t.step(input(true, false), now);
+        t.step(input(false, true), now + 0.05);
+        t.fit_layout(SCREEN, true);
+    }
+
+    fn hand(t: &Table, index: usize) -> Vec2 {
+        t.hand_row(0)[index] + vec2(6., 20.)
+    }
+
+    fn tap_hand(t: &mut Table, index: usize, now: f64) {
+        tap(t, hand(t, index), now);
+    }
+
+    #[test]
+    fn taps_raise_a_pair_and_the_button_plays_it() {
+        let mut t = table(RuleSet::Standard);
+        tap_hand(&mut t, 0, 1.);
+        assert_eq!(t.selected, [0]);
+        tap_hand(&mut t, 1, 2.); // another rank starts over
+        tap_hand(&mut t, 3, 3.);
+        assert_eq!(t.selected, [1, 3]);
+        assert_eq!(t.game.pile.len(), 1);
+        assert_eq!(t.frame(Vec2::ZERO, 3.5).play_label.as_deref(), Some("Play two 8s"));
+        tap_hand(&mut t, 3, 4.); // lowers it again
+        assert_eq!(t.selected, [1]);
+        tap_hand(&mut t, 3, 5.);
+        tap(&mut t, layout::ui(true).play.center(), 6.);
+        assert!(t.game.pile.len() >= 3 && t.game.pile[1..3].iter().all(|card| card.rank == Rank::Eight));
+    }
+
+    #[test]
+    fn a_blocked_card_explains_itself_and_never_moves() {
+        let mut t = table(RuleSet::Standard);
+        tap_hand(&mut t, 2, 1.);
+        assert!(t.selected.is_empty() && t.game.pile.len() == 1);
+        assert_eq!(t.message, format!("{} cannot go on {}.", c(3, 0), c(4, 2)));
+    }
+
+    #[test]
+    fn house_taps_build_a_straight() {
+        let mut t = table(RuleSet::House);
+        t.game.players[0].hand = vec![c(5, 0), c(6, 1), c(7, 2), c(12, 0)];
+        for (i, now) in [(0, 1.), (1, 2.), (2, 3.)] {
+            tap_hand(&mut t, i, now);
+        }
+        assert_eq!(t.selected, [0, 1, 2]);
+        tap_hand(&mut t, 3, 4.);
+        assert_eq!(t.selected, [3]);
+    }
+
+    #[test]
+    fn flicking_up_plays_but_a_short_drag_does_not() {
+        for (up, played) in [(30., false), (90., true)] {
+            let mut t = table(RuleSet::Standard);
+            let from = hand(&t, 0);
+            let input = |pointer| Input { pointer, tap_lifts: true, ..Input::default() };
+            t.step(Input { click: true, down: true, ..input(from) }, 1.);
+            t.step(Input { down: true, ..input(from - vec2(0., up)) }, 1.1);
+            t.step(Input { release: true, ..input(from - vec2(0., up)) }, 1.2);
+            assert_eq!(t.game.pile.contains(&c(12, 3)), played);
+        }
+    }
+
+    #[test]
+    fn sheets_open_pause_the_computer_and_close() {
+        let mut t = table(RuleSet::Standard);
+        let p = layout::portrait().unwrap();
+        tap(&mut t, layout::pile() + vec2(20., 20.), 1.);
+        assert!(matches!(t.frame(Vec2::ZERO, 1.1).sheet, Some(SheetView::Pile { counts: None, .. })));
+        tap(&mut t, vec2(20., 300.), 2.);
+        assert_eq!(t.sheet, None);
+
+        t.game.turn = 1;
+        tap(&mut t, p.menu().center(), 3.);
+        let before = t.game.observation();
+        t.step(Input::default(), 30.);
+        assert_eq!(t.game.observation(), before);
+        let rows = t.menu_rows();
+        let at = rows.iter().position(|(row, _)| *row == MenuRow::Counting).unwrap();
+        tap(&mut t, p.sheet_rows(rows.len())[at].center(), 31.);
+        assert!(t.counting && t.sheet == Some(Sheet::Menu));
+        tap(&mut t, p.primary(false).center(), 32.);
+        assert!(t.new_game.is_some() && t.sheet.is_none());
+    }
+
+    #[test]
+    fn a_finished_game_offers_the_next_one() {
+        let mut t = table(RuleSet::Standard);
+        t.game.winner = Some(0);
+        assert_eq!(t.frame(Vec2::ZERO, 1.).play_label.as_deref(), Some(NEW_GAME));
+        tap(&mut t, layout::portrait().unwrap().primary(false).center(), 2.);
+        assert!(t.new_game.is_some());
+    }
+
+    #[test]
+    fn touch_can_mark_a_pair_on_the_wide_table_too() {
+        let mut t = table(RuleSet::Standard);
+        layout::update(vec2(1000., 720.), true, 3, 4);
+        for (i, now) in [(1, 1.), (3, 2.)] {
+            let at = t.hand_row(0)[i] + vec2(6., 20.);
+            t.step(Input { pointer: at, tap_lifts: true, click: true, down: true, ..Input::default() }, now);
+            t.step(Input { pointer: at, tap_lifts: true, release: true, ..Input::default() }, now + 0.1);
+        }
+        assert_eq!(t.selected, [1, 3]);
+    }
+
+    /// Play whole games by tapping only what the screen offers.
+    #[test]
+    fn whole_games_can_be_played_with_taps_alone() {
+        for (seed, rules) in [(3, RuleSet::Standard), (4, RuleSet::House), (5, RuleSet::House)] {
+            let size = if seed == 5 { palace::DealSize::ALL[7] } else { palace::DealSize::STANDARD };
+            let mut t = Table::new(0., true);
+            t.game = palace::Game::with_rules(seed, rules, size);
+            t.fit_layout(SCREEN, true);
+            let mut now = 1.;
+            tap(&mut t, layout::ui(true).play.center(), now);
+            for _ in 0..3000 {
+                if t.game.is_finished() {
+                    break;
+                }
+                now += 3.;
+                t.step(Input { tap_lifts: true, ..Input::default() }, now);
+                t.fit_layout(SCREEN, true);
+                if t.game.turn != 0 || t.in_motion(now) {
+                    continue;
+                }
+                let zone = t.game.zone();
+                let count = match zone {
+                    Zone::Hand => t.game.players[0].hand.len(),
+                    Zone::Open => t.game.players[0].open.len(),
+                    Zone::Hidden => t.game.players[0].hidden.len(),
+                };
+                let ui = layout::ui(t.has_take());
+                let before = t.game.observation();
+                if zone != Zone::Hidden {
+                    if let Some(i) = (0..count).find(|&i| t.game.can_play(i)) {
+                        let at = t.zone_row(0, zone)[i];
+                        tap(&mut t, at + vec2(4., 12.), now);
+                        assert_eq!(t.selected, [i]);
+                        tap(&mut t, ui.play.center(), now + 0.5);
+                    } else {
+                        tap(&mut t, ui.take.center(), now);
+                    }
+                } else {
+                    let at = t.zone_row(0, zone)[0];
+                    tap(&mut t, at + vec2(4., 12.), now);
+                }
+                assert_ne!(t.game.observation(), before, "{rules:?} got stuck in {zone:?}: {}", t.message);
+            }
+            assert!(t.game.is_finished() || t.game.is_draw(), "{rules:?} {size:?}");
+        }
+    }
+}

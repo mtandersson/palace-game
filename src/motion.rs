@@ -1,5 +1,7 @@
 //! Table lighting and deterministic motion. No game state, timers or RNG.
-use super::{ease, render::suit, CH, CW, GOLD, LINE, PILE, STOCK};
+use super::{box_rect, ease, layout, render::suit, CW, GOLD, LINE};
+#[cfg(test)]
+use super::{PILE, STOCK};
 use macroquad::prelude::*;
 use palace::Card;
 
@@ -26,7 +28,7 @@ impl Pickup {
         }
         let travel = ((progress - self.takes_off) / (1. - self.takes_off)).clamp(0., 1.);
         let lift = (travel * std::f32::consts::PI).sin();
-        Some(PILE.lerp(self.landing, ease(travel)) + vec2(16. * lift, -16. * lift))
+        Some(layout::pile().lerp(self.landing, ease(travel)) + vec2(16. * lift, -16. * lift))
     }
 }
 
@@ -96,21 +98,24 @@ pub(super) fn burn(elapsed: f32, at: Vec2, sweep: f32) {
     let pulse = (elapsed / 0.34).clamp(0., 1.);
     if pulse < 1. {
         let color = Color { a: 1. - pulse, ..GOLD };
-        let center = PILE + vec2(CW, CH) / 2.;
+        let pile = box_rect(layout::pile());
+        let center = pile.center();
         let pad = 5. + 13. * ease(pulse);
-        draw_rectangle_lines(PILE.x - pad, PILE.y - pad, CW + 2. * pad, CH + 2. * pad, 2.5, color);
+        draw_rectangle_lines(pile.x - pad, pile.y - pad, pile.w + 2. * pad, pile.h + 2. * pad, 2.5, color);
         for i in 0..12 {
             let theta = i as f32 * std::f32::consts::TAU / 12.;
             let dir = vec2(theta.cos(), theta.sin());
-            let start = center + dir * (53. + 28. * ease(pulse));
+            let start = center + dir * (pile.h * 0.63 + 28. * ease(pulse));
             let end = start + dir * (10. - 6. * pulse);
             draw_line(start.x, start.y, end.x, end.y, 2., color);
         }
     }
     for (lag, alpha) in [(0.12, 0.24), (0.06, 0.5)] {
         if sweep > lag {
-            let x = PILE.x + (at.x - PILE.x) * ((sweep - lag) / sweep).powi(2);
-            draw_rectangle_lines(x, at.y, CW, CH, 2., Color { a: alpha * (1. - sweep), ..GOLD });
+            let start = layout::pile().x;
+            let x = start + (at.x - start) * ((sweep - lag) / sweep).powi(2);
+            let size = box_rect(at);
+            draw_rectangle_lines(x, at.y, size.w, size.h, 2., Color { a: alpha * (1. - sweep), ..GOLD });
         }
     }
 }
@@ -131,7 +136,7 @@ pub(super) fn deal(target: Vec2, slot: usize, cards: usize, elapsed: f64, face: 
     if f >= 1. {
         return (target, face, CW, true);
     }
-    let pos = STOCK.lerp(target, ease(f));
+    let pos = layout::stock().lerp(target, ease(f));
     let flip = if face.is_some() { ease((f - 0.48) / 0.45) } else { 0. };
     let width = CW * (1. - 2. * flip).abs();
     (pos, if flip < 0.5 { None } else { face }, width, false)

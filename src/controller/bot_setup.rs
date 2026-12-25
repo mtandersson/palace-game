@@ -1,7 +1,7 @@
 //! Observer-visible opening setup. Incoming cards remain anonymous until
 //! they reach a public slot; no hand position is inferred from this trace.
 use super::Table;
-use crate::{ease, motion, CW};
+use crate::{ease, layout, motion, CW};
 use macroquad::prelude::{vec2, Vec2};
 use palace::{Card, Game, PublicBotSetup};
 
@@ -91,7 +91,7 @@ impl Table {
                 // An anonymous dock beside the fan: neither flight pins
                 // a card to any of the opponent's displayed or private slots.
                 let hand = self.hand_row(1);
-                let dock = hand.last().map_or(vec2(619., 107.), |last| *last + vec2(CW + 17., 0.));
+                let dock = hand.last().map_or_else(|| layout::hand_row(1, 1)[0] + vec2(150., 0.), |last| *last + vec2(CW + 17., 0.));
                 let bend = vec2(0., 45. * (p * std::f32::consts::PI).sin());
                 open[change.slot] = None;
                 moving.push((at.lerp(dock, ease(p)) + bend, Some(change.outgoing)));

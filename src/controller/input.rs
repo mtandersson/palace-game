@@ -1,11 +1,13 @@
 //! Controller input layer: the same predicates drive hit testing and paint.
 use super::{RuleSet, Table, Zone};
-use crate::{AUTOPLAY, CLOSE, COUNTING, HELP, HOUSE, PLAY, RESTART, STANDARD, TAKE};
+use crate::layout;
 use macroquad::prelude::Vec2;
 
 #[derive(Default)]
 pub(crate) struct Input {
     pub pointer: Vec2,
+    /// Fingers, and every pointer in portrait: a tap raises a card.
+    pub tap_lifts: bool,
     pub click: bool,
     pub right_click: bool,
     pub down: bool,
@@ -148,12 +150,19 @@ impl Table {
         if manual || t.new_game.is_some() {
             t.autoplay_at = None;
         }
+        t.tap_lifts = keys.tap_lifts;
         if t.new_game.is_some() {
             t.new_game_input(&keys, now);
             return;
         }
-        let draw_ready = t.game.is_draw() && !t.in_motion(now);
-        if !t.help && ((click && RESTART.contains(m)) || (draw_ready && (keys.confirm || (click && crate::NEXT_GAME.contains(m))))) {
+        if t.sheet_input(&keys, now) {
+            return;
+        }
+        let ui = layout::ui(t.has_take());
+        // Portrait has no room for a separate button, so a win offers it too.
+        let over = t.game.is_draw() || (layout::portrait().is_some() && t.game.is_finished());
+        let draw_ready = over && !t.in_motion(now);
+        if !t.help && ((click && ui.restart.contains(m)) || (draw_ready && (keys.confirm || (click && ui.next_game.contains(m))))) {
             t.open_new_game(true);
             return;
         }
@@ -190,17 +199,17 @@ impl Table {
                 "Animations are on.".into()
             };
         }
-        if keys.help || (!t.help && click && HELP.contains(m)) {
+        if keys.help || (!t.help && click && ui.help.contains(m)) {
             t.help = !t.help;
-        } else if t.help && (keys.cancel || (click && CLOSE.contains(m))) {
+        } else if t.help && (keys.cancel || (click && ui.close.contains(m))) {
             t.help = false;
-        } else if !t.help && click && AUTOPLAY.contains(m) && t.controls(now).autoplay.is_some() {
+        } else if !t.help && click && ui.autoplay.contains(m) && t.controls(now).autoplay.is_some() {
             t.autoplay = !t.autoplay;
             t.message = if t.autoplay { "Autoplay will play your only legal move." } else { "Autoplay is off." }.into();
-        } else if !t.help && click && COUNTING.contains(m) {
+        } else if !t.help && click && ui.counting.contains(m) {
             t.counting = !t.counting;
-        } else if !t.help && t.can_change_rules() && click && (STANDARD.contains(m) || HOUSE.contains(m)) {
-            let rules = if HOUSE.contains(m) { RuleSet::House } else { RuleSet::Standard };
+        } else if !t.help && t.can_change_rules() && click && (ui.standard.contains(m) || ui.house.contains(m)) {
+            let rules = if ui.house.contains(m) { RuleSet::House } else { RuleSet::Standard };
             t.choose_rules(rules, now);
         } else if t.controls(now).can_interact {
             if keys.cancel && !cancel_play {
@@ -209,9 +218,10 @@ impl Table {
             let zone = t.game.zone();
             let controls = t.controls(now);
             // Enter also explains a partial straight, unlike a disabled button.
-            if keys.confirm || (click && PLAY.contains(m) && controls.play.enabled) {
+            if keys.confirm || (click && ui.play.contains(m) && controls.play.enabled) {
                 t.play(None, now);
-            } else if controls.take.is_some_and(|button| button.enabled) && ((click && TAKE.contains(m)) || (!t.game.setup && keys.pickup))
+            } else if controls.take.is_some_and(|button| button.enabled)
+                && ((click && ui.take.contains(m)) || (!t.game.setup && keys.pickup))
             {
                 if !t.game.setup {
                     t.pickup(now);
@@ -260,7 +270,7 @@ impl Table {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PILE, STOCK};
+    use crate::{AUTOPLAY, CLOSE, HELP, HOUSE, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE};
     use macroquad::prelude::vec2;
     use palace::bot::{Action, Bot, Observation};
     use palace::{Card, Game, Rank, Suit};

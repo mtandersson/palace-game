@@ -1,9 +1,6 @@
 //! Pregame pointer capture. Only a completed, legal drop may change the deal.
 use super::*;
 
-const DRAG_THRESHOLD: f32 = 5.;
-const RETURN_AREA: Rect = Rect::new(133., 541., 734., 103.);
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Hand(usize),
@@ -43,7 +40,7 @@ impl Grab {
     }
 
     fn target(self, t: &Table, m: Vec2) -> Option<Target> {
-        if matches!(self.source, Source::Board(_)) && RETURN_AREA.contains(m) {
+        if matches!(self.source, Source::Board(_)) && layout::return_area().contains(m) {
             return Some(Target::Hand);
         }
         if let Some(slot) = t.empty_at(m) {
@@ -59,7 +56,7 @@ impl Grab {
 
     pub(super) fn preview(self, _: &Table, m: Vec2) -> view::DragView {
         view::DragView {
-            target_area: matches!(self.source, Source::Board(_)).then_some(RETURN_AREA),
+            target_area: matches!(self.source, Source::Board(_)).then(layout::return_area),
             cards: vec![(m - self.offset, Some(self.face))],
         }
     }
@@ -88,7 +85,7 @@ impl Table {
     fn grab_at(&self, m: Vec2) -> Option<Grab> {
         let p = &self.game.players[0];
         let (source, face, pos) = if let Some(i) = self.own_card_at(Zone::Hand, m) {
-            let lift = if self.selected.contains(&i) { 8. } else { 0. };
+            let lift = if self.selected.contains(&i) { layout::lift() } else { 0. };
             (Source::Hand(i), p.hand[i], self.hand_row(0)[i] - vec2(0., lift))
         } else {
             let row = self.board_row(0, false);
@@ -224,7 +221,7 @@ impl Table {
                 }
             }
             Some(HandDrop::Replace) => {
-                let from = release.unwrap_or_else(|| self.hand_row(0)[hand] - vec2(0., 8.));
+                let from = release.unwrap_or_else(|| self.hand_row(0)[hand] - vec2(0., layout::lift()));
                 let face = self.game.players[0].hand[hand];
                 self.replace_pile(hand, open, face, from, now);
             }
@@ -261,7 +258,7 @@ impl Table {
         let Some(mut grab) = self.grab.take() else {
             return;
         };
-        grab.dragging |= m.distance(grab.pressed) >= DRAG_THRESHOLD;
+        grab.dragging |= m.distance(grab.pressed) >= self.drag_threshold();
         if release {
             if !grab.dragging {
                 match grab.source {

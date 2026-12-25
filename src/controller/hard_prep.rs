@@ -1,6 +1,6 @@
 //! Project Hard's setup replay from public faces, counts, and event types only.
-use super::{bot_setup::PrepFrame, row};
-use crate::{ease, motion, CW, STOCK};
+use super::bot_setup::PrepFrame;
+use crate::{ease, layout, motion};
 use macroquad::prelude::{vec2, Vec2};
 use palace::hard_bot::{HardSetupChange, HardSetupState, HardSetupTrace};
 
@@ -23,21 +23,22 @@ pub(super) fn end(trace: &HardSetupTrace) -> f64 {
 fn slots(state: &HardSetupState) -> Vec<Vec2> {
     let bases = state.extra.iter().filter(|&&b| !b).count();
     let extras = state.open.len() - bases;
+    let b = layout::board();
     if extras == 0 {
-        return row(bases, 500., 214., 610., 74.);
+        return layout::row(b.card, bases, b.center, b.open[1], b.width, b.step);
     }
-    let natural = bases.saturating_sub(1) as f32 * 74. + extras as f32 * 25.;
-    let scale = ((610. - CW) / natural).min(1.);
-    let mut x = 500. - (CW + natural * scale) / 2.;
+    let natural = bases.saturating_sub(1) as f32 * b.step + extras as f32 * b.extra;
+    let scale = ((b.width - b.card) / natural).min(1.);
+    let mut x = b.center - (b.card + natural * scale) / 2.;
     state
         .extra
         .iter()
         .enumerate()
         .map(|(i, &extra)| {
             if i > 0 {
-                x += (if extra { 25. } else { 74. }) * scale;
+                x += (if extra { b.extra } else { b.step }) * scale;
             }
-            vec2(x, 214.)
+            vec2(x, b.open[1])
         })
         .collect()
 }
@@ -54,7 +55,7 @@ pub(super) fn frame(trace: &HardSetupTrace, elapsed: f64) -> PrepFrame {
         return stable(old);
     }
 
-    let dock = vec2(746., 107.);
+    let dock = layout::dock();
     let arc = |from: Vec2, to: Vec2, fraction: f32, bend: f32| {
         from.lerp(to, ease(fraction)) + vec2(0., bend * (fraction * std::f32::consts::PI).sin())
     };
@@ -100,7 +101,7 @@ pub(super) fn frame(trace: &HardSetupTrace, elapsed: f64) -> PrepFrame {
                 let mut out = stable(next);
                 // The card leaving the stock is anonymous for the entire effect.
                 out.opponent_hand -= 1;
-                out.moving.push((arc(STOCK, dock, ((remaining - FLIGHT) / FLIGHT) as f32, -40.), None));
+                out.moving.push((arc(layout::stock(), dock, ((remaining - FLIGHT) / FLIGHT) as f32, -40.), None));
                 out
             }
             HardSetupChange::Return { from, count } if remaining < FLIGHT => {

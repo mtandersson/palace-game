@@ -4,13 +4,13 @@ use crate::controller::new_game::{size_rect, CANCEL, DEAL, PICK_HOUSE, PICK_STAN
 use crate::controller::view::{Frame, Marker, PileGroup, Ranks, Sweep, Tooltip};
 use crate::controller::{Difficulty, NewGame};
 use crate::{
-    box_rect, ease, motion, Deck, Fonts, AUTOPLAY, BELT, BG, CH, CLEARED, CLOSE, COUNTING, CW, FELT, GOLD, H, HELP, HOUSE, INK, IVORY,
-    LINE, MINT, PAPER_DIM, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W,
+    box_rect, ease, layout, motion, Deck, Fonts, AUTOPLAY, BELT, BG, CH, CLEARED, CLOSE, COUNTING, CW, FELT, GOLD, H, HELP, HOUSE, INK,
+    IVORY, LINE, MINT, PAPER_DIM, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W,
 };
 use macroquad::prelude::*;
 use palace::{Card, DealSize, Rank, RuleSet, Suit};
 
-fn rounded(r: Rect, radius: f32, c: Color) {
+pub(super) fn rounded(r: Rect, radius: f32, c: Color) {
     draw_rectangle(r.x + radius, r.y, r.w - 2. * radius, r.h, c);
     draw_rectangle(r.x, r.y + radius, r.w, r.h - 2. * radius, c);
     for x in [r.x + radius, r.x + r.w - radius] {
@@ -95,9 +95,10 @@ fn card_surface(r: Rect, color: Color) {
     rounded(Rect::new(r.x + EDGE, r.y + EDGE, r.w - 2. * EDGE, r.h - 2. * EDGE), (radius - EDGE).max(0.5), color);
 }
 
-fn card(deck: &Deck, at: Vec2, value: Option<Card>, emphasized: bool, marked: bool, width: f32) {
+pub(super) fn card(deck: &Deck, at: Vec2, value: Option<Card>, emphasized: bool, marked: bool, width: f32) {
     let width = width.max(3.);
-    let r = Rect::new(at.x + (CW - width) / 2., at.y, width, CH);
+    let s = layout::scale_at(at.y);
+    let r = Rect::new(at.x + (CW - width) / 2. * s, at.y, width * s, CH * s);
     rounded(Rect::new(r.x + 2., r.y + 4., r.w, r.h), 6.0_f32.min(width / 3.), Color::new(0.02, 0.10, 0.07, 0.6));
     let bg = if value.is_some() {
         if emphasized || marked {
@@ -120,9 +121,10 @@ fn card(deck: &Deck, at: Vec2, value: Option<Card>, emphasized: bool, marked: bo
     }
 }
 
-fn placeholder(at: Vec2) {
-    draw_rectangle_lines(at.x, at.y, CW, CH, 1., LINE);
-    suit(Suit::Diamonds, at + vec2(CW / 2., CH / 2.), 0.7, LINE);
+pub(super) fn placeholder(at: Vec2) {
+    let r = box_rect(at);
+    draw_rectangle_lines(r.x, r.y, r.w, r.h, 1., LINE);
+    suit(Suit::Diamonds, r.center(), 0.7, LINE);
 }
 
 // Keep deep piles legible and away from the adjacent stock and count labels.
@@ -130,31 +132,36 @@ pub(super) fn pile_layers(count: usize) -> usize {
     count.saturating_sub(1).min(7)
 }
 
-fn draw_pile(deck: &Deck, at: Vec2, count: usize, top: Card, width: f32, clearing: bool) {
+pub(super) fn draw_pile(deck: &Deck, at: Vec2, count: usize, top: Card, width: f32, clearing: bool) {
     // All lower faces stay covered; the edge lines are physical depth, not
     // extra face-down cards. Build from the bottom up.
     let width = width.max(3.);
     let spread = width / CW;
+    let s = layout::scale_at(at.y);
     for layer in (1..=pile_layers(count)).rev() {
         let n = layer as f32 * spread;
-        let r = Rect::new(at.x + (CW - width) / 2. + n * 2.5, at.y + n * 1.15, width, CH);
+        let r = Rect::new(at.x + (CW - width) / 2. * s + n * 2.5, at.y + n * 1.15, width * s, CH * s);
         card_surface(r, if layer % 2 == 0 { PAPER_DIM } else { IVORY });
     }
     card(deck, at, Some(top), true, clearing, width);
 }
 
-fn draw_sweep(deck: &Deck, sweep: &Sweep) {
+pub(super) fn draw_sweep(deck: &Deck, sweep: &Sweep) {
     let p = sweep.progress;
     // Accelerate away to the right, with a little lift. The stack
     // travels entirely out of view instead of disappearing mid-table.
     let aspect = screen_width().max(1.) / screen_height().max(1.);
-    let edge = (W + W.max(H * aspect)) * 0.5;
-    let at = PILE + vec2((edge + 16. - PILE.x) * p * p, -31. * (p * std::f32::consts::PI).sin());
+    let edge = match layout::portrait() {
+        Some(p) => (layout::PW + layout::PW.max(p.h * aspect)) * 0.5,
+        None => (W + W.max(H * aspect)) * 0.5,
+    };
+    let pile = layout::pile();
+    let at = pile + vec2((edge + 16. - pile.x) * p * p, -31. * (p * std::f32::consts::PI).sin());
     motion::burn(sweep.elapsed, at, p);
     draw_pile(deck, at, sweep.count, sweep.top, CW, true);
 }
 
-fn draw_outcome(seat: usize, t: f32) {
+pub(super) fn draw_outcome(seat: usize, t: f32) {
     let alpha = ease(t / 0.1) * ease((1. - t) / 0.23);
     if seat == 0 {
         crown(t, alpha);
@@ -166,7 +173,8 @@ fn draw_outcome(seat: usize, t: f32) {
 // A little gold crown rises, with a spray of miniature suit marks.
 fn crown(t: f32, alpha: f32) {
     let pop = ease(t / 0.22);
-    let center = vec2(W / 2., 588. + 24. * (1. - pop) - 7. * (pop * std::f32::consts::PI).sin());
+    let (x, y) = layout::portrait().map_or((W / 2., 588.), |p| (layout::PW / 2., p.own + 200. * p.k));
+    let center = vec2(x, y + 24. * (1. - pop) - 7. * (pop * std::f32::consts::PI).sin());
     let gold = Color { a: alpha, ..GOLD };
     let p = |x, y| center + vec2(x, y);
     let left = p(-22., 11.);
@@ -191,7 +199,7 @@ fn crown(t: f32, alpha: f32) {
 
 // A more measured, symmetric circuit of diamonds locks onto a spade.
 fn seal(t: f32, alpha: f32) {
-    let center = vec2(W / 2., 150.);
+    let center = layout::portrait().map_or(vec2(W / 2., 150.), |p| vec2(layout::PW / 2., p.opponent + 46. * p.k));
     let mint = Color { a: alpha, ..MINT };
     let radius = 26. + 12. * (1. - ease(t / 0.32));
     draw_poly_lines(center.x, center.y, 4, radius, 0., 2., mint);
@@ -257,7 +265,7 @@ fn draw_count_tooltip(fonts: &Fonts, data: &Tooltip, m: Vec2) {
 }
 
 /// The top half of a card at any width: enough to read its corner index.
-fn half_card(deck: &Deck, r: Rect, value: Card) {
+pub(super) fn half_card(deck: &Deck, r: Rect, value: Card) {
     rounded(Rect::new(r.x + 1., r.y + 2., r.w, r.h), 4., Color::new(0.02, 0.10, 0.07, 0.6));
     card_surface(r, IVORY);
     deck.draw_top(Rect::new(r.x + 1., r.y + 1., r.w - 2., r.h - 1.5), Some(value), true, 0.5);
@@ -316,6 +324,19 @@ fn draw_pile_moves(fonts: &Fonts, deck: &Deck, groups: &[PileGroup], whole: bool
     }
 }
 
+/// One line about each opponent, for the new game menu.
+pub(super) fn opponent_detail(level: Difficulty, house: bool) -> &'static str {
+    match level {
+        Difficulty::Easy => "The original opponent.",
+        Difficulty::Medium if !house && cfg!(target_arch = "wasm32") => "Easy opening, then Hard for hand cards.",
+        Difficulty::Medium if !house => "Easy openings, Neural hand play and endgame table.",
+        Difficulty::Medium => "Stronger opening setup and the previous Hard strategy.",
+        Difficulty::Hard => "Stronger opening setup and a short search for tricky moves.",
+        Difficulty::Neural if house => "Trained by self-play; beats Hard about 4 games in 5.",
+        Difficulty::Neural => "Trained by self-play on Standard rules.",
+    }
+}
+
 fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
     rounded(Rect::new(164., 104., 672., 514.), 22., LINE);
     rounded(Rect::new(166., 106., 668., 510.), 21., BELT);
@@ -341,15 +362,7 @@ fn draw_new_game(fonts: &Fonts, config: NewGame, m: Vec2) {
     for (level, rect) in config.opponent_buttons() {
         button(fonts, rect, level.labels(house).0, m, true, config.difficulty == level);
     }
-    let detail = match config.difficulty {
-        Difficulty::Easy => "The original opponent.",
-        Difficulty::Medium if !house && cfg!(target_arch = "wasm32") => "Easy opening, then Hard for hand cards.",
-        Difficulty::Medium if !house => "Easy openings, Neural hand play and endgame table.",
-        Difficulty::Medium => "Stronger opening setup and the previous Hard strategy.",
-        Difficulty::Hard => "Stronger opening setup and a short search for tricky moves.",
-        Difficulty::Neural if house => "Trained by self-play; beats Hard about 4 games in 5.",
-        Difficulty::Neural => "Trained by self-play on Standard rules.",
-    };
+    let detail = opponent_detail(config.difficulty, house);
     fonts.regular.label(detail, 16).fit(390.).draw(394., 469., MINT);
 
     draw_rectangle(216., 514., 568., 1., LINE);
