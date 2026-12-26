@@ -8,7 +8,8 @@ async function check() {
     args: ["--enable-unsafe-swiftshader"],
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 1000, height: 752 } });
+    // The offline cache would otherwise serve the worker replaced below.
+    const page = await browser.newPage({ viewport: { width: 1000, height: 752 }, serviceWorkers: "block" });
     const errors = [];
     const files = [];
     page.on("pageerror", error => errors.push(error.message));
