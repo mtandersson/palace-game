@@ -1,6 +1,6 @@
 //! L13 opening arrangement from archive/house-ladder/l13 (91126f5).
 //! The opening uses only the acting seat's hand and public board.
-use crate::bot::house_ladder::{Capacity, CapacityGuard};
+use crate::bot::house_ladder::CapacityGuard;
 use crate::{reserve_value, Card, Game};
 #[cfg(test)]
 use crate::{DealSize, RuleSet};
@@ -14,87 +14,20 @@ pub struct Plan {
     pub shape: i32,
     pub pair: i32,
     pub run: i32,
-    pub low_pairs: i32,
-    pub tens: i32,
     pub twos: i32,
-    pub court: i32,
-    pub prior: i32,
-    pub ace: i32,
-    pub straight_hand: i32,
-    pub keep_known_private: i32,
 }
 
 impl Plan {
-    const DEFAULT: Self = Self {
-        split_ten: 0,
-        low_match: 0,
-        shape: 0,
-        stack_limit: 0,
-        pair: 0,
-        run: 0,
-        low_pairs: 0,
-        tens: 0,
-        twos: 0,
-        court: 0,
-        prior: 1,
-        ace: 0,
-        straight_hand: 0,
-        keep_known_private: 0,
-    };
+    const DEFAULT: Self = Self { split_ten: 0, low_match: 0, shape: 0, stack_limit: 0, pair: 0, run: 0, twos: 0 };
     pub fn from_name(name: &str, n: usize) -> Self {
         let mut p = Self::DEFAULT;
         match name {
-            "l8" | "l9" | "l10" => (),
-            "hand10" => p.tens = -100,
-            "hand2" => p.twos = -100,
-            "handA" => p.ace = -100,
-            "handcourt" => p.court = -100,
-            "low" => p.prior = -1,
-            "private" => p.keep_known_private = 100,
+            "l9" | "l10" => (),
             "pairs" => p.pair = 100,
             "runs" => p.run = 100,
-            "handruns" => p.straight_hand = 100,
             "one" => p.stack_limit = 1,
             "all" => p.stack_limit = 16,
             "two" => p.stack_limit = 2,
-            "three" => p.stack_limit = 3,
-            "pair3" => {
-                p.stack_limit = 16;
-                if n == 3 {
-                    p.pair = 6;
-                }
-            }
-            "run4" => {
-                p.stack_limit = 16;
-                if n == 4 {
-                    p.run = 8;
-                }
-            }
-            "pair6" => {
-                p.stack_limit = 16;
-                p.pair = 6;
-            }
-            "run6" => {
-                p.stack_limit = 16;
-                p.run = 6;
-            }
-            "boost2" => {
-                p.stack_limit = 16;
-                p.twos = 4;
-            }
-            "less2" => {
-                p.stack_limit = 16;
-                p.twos = -3;
-            }
-            "moreA" => {
-                p.stack_limit = 16;
-                p.ace = 4;
-            }
-            "highpairs" => {
-                p.stack_limit = 16;
-                p.pair = 5;
-                p.low_pairs = -5;
-            }
             "mixed" => p.stack_limit = n - 2,
             // Keep a reset in hand instead of displacing an eight or better
             // on the open row. Still keep it open ahead of a seven or below.
@@ -143,24 +76,11 @@ impl Plan {
             for c in row {
                 let r = u8::from(c.rank) as usize;
                 counts[r] += 1;
-                score += self.prior
-                    * match r {
-                        10 => 16,
-                        2 => 15,
-                        _ => r as i32,
-                    };
-                if open.contains(c) {
-                    score += self.keep_known_private;
-                }
-                if r >= 13 {
-                    score += self.court;
-                }
-                if r == 14 {
-                    score += self.ace;
-                }
-                if r == 10 {
-                    score += self.tens;
-                }
+                score += match r {
+                    10 => 16,
+                    2 => 15,
+                    _ => r as i32,
+                };
                 if r == 2 {
                     score += self.twos;
                 }
@@ -173,9 +93,6 @@ impl Plan {
                         score += self.low_match;
                     }
                 }
-                if counts[r] >= 2 && r < 8 {
-                    score += self.low_pairs;
-                }
             }
             let runs = run_score(&counts);
             score += self.run * runs;
@@ -187,13 +104,6 @@ impl Plan {
                 } else {
                     0
                 };
-            }
-            if self.straight_hand != 0 {
-                let mut h = [0; 15];
-                for c in pool.iter().filter(|c| !row.contains(c)) {
-                    h[u8::from(c.rank) as usize] += 1;
-                }
-                score += self.straight_hand * run_score(&h);
             }
             if score >= best.0 {
                 best.0 = score;
@@ -208,13 +118,8 @@ fn run_score(counts: &[u8; 15]) -> i32 {
     (2..=12).filter(|&i| !(8..=10).contains(&i) && counts[i..i + 3].iter().all(|&x| x > 0)).count() as i32
 }
 
-pub fn policy(name: &str, seat: usize) -> CapacityGuard {
-    let version = match name {
-        "l8" => Capacity::DenseRun,
-        "l9" => Capacity::SeparateTens,
-        _ => Capacity::ExtendedProof,
-    };
-    CapacityGuard::new([0x277f_c9f1_7af6_df08, 0xf932_61a0_71a9_f4eb][seat], version)
+pub fn policy(seat: usize) -> CapacityGuard {
+    CapacityGuard::new([0x277f_c9f1_7af6_df08, 0xf932_61a0_71a9_f4eb][seat])
 }
 
 /// Use the ordinary legal single-seat setup operations on each seat. The
@@ -457,12 +362,12 @@ mod tests {
     }
 
     #[test]
-    fn move_is_the_archived_l10() {
+    fn policy_is_deterministic_after_every_setup() {
         for name in ["one", "two", "reorder", "deep", "all", "pairs", "runs", "mixed"] {
             for n in [3, 4] {
                 let (mut g, _) = fixture(117, n, [name, name]);
-                let mut a = [policy(name, 0), policy(name, 1)];
-                let mut b = [policy("l10", 0), policy("l10", 1)];
+                let mut a = [policy(0), policy(1)];
+                let mut b = [policy(0), policy(1)];
                 for _ in 0..512 {
                     if g.is_finished() {
                         break;

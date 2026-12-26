@@ -146,11 +146,7 @@ fn archived_l13_reference_64_deals() {
             current.players[0] = prepared.players[0].clone();
             current.memory = prepared.memory.clone();
             current.start();
-            assert_eq!(
-                digest(current, setup::policy("l10", 0), harder),
-                GOLDEN[i][seed as usize],
-                "archive difference for size {n}, seed {seed}"
-            );
+            assert_eq!(digest(current, setup::policy(0), harder), GOLDEN[i][seed as usize], "archive difference for size {n}, seed {seed}");
         }
     }
 }
