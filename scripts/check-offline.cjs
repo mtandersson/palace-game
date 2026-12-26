@@ -53,12 +53,18 @@ async function check() {
         await page.waitForTimeout(2400);
         const setup = await centre();
         assert(!menu.equals(setup), "Deal failed");
-        const controls = () => page.screenshot({ clip: { x: 625, y: 655, width: 345, height: 60 } });
-        const before = await controls();
-        await click(700, 685);
-        await page.mouse.move(10, 10);
-        await page.waitForTimeout(1500);
-        assert(!before.equals(await controls()), "Play did not start");
+        // House deals can keep the computer arranging cards for several seconds, so
+        // press Start game until the "Before we start" heading is gone.
+        const heading = () => page.screenshot({ clip: { x: 70, y: 320, width: 250, height: 35 } });
+        const before = await heading();
+        let started = false;
+        for (let i = 0; i < 10 && !started; i++) {
+          await click(700, 685);
+          await page.mouse.move(10, 10);
+          await page.waitForTimeout(1500);
+          started = !before.equals(await heading());
+        }
+        assert(started, "Play did not start");
         await page.close();
       }
     }
