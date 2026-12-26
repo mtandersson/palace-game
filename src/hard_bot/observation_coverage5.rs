@@ -14,7 +14,7 @@ fn count_natural_coverage() {
         let mut unique = std::collections::BTreeSet::new();
         for seed in 18001..18065 {
             let (mut g, _) = fixture(seed, n, ["deep"; 2]);
-            let mut bots = [policy("deep", 0), policy("deep", 1)];
+            let mut bots = [policy(0), policy(1)];
             let mut saw = false;
             for _ in 0..384 {
                 if g.is_finished() {

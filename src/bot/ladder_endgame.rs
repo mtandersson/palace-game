@@ -15,15 +15,9 @@ const SAFETY_BUDGET: Duration = Duration::from_secs(1);
 /// Only replace an incumbent decision with a move admitting a forced
 /// winning continuation against every legal reply. Later recomputation is
 /// independent, so this is not a promise to execute the rest of the line.
-#[cfg(test)]
 pub fn endgame_override(view: &Observation, fallback: &Action) -> Option<Action> {
-    endgame_measured(view, fallback).0
-}
-
-pub(crate) fn endgame_measured(view: &Observation, fallback: &Action) -> (Option<Action>, bool) {
-    let mut budget = Budget { remaining: MAX_NODES, start: Instant::now(), watchdog: false };
-    let choice = solve(view, fallback, &mut budget);
-    (choice, budget.watchdog)
+    let mut budget = Budget { remaining: MAX_NODES, start: Instant::now() };
+    solve(view, fallback, &mut budget)
 }
 
 fn solve(view: &Observation, fallback: &Action, budget: &mut Budget) -> Option<Action> {
@@ -122,7 +116,6 @@ fn finish<'a>(game: &Game, menu: &'a [Action]) -> Option<&'a Action> {
 struct Budget {
     remaining: usize,
     start: Instant,
-    watchdog: bool,
 }
 
 #[derive(Debug)]
@@ -134,11 +127,9 @@ impl Budget {
             return Err(Cutoff);
         }
         if !crate::hard_bot::search::incumbent_has_time() {
-            self.watchdog = true;
             return Err(Cutoff);
         }
         if self.start.elapsed() >= SAFETY_BUDGET {
-            self.watchdog = true;
             return Err(Cutoff);
         }
         self.remaining -= 1;
@@ -247,7 +238,7 @@ mod tests {
         let mut v = g.observation();
         v.card_knowledge.known_opponent_hand.clear();
         assert!(public_position(&v).is_none());
-        let mut b = Budget { remaining: 0, start: Instant::now(), watchdog: false };
+        let mut b = Budget { remaining: 0, start: Instant::now() };
         assert!(forced(&g, 0, 4, &mut b).is_err());
     }
 

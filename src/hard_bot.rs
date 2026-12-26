@@ -145,11 +145,11 @@ impl HardBot {
     }
 
     fn search_policy() -> PlayPolicy {
-        PlayPolicy::Searched(search::Search::new(setup::policy("deep", 1), SEARCH_SEED))
+        PlayPolicy::Searched(search::Search::new(setup::policy(1), SEARCH_SEED))
     }
 
     fn deal_with_tablebase(seed: u64, size: DealSize, tablebase: Option<PackedFile>) -> (Game, Self, HardSetupTrace) {
-        Self::deal_with_policy(seed, size, tablebase, PlayPolicy::Archived(setup::policy("deep", 1)))
+        Self::deal_with_policy(seed, size, tablebase, PlayPolicy::Archived(setup::policy(1)))
     }
 
     fn deal_with_policy(seed: u64, size: DealSize, tablebase: Option<PackedFile>, policy: PlayPolicy) -> (Game, Self, HardSetupTrace) {
@@ -206,15 +206,13 @@ impl HardBot {
     /// Medium (archived policy) for either seat, without the endgame table.
     /// For headless self-play and evaluation; pair with `two_seat_deal`.
     pub fn medium_for_seat(seat: usize) -> Self {
-        Self { policy: PlayPolicy::Archived(setup::policy("deep", seat)), tablebase: None }
+        Self { policy: PlayPolicy::Archived(setup::policy(seat)), tablebase: None }
     }
 
     /// Hard (searched policy) for either seat, without the endgame table.
     pub fn hard_for_seat(seat: usize) -> Self {
-        let policy = PlayPolicy::Searched(search::Search::new(
-            setup::policy("deep", seat),
-            if seat == 1 { SEARCH_SEED } else { SEARCH_SEED ^ 0x5eed },
-        ));
+        let policy =
+            PlayPolicy::Searched(search::Search::new(setup::policy(seat), if seat == 1 { SEARCH_SEED } else { SEARCH_SEED ^ 0x5eed }));
         Self { policy, tablebase: None }
     }
 
@@ -422,7 +420,7 @@ mod tests {
                 current.players[0] = reference.players[0].clone();
                 current.memory = reference.memory.clone();
                 current.start();
-                let mut reference_bot = setup::policy("deep", 1);
+                let mut reference_bot = setup::policy(1);
                 for _ in 0..24 {
                     if current.is_finished() {
                         break;
@@ -485,9 +483,6 @@ mod tests {
         }
     }
 }
-
-#[cfg(all(test, feature = "observer-tables"))]
-mod observation_coverage;
 
 #[cfg(all(test, feature = "observer-tables"))]
 mod observation_coverage5;

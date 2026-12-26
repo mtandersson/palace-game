@@ -4,7 +4,7 @@ use super::search_memory::{HintMemory, RerootHint};
 use crate::web_clock::Instant;
 use crate::{
     bot::{
-        house_ladder::{CapacityGuard, HouseV2, HouseV2Profile},
+        house_ladder::{CapacityGuard, HouseV2},
         Action, Bot, Observation, Phase, PublicEvent, VisibleZone,
     },
     counting::{Concealed, PublicMemory},
@@ -369,7 +369,7 @@ fn trajectory(
     }
     // Simulated rival observes its own sampled hand but never this actor's
     // authoritative hand; likewise its hidden row is never passed to a bot.
-    let mut bots = [HouseV2::new(seed ^ 0xa72338, HouseV2Profile::Guard), HouseV2::new(seed ^ 0x924e43, HouseV2Profile::Guard)];
+    let mut bots = [HouseV2::new(seed ^ 0xa72338), HouseV2::new(seed ^ 0x924e43)];
     for plies in 1..horizon {
         if g.is_finished() {
             break;
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn expired_budget_still_returns_a_legal_move() {
         let view = deal(5, 3).observation();
-        let mut bot = Search::new(setup::policy("deep", view.seat), 9);
+        let mut bot = Search::new(setup::policy(view.seat), 9);
         let action = bot.choose_until(&view, Instant::now()).unwrap();
         assert_eq!(Some(&action), view.legal_actions.first());
     }
@@ -494,8 +494,8 @@ mod tests {
             for seed in 0..16 {
                 let view = deal(seed, n).observation();
                 assert!(!public_relead(&view) && view.stock_count > 0);
-                let mut bot = Search::new(setup::policy("deep", view.seat), 1);
-                assert_eq!(bot.choose(&view), setup::policy("deep", view.seat).choose(&view));
+                let mut bot = Search::new(setup::policy(view.seat), 1);
+                assert_eq!(bot.choose(&view), setup::policy(view.seat).choose(&view));
             }
         }
     }

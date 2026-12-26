@@ -1,6 +1,5 @@
 //! Policy interface for ordinary bots; the engine owns law, hidden cards and outcomes.
-// Preserve the tested L13 dependency chain, including archived policy branches.
-#[allow(dead_code)]
+// The tested L13 dependency chain.
 pub(crate) mod house_ladder;
 mod standard_medium;
 pub use standard_medium::StandardMedium;
