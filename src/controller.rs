@@ -67,6 +67,14 @@ fn describe_play(cards: &[Card], on: Option<Card>) -> String {
     }
 }
 
+/// What the table showed just before a move, which its animation starts from.
+struct BeforeMove {
+    stock: usize,
+    pile: (usize, Option<Card>),
+    discarded: usize,
+    counting: CountingFrame,
+}
+
 struct Flight {
     from: Vec2,
     to: Vec2,
@@ -82,6 +90,15 @@ struct Flight {
 }
 
 impl Flight {
+    fn new(from: Vec2, to: Vec2, face: Option<Card>, began: f64, duration: f64) -> Self {
+        Self { from, to, face, began, duration, flip: false, prior_pile: None, leading: Vec::new(), pickup: None, reveal_portion: 1. }
+    }
+
+    /// A face-up card moving between the hand and the board before the start.
+    fn setup(from: Vec2, to: Vec2, face: Card, began: f64) -> Self {
+        Self::new(from, to, Some(face), began, 0.42)
+    }
+
     fn progress(&self, now: f64) -> f32 {
         ((now - self.began) / self.duration).clamp(0., 1.) as f32
     }
@@ -334,9 +351,7 @@ impl Table {
             // A failed blind appends the pile. Do not sort those future arrivals
             // into the visible hand while the card is still turning over.
             Zone::Hand if who == 0 && self.flipping() => self.visible_hand(0),
-            Zone::Hand => p.hand.len(),
-            Zone::Open => p.open.len(),
-            Zone::Hidden => p.hidden.len(),
+            _ => p.row(zone).len(),
         };
         let mut order: Vec<_> = (0..count).collect();
         if who == 0 && zone == Zone::Hand {
@@ -483,18 +498,7 @@ impl Table {
         for i in hand.len() - count..hand.len() {
             self.refills.push_back((
                 seat,
-                Flight {
-                    from: layout::stock(),
-                    to: points[i],
-                    face: (seat == 0).then(|| hand[i]),
-                    began: 0.,
-                    duration: 0.32,
-                    flip: seat == 0,
-                    prior_pile: None,
-                    leading: Vec::new(),
-                    pickup: None,
-                    reveal_portion: 1.,
-                },
+                Flight { flip: seat == 0, ..Flight::new(layout::stock(), points[i], (seat == 0).then(|| hand[i]), 0., 0.32) },
             ));
         }
     }
@@ -602,6 +606,32 @@ impl Table {
         }
     }
 
+    fn before_move(&self) -> BeforeMove {
+        BeforeMove {
+            stock: self.game.stock.len(),
+            pile: (self.game.pile.len(), self.game.pile.last().copied()),
+            discarded: self.game.discarded_count(),
+            counting: self.before_counting_motion(),
+        }
+    }
+
+    /// Animate a play, blind reveal or gamble that the engine has just
+    /// accepted, with any refills and pile clear that follow it.
+    fn animate_play(&mut self, seat: usize, from: Vec2, leading: Vec<(Vec2, Card)>, blind: bool, now: f64, before: BeforeMove) {
+        let top = self.game.last_card;
+        self.animate(from, layout::pile(), top, blind, now, before.counting);
+        // A gambled stock card is not a refill, and hidden cards are only
+        // played once the stock is gone.
+        if !blind {
+            self.queue_refills(seat, before.stock);
+        }
+        self.queue_pile_clear(before.discarded, top);
+        if let Some(f) = &mut self.flight {
+            f.prior_pile = Some(before.pile);
+            f.leading = leading;
+        }
+    }
+
     fn before_counting_motion(&self) -> CountingFrame {
         CountingFrame {
             // Snapshot even when toggled off: the player may enable counting
@@ -638,18 +668,7 @@ impl Table {
                 }
             }
             self.counting_motion = before;
-            self.flight = Some(Flight {
-                from,
-                to,
-                face,
-                began: now,
-                duration: 0.29,
-                flip,
-                prior_pile: None,
-                leading: Vec::new(),
-                pickup: None,
-                reveal_portion: 1.,
-            });
+            self.flight = Some(Flight { flip, ..Flight::new(from, to, face, now, 0.29) });
         }
     }
 
@@ -671,18 +690,7 @@ impl Table {
             let points = self.hand_row(0);
             for (index, &card) in hand.iter().enumerate().skip(old_hand) {
                 if let Some(slot) = open.iter().position(|&face| face == card) {
-                    self.setup_returns.push(Flight {
-                        from: origins[slot],
-                        to: points[index],
-                        face: Some(card),
-                        began: now,
-                        duration: 0.42,
-                        flip: false,
-                        prior_pile: None,
-                        leading: Vec::new(),
-                        pickup: None,
-                        reveal_portion: 1.,
-                    });
+                    self.setup_returns.push(Flight::setup(origins[slot], points[index], card, now));
                 }
             }
         }
@@ -702,12 +710,11 @@ impl Table {
             self.selected.remove(position);
             return;
         }
-        let current = &self.game.players[0];
-        let cards = match self.game.zone() {
-            Zone::Hand => &current.hand,
-            Zone::Open => &current.open,
-            Zone::Hidden => return,
-        };
+        let zone = self.game.zone();
+        if zone == Zone::Hidden {
+            return;
+        }
+        let cards = self.game.players[0].row(zone);
         let same = self.selected.iter().all(|&n| cards.get(n).map(|c| c.rank) == cards.get(index).map(|c| c.rank));
         if !same && self.game.rules() == RuleSet::Standard {
             self.selected.clear();
@@ -801,12 +808,7 @@ impl Table {
     }
 
     fn has_play(&self) -> bool {
-        let p = &self.game.players[self.game.turn];
-        let count = match self.game.zone() {
-            Zone::Hand => p.hand.len(),
-            Zone::Open => p.open.len(),
-            Zone::Hidden => p.hidden.len(),
-        };
+        let count = self.game.players[self.game.turn].row(self.game.zone()).len();
         (0..count).any(|i| self.game.can_play(i))
     }
 
@@ -968,8 +970,7 @@ impl Table {
         };
         let starts = if self.selected.len() > 1 && !self.reduced_motion {
             let points = self.zone_row(0, self.game.zone());
-            let player = &self.game.players[0];
-            let faces = if self.game.zone() == Zone::Open { &player.open } else { &player.hand };
+            let faces = self.game.players[0].row(self.game.zone());
             self.selected
                 .iter()
                 .map(|&i| {
@@ -980,11 +981,7 @@ impl Table {
         } else {
             Vec::new()
         };
-        let old_stock = self.game.stock.len();
-        let before = self.game.pile.len();
-        let old_discarded = self.game.discarded_count();
-        let old_top = self.game.pile.last().copied();
-        let counting = self.before_counting_motion();
+        let before = self.before_move();
         let played = if hidden {
             self.game.play(&[index])
         } else if gambling {
@@ -995,16 +992,9 @@ impl Table {
         if played {
             let value = self.game.last_card;
             let taken =
-                (hidden || gambling) && self.game.pile.is_empty() && self.game.turn != 0 && self.game.players[0].hand.len() > before;
-            self.animate(from, layout::pile(), value, hidden || gambling, now, counting);
-            if !gambling {
-                self.queue_refills(0, old_stock);
-            }
-            self.queue_pile_clear(old_discarded, value);
-            if let Some(f) = &mut self.flight {
-                f.prior_pile = Some((before, old_top));
-                f.leading = motion::group(self.game.last_public_play(), |face| starts.iter().find(|(c, _)| *c == face).map(|&(_, at)| at));
-            }
+                (hidden || gambling) && self.game.pile.is_empty() && self.game.turn != 0 && self.game.players[0].hand.len() > before.pile.0;
+            let leading = motion::group(self.game.last_public_play(), |face| starts.iter().find(|(c, _)| *c == face).map(|&(_, at)| at));
+            self.animate_play(0, from, leading, hidden || gambling, now, before);
             self.message = match value {
                 Some(c) if taken => format!("You revealed {} and picked up the pile.", compact_card(c)),
                 Some(c) if self.game.pile.is_empty() => format!("You played {} and cleared the pile.", compact_card(c)),
@@ -1076,11 +1066,9 @@ impl Table {
         let points = self.zone_row(1, zone);
         let open = (zone == Zone::Open).then(|| self.game.players[1].open.clone());
         let from = points.first().copied().unwrap_or_else(|| layout::hand_row(1, 1)[0] + vec2(0., 8.));
-        let old_stock = self.game.stock.len();
-        let old_pile = self.game.pile.len();
-        let old_discarded = self.game.discarded_count();
-        let old_top = self.game.pile.last().copied();
-        let mut counting = self.before_counting_motion();
+        let mut before = self.before_move();
+        let old_top = before.pile.1;
+        let counting = &mut before.counting;
         if open.is_some() && !self.reduced_motion && !self.standard_piles[1].is_empty() {
             counting.under_open = self.board_row(1, true);
         }
@@ -1095,7 +1083,7 @@ impl Table {
                 return;
             }
             Action::PickUp => {
-                self.animate(layout::pile(), from, None, false, now, counting);
+                self.animate(layout::pile(), from, None, false, now, before.counting);
                 if let Some((count, top)) = pickup {
                     self.animate_bot_pickup(count, top, false);
                 }
@@ -1146,15 +1134,9 @@ impl Table {
                         .collect();
                     counting.remaining = Some((zone, remaining));
                 }
-                self.animate(origin, layout::pile(), value, blind, now, counting);
-                if !blind {
-                    self.queue_refills(1, old_stock);
-                }
-                self.queue_pile_clear(old_discarded, value);
-                if let Some(f) = &mut self.flight {
-                    f.prior_pile = Some((old_pile, old_top));
-                    f.leading = leading;
-                    if blind {
+                self.animate_play(1, origin, leading, blind, now, before);
+                if blind {
+                    if let Some(f) = &mut self.flight {
                         f.reveal_portion = motion::Pickup::REVEAL_PORTION;
                     }
                 }

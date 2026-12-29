@@ -75,23 +75,7 @@ fn public_worlds(view: &Observation) -> Option<Vec<Game>> {
     {
         return None;
     }
-    let mut mask = 0u64;
-    for card in view
-        .own_hand
-        .iter()
-        .chain(&k.known_opponent_hand)
-        .chain(&k.unknown)
-        .chain(view.players.iter().flat_map(|p| &p.open))
-        .chain(&view.pile)
-        .chain(&k.cleared)
-    {
-        let bit = 1u64 << card.deck_index();
-        if mask & bit != 0 {
-            return None;
-        }
-        mask |= bit;
-    }
-    if mask.count_ones() as usize != Card::DECK_SIZE {
+    if !view.accounts_for_deck() {
         return None;
     }
 
@@ -110,26 +94,9 @@ fn public_worlds(view: &Observation) -> Option<Vec<Game>> {
         other.extend_from_slice(hand);
 
         worlds.push(Game {
-            players,
-            stock: Vec::new(),
             pile: view.pile.clone(),
-            turn: view.seat,
-            winner: None,
-            setup: false,
-            last_card: None,
-            rules: RuleSet::House,
-            deal_size: DealSize::STANDARD,
             discarded: k.cleared.clone(),
-            memory: Default::default(),
-            setup_stacked: false,
-            empty_slots: 0,
-            setup_extras: Vec::new(),
-            observer_setup: None,
-            rng: 0,
-            forced_lead: None,
-            stock_relead: false,
-            history: Default::default(),
-            repetitions: Default::default(),
+            ..Game::from_position(RuleSet::House, DealSize::STANDARD, players, view.seat)
         });
     });
     // Exact root slot order is preserved for our own hand and both

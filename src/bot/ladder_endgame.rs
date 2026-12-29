@@ -3,7 +3,7 @@
 use super::{Action, Observation, Phase, VisibleZone};
 #[cfg(target_arch = "wasm32")]
 use crate::web_clock::Instant;
-use crate::{Card, DealSize, Game, Player, RuleSet, Zone};
+use crate::{DealSize, Game, Player, RuleSet, Zone};
 use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
@@ -68,15 +68,7 @@ fn public_position(view: &Observation) -> Option<Game> {
     {
         return None;
     }
-    let mut seen = 0u64;
-    for c in view.own_hand.iter().chain(&knowledge.known_opponent_hand).chain(&view.pile).chain(&knowledge.cleared) {
-        let bit = 1u64 << c.deck_index();
-        if seen & bit != 0 {
-            return None;
-        }
-        seen |= bit;
-    }
-    if seen.count_ones() as usize != Card::DECK_SIZE {
+    if !view.accounts_for_deck() {
         return None;
     }
 
@@ -84,26 +76,9 @@ fn public_position(view: &Observation) -> Option<Game> {
     players[view.seat].hand = view.own_hand.clone();
     players[1 - view.seat].hand = knowledge.known_opponent_hand.clone();
     let root = Game {
-        players,
-        stock: Vec::new(),
         pile: view.pile.clone(),
-        turn: view.seat,
-        winner: None,
-        setup: false,
-        last_card: None,
-        rules: RuleSet::House,
-        deal_size: DealSize::STANDARD,
         discarded: knowledge.cleared.clone(),
-        memory: Default::default(),
-        setup_stacked: false,
-        empty_slots: 0,
-        setup_extras: Vec::new(),
-        observer_setup: None,
-        rng: 0,
-        forced_lead: None,
-        stock_relead: false,
-        history: Default::default(),
-        repetitions: Default::default(),
+        ..Game::from_position(RuleSet::House, DealSize::STANDARD, players, view.seat)
     };
     (root.legal_actions() == view.legal_actions).then_some(root)
 }
@@ -178,6 +153,7 @@ fn forced(game: &Game, seat: usize, depth: usize, budget: &mut Budget) -> Result
 mod tests {
     use super::*;
     use crate::bot::{Bot, HeuristicBot};
+    use crate::Card;
 
     fn position(mine: &[u8], theirs: &[u8], pile: &[u8]) -> Game {
         let mut game = Game::with_rules(1, RuleSet::House, DealSize::STANDARD);

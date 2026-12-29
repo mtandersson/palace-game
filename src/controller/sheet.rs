@@ -428,11 +428,7 @@ mod tests {
                     continue;
                 }
                 let zone = t.game.zone();
-                let count = match zone {
-                    Zone::Hand => t.game.players[0].hand.len(),
-                    Zone::Open => t.game.players[0].open.len(),
-                    Zone::Hidden => t.game.players[0].hidden.len(),
-                };
+                let count = t.game.players[0].row(zone).len();
                 let ui = layout::ui(t.has_take());
                 let before = t.game.observation();
                 if zone != Zone::Hidden {

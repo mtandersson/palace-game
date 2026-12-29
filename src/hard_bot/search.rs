@@ -224,23 +224,7 @@ impl<'a> Worlds<'a> {
         {
             return None;
         }
-        let mut all = 0;
-        for c in v
-            .own_hand
-            .iter()
-            .chain(&k.known_opponent_hand)
-            .chain(&k.unknown)
-            .chain(v.players.iter().flat_map(|p| &p.open))
-            .chain(&v.pile)
-            .chain(&k.cleared)
-        {
-            let b = bit(c);
-            if all & b != 0 {
-                return None;
-            }
-            all |= b;
-        }
-        if all.count_ones() as usize != Card::DECK_SIZE {
+        if !v.accounts_for_deck() {
             return None;
         }
         let eligible = k.odds(Concealed::OpponentHand).iter().fold(0, |mask, p| mask | bit(&p.card));
@@ -299,26 +283,15 @@ impl<'a> Worlds<'a> {
         exposed.retain(|c| v.own_hand.contains(c));
         memory.picked_up(v.seat, &exposed);
         let mut g = Game {
-            players,
             stock: deck,
             pile: v.pile.clone(),
-            turn: v.seat,
-            winner: None,
-            setup: false,
             last_card: v.pile.last().copied(),
-            rules: v.rules,
-            deal_size: self.size,
             discarded: k.cleared.clone(),
             memory,
-            setup_stacked: false,
-            empty_slots: 0,
-            setup_extras: Vec::new(),
-            observer_setup: None,
             rng,
-            forced_lead: None,
             stock_relead: public_relead(v),
             history: v.history.iter().cloned().collect(),
-            repetitions: Default::default(),
+            ..Game::from_position(v.rules, self.size, players, v.seat)
         };
         if v.history.is_empty() && v.pile.is_empty() && g.legal_actions() != v.legal_actions {
             g.forced_lead = v.legal_actions.iter().find_map(|action| match action {

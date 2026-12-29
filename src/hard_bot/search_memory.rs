@@ -36,10 +36,7 @@ impl MoveKey {
     fn from_legal(view: &Observation, action: &Action) -> Option<Self> {
         match action {
             Action::Play { from, slots } => {
-                let row = match from {
-                    VisibleZone::Hand => &view.own_hand,
-                    VisibleZone::Open => &view.players.get(view.seat)?.open,
-                };
+                let row = view.own_row(*from);
                 let set = slots.iter().try_fold(0u64, |set, &i| Some(set | (1 << row.get(i)?.deck_index())))?;
                 Some(Self::Play(*from, set))
             }

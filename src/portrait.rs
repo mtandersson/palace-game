@@ -5,6 +5,7 @@ use crate::controller::view::{Frame, PileCounts, PileGroup, Ranks, SheetView, To
 use crate::controller::NewGame;
 use crate::layout::{self, Portrait, PW};
 use crate::render::{card, draw_outcome, draw_pile, draw_sweep, half_card, opponent_detail, percent, placeholder, rounded};
+use crate::rules_text;
 use crate::typography::Face;
 use crate::{box_rect, Deck, Fonts, BELT, CW, FELT, GOLD, INK, IVORY, LINE, MINT, PAPER_DIM};
 use macroquad::prelude::*;
@@ -328,25 +329,25 @@ fn draw_odds_sheet(fonts: &Fonts, deck: &Deck, p: Portrait, odds: Option<&Toolti
 
 fn draw_rules(fonts: &Fonts, p: Portrait, house: bool) {
     let common = [
-        "The first player to get rid of every card wins.",
-        "Match or beat the pile’s top rank. Aces rank highest.",
-        "Twos reset. Tens and four equal ranks clear the pile.",
+        rules_text::GOAL,
+        rules_text::BEAT_TOP,
+        rules_text::CLEARS,
         "Tap a card to raise it, then more of the same rank to add them. Press Play, or flick the cards up.",
-        "Play your hand, then your face-up cards, then hidden cards.",
+        rules_text::ZONES,
     ];
     let own: &[&str] = if house {
         &[
             "You may take the pile or try the stock even if you can play.",
-            "No finish on 2, 10 or ace. A final blind one fails.",
+            rules_text::LAST_CARD,
             "Straights: 3+ consecutive ranks from 2–9 or J–A. Any suit. The lowest must play; the highest goes on top.",
         ]
     } else {
         &[
             "Before the start, tap a hand card and then one of your table cards to swap them. Equal ranks stack instead, on either side, and end the swaps.",
-            "With no legal move, draw blind or take the pile.",
+            rules_text::NO_MOVE,
         ]
     };
-    let last = ["If a blind card cannot be played, take the pile.", "Empty stock: the same position three times is a draw."];
+    let last = [rules_text::BLIND_FAILS, rules_text::REPETITION];
     let back = p.primary(false);
     // The longest rules still fit a short screen in a smaller size.
     let (size, step, lines) = [(16, 21., 8.), (15, 19., 6.), (14, 17., 4.), (13, 16., 3.)]

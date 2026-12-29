@@ -3,6 +3,7 @@
 use crate::controller::new_game::{size_rect, CANCEL, DEAL, PICK_HOUSE, PICK_STANDARD};
 use crate::controller::view::{Frame, Marker, PileGroup, Ranks, Sweep, Tooltip};
 use crate::controller::{Difficulty, NewGame};
+use crate::rules_text;
 use crate::{
     box_rect, ease, layout, motion, Deck, Fonts, AUTOPLAY, BELT, BG, CH, CLEARED, CLOSE, COUNTING, CW, FELT, GOLD, H, HELP, HOUSE, INK,
     IVORY, LINE, MINT, PAPER_DIM, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W,
@@ -512,7 +513,7 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
             .fit(566.)
             .draw(216., 188., IVORY);
         for (i, line) in [
-            "The first player to get rid of every card wins.",
+            rules_text::GOAL,
             if house {
                 "Auto draw collects pairs. Drag cards to stack or replace. Fill every slot to start."
             } else {
@@ -520,27 +521,19 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
             },
             "Click a card or drag it to the play pile. Right-click or Shift-click to mark cards.",
             "Click the last matching card or press Enter to play a group.",
-            "Match or beat the pile’s top rank. Aces rank highest.",
-            "Twos reset. Tens and four equal ranks clear the pile.",
-            "Play your hand, then your face-up cards, then hidden cards.",
-            if house {
-                "You may take a nonempty pile or try the stock, even to open or after a clear."
-            } else {
-                "With no legal move, draw blind or take the pile."
-            },
-            "If a blind card cannot be played, take the pile.",
-            if house {
-                "No finish on 2, 10 or ace. A final blind one fails."
-            } else {
-                "Counting shows Standard endgame points when covered. Draws count as 1."
-            },
+            rules_text::BEAT_TOP,
+            rules_text::CLEARS,
+            rules_text::ZONES,
+            if house { "You may take a nonempty pile or try the stock, even to open or after a clear." } else { rules_text::NO_MOVE },
+            rules_text::BLIND_FAILS,
+            if house { rules_text::LAST_CARD } else { "Counting shows Standard endgame points when covered. Draws count as 1." },
             if house {
                 "Straights: 3+ consecutive ranks from 2–9 or J–A. Any suit."
             } else {
                 "Autoplay plays only when exactly one move is legal."
             },
             if house { "The lowest must play; the highest goes on top." } else { "" },
-            "Empty stock: the same position three times is a draw.",
+            rules_text::REPETITION,
         ]
         .iter()
         .enumerate()

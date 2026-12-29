@@ -3,7 +3,7 @@
 //! perfect-information search.
 use crate::bot::{Action, Observation, Phase, PublicEvent, VisibleZone};
 use crate::{Card, DealSize, Game, Player, Rank, RuleSet, Suit, Zone};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 
 use super::STANDARD_TABLE;
 const RULES: RuleSet = if STANDARD_TABLE { RuleSet::Standard } else { RuleSet::House };
@@ -163,19 +163,11 @@ impl ObsKey {
         if v.phase != Phase::Play(zone) {
             return None;
         }
-        let live: Vec<_> =
-            v.own_hand.iter().chain(&k.known_opponent_hand).chain(&own.open).chain(&opp.open).chain(&k.unknown).copied().collect();
-        if live.len() + k.cleared.len() != Card::DECK_SIZE {
+        if !v.accounts_for_deck() {
             return None;
         }
-        let mut seen = 0u64;
-        for c in live.iter().chain(&k.cleared) {
-            let b = 1u64 << c.deck_index();
-            if seen & b != 0 {
-                return None;
-            }
-            seen |= b;
-        }
+        let live: Vec<_> =
+            v.own_hand.iter().chain(&k.known_opponent_hand).chain(&own.open).chain(&opp.open).chain(&k.unknown).copied().collect();
         Some(key(
             pack(ranks(&live, false)),
             [&v.own_hand, &k.known_opponent_hand, &own.open, &opp.open],
@@ -280,31 +272,11 @@ fn worlds(k: ObsKey, mut f: impl FnMut(Game)) {
         let hidden = &rest[u..];
         assert_eq!(hidden.len(), h0 + h1);
         permutation(&mut hand, 0, &mut |opp| {
-            let mut g = Game {
-                players: [
-                    Player { hand: own.clone(), open: open_own.clone(), hidden: hidden[..h0].to_vec() },
-                    Player { hand: opp.to_vec(), open: open_opp.clone(), hidden: hidden[h0..].to_vec() },
-                ],
-                stock: Vec::new(),
-                pile: Vec::new(),
-                turn: 0,
-                winner: None,
-                setup: false,
-                last_card: None,
-                rules: RULES,
-                deal_size: DealSize::STANDARD,
-                discarded: discarded.clone(),
-                memory: Default::default(),
-                setup_stacked: false,
-                empty_slots: 0,
-                setup_extras: Vec::new(),
-                observer_setup: None,
-                rng: 0,
-                forced_lead: None,
-                stock_relead: false,
-                history: VecDeque::new(),
-                repetitions: Default::default(),
-            };
+            let players = [
+                Player { hand: own.clone(), open: open_own.clone(), hidden: hidden[..h0].to_vec() },
+                Player { hand: opp.to_vec(), open: open_opp.clone(), hidden: hidden[h0..].to_vec() },
+            ];
+            let mut g = Game { discarded: discarded.clone(), ..Game::from_position(RULES, DealSize::STANDARD, players, 0) };
             g.memory.picked_up(1, &known);
             g.record_public(PublicEvent::Cleared { seat: 0, reason: crate::bot::ClearReason::Ten, count: 1 });
             g.record_endgame_position();

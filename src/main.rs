@@ -5,6 +5,7 @@ mod layout;
 mod motion;
 mod portrait;
 mod render;
+mod rules_text;
 mod typography;
 mod window_size;
 

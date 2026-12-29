@@ -13,6 +13,8 @@ const SHA256: &str = "ee4da2f553defa0a3f87ea93fbe77be44624df7544e0769714ec1243a1
 pub const BYTES: u64 = 126_694_725;
 const CACHE_FILE: &str = "house-v1.packed";
 
+const STANDARD_URL: &str = "https://github.com/mtandersson/palace-game/releases/download/standard-tablebase-v2/standard-through-six.packed";
+const STANDARD_SHA256: &str = "e44f49b354eff78e4155bbb63b00f1a66493f934c2433a76fd526a9223a7c12c";
 pub const STANDARD_BYTES: u64 = 111_042_009;
 pub(super) static STANDARD_TABLE: OnceLock<Mutex<StandardFile>> = OnceLock::new();
 struct Asset<T: 'static> {
@@ -56,9 +58,9 @@ pub fn start_standard() -> mpsc::Receiver<Status> {
     start_worker(Asset {
         env: standard::ENV,
         default_path: standard::DEFAULT,
-        url: "https://github.com/mtandersson/palace-game/releases/download/standard-tablebase-v2/standard-through-six.packed",
+        url: STANDARD_URL,
         bytes: STANDARD_BYTES,
-        hash: "e44f49b354eff78e4155bbb63b00f1a66493f934c2433a76fd526a9223a7c12c",
+        hash: STANDARD_SHA256,
         // Regenerated v2 is byte-identical to v1. Keep verified cached copies.
         cache: "standard-v1.packed",
         table: &STANDARD_TABLE,
@@ -176,6 +178,17 @@ fn install(mut source: impl Read, path: &Path, size: u64, hash: &str, report: &i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The browser build reads the same facts from its own list.
+    #[test]
+    fn browser_downloads_the_same_tables() {
+        let listed: String = include_str!("../../web/tables.json").split_whitespace().collect();
+        for (url, bytes, sha) in [(URL, BYTES, SHA256), (STANDARD_URL, STANDARD_BYTES, STANDARD_SHA256)] {
+            let asset = url.strip_prefix("https://github.com/mtandersson/palace-game/releases/download/").unwrap();
+            assert!(listed.contains(&format!(r#""size":{bytes},"asset":"{asset}","sha":"{sha}""#)), "{asset}");
+        }
+    }
+
     const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
     #[test]
