@@ -163,9 +163,9 @@ impl Table {
         }
         self.selected.clear();
         if !self.reduced_motion {
-            self.counting_motion = before;
+            self.animations.before = before;
             let i = self.game.players[0].open.iter().position(|&c| c == face).unwrap();
-            self.setup_open_moves.push(Flight::setup(from, self.board_row(0, false)[i], face, now));
+            self.animations.setup_open_moves.push(Flight::setup(from, self.board_row(0, false)[i], face, now));
         }
         self.queue_refills(0, stock);
         self.placement_message();
@@ -280,14 +280,14 @@ impl Table {
             Some(HandDrop::Stack(top)) => {
                 self.selected = vec![hand];
                 self.stack(who, top, now);
-                if let (Some(at), Some(f)) = (release, &mut self.flight) {
+                if let (Some(at), Some(f)) = (release, &mut self.animations.flight) {
                     f.from = at;
                 }
             }
             Some(HandDrop::Swap) => {
                 self.selected = vec![hand];
                 self.swap(open, now);
-                if let (Some(at), Some(s)) = (release, &mut self.setup_swap) {
+                if let (Some(at), Some(s)) = (release, &mut self.animations.setup_swap) {
                     s.released_at = Some(at);
                 }
             }
@@ -377,15 +377,15 @@ impl Table {
         }
         self.selected.clear();
         if !self.reduced_motion {
-            self.counting_motion = before;
+            self.animations.before = before;
             let cards = &self.game.players[0].hand;
             let hand_points = self.hand_row(0);
             let board = self.board_row(0, false)[base];
-            self.setup_returns.extend((base..end).map(|i| {
+            self.animations.setup_returns.extend((base..end).map(|i| {
                 let to = hand_points[cards.len() - (end - base) + (i - base)];
                 Flight::setup(origins[i], to, old_open[i], now)
             }));
-            self.setup_open_moves.push(Flight::setup(from, board, face, now));
+            self.animations.setup_open_moves.push(Flight::setup(from, board, face, now));
         }
         self.message = "Pile replaced. All its old cards returned to your hand.".into();
     }
@@ -400,15 +400,15 @@ impl Table {
         }
         self.selected.clear();
         if !self.reduced_motion {
-            self.counting_motion = before;
+            self.animations.before = before;
             let p = &self.game.players[0];
             let points = self.hand_row(0);
             for (j, &face) in p.hand.iter().enumerate().skip(hand_len) {
                 let origin = if face == old[i] { from } else { origins[old.iter().position(|&c| c == face).unwrap()] };
-                self.setup_returns.push(Flight::setup(origin, points[j], face, now));
+                self.animations.setup_returns.push(Flight::setup(origin, points[j], face, now));
             }
             if let Some(j) = p.open.iter().position(|&c| c == old[i]) {
-                self.setup_open_moves.push(Flight::setup(from, self.board_row(0, false)[j], old[i], now));
+                self.animations.setup_open_moves.push(Flight::setup(from, self.board_row(0, false)[j], old[i], now));
             }
         }
         self.placement_message();
@@ -449,7 +449,7 @@ mod tests {
             assert_eq!(t.game.players[0].open[0], ace);
             assert_eq!(t.game.players[0].hand[1], five);
             assert_eq!(t.in_motion(1.03), !reduced);
-            if let Some(s) = &t.setup_swap {
+            if let Some(s) = &t.animations.setup_swap {
                 assert_eq!(s.positions(s.began).0, to - offset);
             }
             t.advance_motion(2.);
@@ -613,8 +613,8 @@ mod tests {
             assert_eq!(t.game.players[0].open[1], extra);
             assert_eq!(t.game.stock.len(), 33);
             if !reduced {
-                assert_eq!(t.flight.as_ref().unwrap().from, release - offset);
-                assert_eq!(t.refills.len(), 1);
+                assert_eq!(t.animations.flight.as_ref().unwrap().from, release - offset);
+                assert_eq!(t.animations.refills.len(), 1);
             }
             t.advance_motion(1.5);
             t.advance_motion(2.);
@@ -623,19 +623,19 @@ mod tests {
             drag(&mut t, left, vec2(587., 480.), 2.1);
             assert_eq!(t.game.players[0].open[3], extra);
             assert_eq!(t.game.players[0].hand.len(), 3);
-            assert!(t.refills.is_empty());
+            assert!(t.animations.refills.is_empty());
             t.advance_motion(3.);
             drag(&mut t, vec2(587., 480.), vec2(500., 597.), 3.);
             assert_eq!(t.game.players[0].open, base);
             assert_eq!(t.game.players[0].hand[3], extra);
             if !reduced {
                 assert_eq!(t.visible_hand(0), 3);
-                assert_eq!(t.setup_returns[0].to, t.hand_row(0)[3]);
+                assert_eq!(t.animations.setup_returns[0].to, t.hand_row(0)[3]);
             }
             t.advance_motion(3.5);
             assert_eq!(t.visible_hand(0), 4);
             assert_eq!(t.game.stock.len(), 33);
-            assert!(t.refills.is_empty());
+            assert!(t.animations.refills.is_empty());
         }
     }
 
@@ -675,11 +675,14 @@ mod tests {
             assert_eq!(&t.game.players[0].hand[2..], &[old_base, extras[0], extras[1]]);
             assert_eq!(t.visible_hand(0), if reduced { 5 } else { 2 });
             if !reduced {
-                assert_eq!(t.setup_open_moves[0].face, Some(ace));
-                assert_eq!(t.setup_returns.iter().map(|f| f.face.unwrap()).collect::<Vec<_>>(), [old_base, extras[0], extras[1]]);
+                assert_eq!(t.animations.setup_open_moves[0].face, Some(ace));
+                assert_eq!(
+                    t.animations.setup_returns.iter().map(|f| f.face.unwrap()).collect::<Vec<_>>(),
+                    [old_base, extras[0], extras[1]]
+                );
             }
             t.advance_motion(4.5);
-            assert!(t.setup_returns.is_empty() && t.setup_open_moves.is_empty());
+            assert!(t.animations.setup_returns.is_empty() && t.animations.setup_open_moves.is_empty());
             assert_eq!(t.visible_hand(0), 5);
         }
     }

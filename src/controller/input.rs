@@ -182,12 +182,7 @@ impl Table {
             t.reduced_motion = !t.reduced_motion;
             t.deal_began = now - 1.;
             t.bot_prep_skipped = true;
-            t.flight = None;
-            t.setup_swap = None;
-            t.setup_returns.clear();
-            t.setup_open_moves.clear();
-            t.pile_clear = None;
-            t.refills.clear();
+            t.animations = Default::default();
             if t.reduced_motion {
                 t.advance_auto_draw(now);
             }
@@ -317,7 +312,7 @@ mod tests {
         assert!(t.game.pile.is_empty());
         t.step(Input::default(), 18.);
         assert_eq!(t.game.pile.len(), 1);
-        assert!(t.flight.is_some());
+        assert!(t.animations.flight.is_some());
         assert_eq!(t.game.turn, 1);
         assert!(house().controls(10.).autoplay.is_none());
         assert!(Table::new(0., true).controls(10.).autoplay.is_none());
@@ -446,7 +441,7 @@ mod tests {
             assert!(t.game.can_play(0) && t.game.can_pickup() && t.game.can_gamble());
             let mut fixed = Fixed(action.clone());
             t.apply_bot_turn(1., |game| game.bot_turn_with(&mut fixed));
-            let f = t.flight.as_ref().unwrap();
+            let f = t.animations.flight.as_ref().unwrap();
             if action == Action::Gamble {
                 assert_eq!((f.from, f.to, f.flip), (STOCK, PILE, true));
                 let frame = t.frame(STOCK, 1.01);
@@ -459,7 +454,7 @@ mod tests {
                 assert_ne!(f.to, STOCK);
                 assert_eq!(t.game.stock.len(), 1);
             }
-            assert!(t.refills.is_empty());
+            assert!(t.animations.refills.is_empty());
         }
     }
 
@@ -528,8 +523,8 @@ mod tests {
             let now = 10. + frame as f64;
             assert!(!t.controls(now).play.enabled);
             assert!(!t.can_change_rules());
-            returns += t.setup_returns.len();
-            draws += usize::from(t.moving_refill().is_some());
+            returns += t.animations.setup_returns.len();
+            draws += usize::from(t.animations.moving_refill().is_some());
             t.frame(Vec2::ZERO, now);
             t.advance_motion(now);
         }
