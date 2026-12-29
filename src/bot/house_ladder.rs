@@ -87,13 +87,6 @@ impl<'a> View<'a> {
         }
     }
 
-    fn pos_from(&self, from: VisibleZone) -> &[Card] {
-        match from {
-            VisibleZone::Hand => &self.given.own_hand,
-            VisibleZone::Open => &self.given.players[self.given.seat].open,
-        }
-    }
-
     fn pressure(&self, top: u8, pile_count: usize) -> f64 {
         // Opponent unable to play now may still get a legal stock gamble.
         let w = if self.given.stock_count == 0 && self.opp_count <= 3 { 53. } else { 23. };
@@ -105,7 +98,7 @@ impl<'a> View<'a> {
     }
 
     fn move_stats(&self, from: VisibleZone, slots: &[usize]) -> (u8, u8, bool, f64) {
-        let cards = self.pos_from(from);
+        let cards = self.given.own_row(from);
         let low = slots.iter().map(|&i| u8::from(cards[i].rank)).min().expect("nonempty menu play");
         let high = slots.iter().map(|&i| u8::from(cards[i].rank)).max().expect("nonempty menu play");
         // A straight starts with a different rank than its top, so it
@@ -119,7 +112,7 @@ impl<'a> View<'a> {
         if !self.last_zone {
             return 0;
         }
-        let cards = self.pos_from(from);
+        let cards = self.given.own_row(from);
         if slots.len() == cards.len() {
             return 3;
         }
@@ -144,7 +137,7 @@ impl<'a> View<'a> {
             return false;
         }
         let (_, high, clear, _) = self.move_stats(from, slots);
-        if self.last_zone && !self.pos_from(from).iter().enumerate().any(|(i, c)| !slots.contains(&i) && ordinary(u8::from(c.rank))) {
+        if self.last_zone && !self.given.own_row(from).iter().enumerate().any(|(i, c)| !slots.contains(&i) && ordinary(u8::from(c.rank))) {
             return false;
         }
         clear || self.block[usize::from(high)] == 1.
@@ -354,7 +347,7 @@ fn keep_finisher(p: &View<'_>, from: VisibleZone, slots: &[usize]) -> bool {
     if !p.last_zone {
         return true;
     }
-    let cards = p.pos_from(from);
+    let cards = p.given.own_row(from);
     slots.len() == cards.len()
         || !cards.iter().any(|c| ordinary(u8::from(c.rank)))
         || cards.iter().enumerate().any(|(i, c)| !slots.contains(&i) && ordinary(u8::from(c.rank)))

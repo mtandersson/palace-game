@@ -84,6 +84,39 @@ pub struct Observation {
     pub card_knowledge: CardKnowledge,
 }
 
+impl Observation {
+    /// The acting seat's own face-up cards in one zone, in slot order.
+    pub fn own_row(&self, from: VisibleZone) -> &[Card] {
+        match from {
+            VisibleZone::Hand => &self.own_hand,
+            VisibleZone::Open => &self.players[self.seat].open,
+        }
+    }
+
+    /// Whether the visible, remembered and unknown cards together are the
+    /// whole deck, each card exactly once. Reject other views before
+    /// reconstructing a position from one.
+    pub(crate) fn accounts_for_deck(&self) -> bool {
+        let known = &self.card_knowledge;
+        let mut seen = 0u64;
+        let distinct = self
+            .own_hand
+            .iter()
+            .chain(self.players.iter().flat_map(|p| &p.open))
+            .chain(&known.known_opponent_hand)
+            .chain(&known.unknown)
+            .chain(&known.cleared)
+            .chain(&self.pile)
+            .all(|card| {
+                let bit = 1u64 << card.deck_index();
+                let new = seen & bit == 0;
+                seen |= bit;
+                new
+            });
+        distinct && seen.count_ones() as usize == Card::DECK_SIZE
+    }
+}
+
 /// A synchronous policy. The menu uses one suit representative per straight;
 /// the engine validates all proposals, including suit-equivalent runs.
 pub trait Bot {
@@ -136,10 +169,7 @@ impl Bot for HeuristicBot {
                 let Action::Play { from, slots } = action else {
                     return None;
                 };
-                let cards = match from {
-                    VisibleZone::Hand => &view.own_hand,
-                    VisibleZone::Open => &view.players[view.seat].open,
-                };
+                let cards = view.own_row(*from);
                 // Slots are in index order, not necessarily in straight order.
                 let mut cost = ReserveValue::Withhold;
                 let mut ordinary_played = 0;

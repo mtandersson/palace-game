@@ -105,11 +105,7 @@ impl Table {
                 .iter()
                 .map(|&index| {
                     let lift = if zone != Zone::Hidden && self.selected.contains(&index) { layout::lift() } else { 0. };
-                    let face = match zone {
-                        Zone::Open => Some(player.open[index]),
-                        Zone::Hand => Some(player.hand[index]),
-                        Zone::Hidden => None,
-                    };
+                    let face = (zone != Zone::Hidden).then(|| player.row(zone)[index]);
                     HeldCard { index, offset: points[index] - vec2(0., lift) - m, face }
                 })
                 .collect();

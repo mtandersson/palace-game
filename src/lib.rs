@@ -91,6 +91,16 @@ pub struct Player {
     pub hidden: Vec<Card>,
 }
 
+impl Player {
+    pub fn row(&self, zone: Zone) -> &[Card] {
+        match zone {
+            Zone::Hand => &self.hand,
+            Zone::Open => &self.open,
+            Zone::Hidden => &self.hidden,
+        }
+    }
+}
+
 /// An actual public exchange during the computer's opening arrangement.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PublicSetupSwap {
@@ -301,25 +311,38 @@ impl Game {
             p.hand.extend((0..n).map(|_| stock.pop().unwrap()));
         }
         Self {
-            players,
             stock,
-            pile: Vec::new(),
-            turn: 0,
-            winner: None,
             setup: true,
+            rng,
+            history: VecDeque::with_capacity(HISTORY_LIMIT),
+            ..Self::from_position(rules, deal_size, players, 0)
+        }
+    }
+
+    /// A position after the opening with these rows and nothing else on the
+    /// table: no stock, pile, discards or remembered events. Set whatever
+    /// else is known with struct update syntax.
+    pub(crate) fn from_position(rules: RuleSet, deal_size: DealSize, players: [Player; 2], turn: usize) -> Self {
+        Self {
+            players,
+            stock: Vec::new(),
+            pile: Vec::new(),
+            turn,
+            winner: None,
+            setup: false,
+            last_card: None,
             rules,
             deal_size,
-            last_card: None,
             discarded: Vec::new(),
             memory: Default::default(),
             setup_stacked: false,
-            empty_slots: 0,
             setup_extras: Vec::new(),
+            empty_slots: 0,
             observer_setup: None,
-            rng,
+            rng: 0,
             forced_lead: None,
             stock_relead: false,
-            history: VecDeque::with_capacity(HISTORY_LIMIT),
+            history: VecDeque::new(),
             repetitions: Default::default(),
         }
     }
@@ -783,12 +806,10 @@ impl Game {
             return false;
         }
         let p = &self.players[self.turn];
-        let legal = |c: &Card| self.accepts(c.rank) && self.finish_allowed(c.rank, 1);
         match self.zone() {
-            Zone::Hand => p.hand.get(index).is_some_and(legal),
-            Zone::Open => p.open.get(index).is_some_and(legal),
             // A blind reveal is a legal action regardless of the hidden value.
             Zone::Hidden => index < p.hidden.len(),
+            zone => p.row(zone).get(index).is_some_and(|c| self.accepts(c.rank) && self.finish_allowed(c.rank, 1)),
         }
     }
 
@@ -796,12 +817,8 @@ impl Game {
         if self.setup || self.is_finished() {
             return None;
         }
-        let p = &self.players[self.turn];
-        match self.zone() {
-            Zone::Hand => Some(&p.hand),
-            Zone::Open => Some(&p.open),
-            Zone::Hidden => None,
-        }
+        let zone = self.zone();
+        (zone != Zone::Hidden).then(|| self.players[self.turn].row(zone))
     }
 
     /// The two possible rank spans are 2..=9 and J..=A: at most 24 runs.
@@ -992,12 +1009,8 @@ impl Game {
     }
 
     fn has_visible_play(&self) -> bool {
-        let p = &self.players[self.turn];
-        match self.zone() {
-            Zone::Hand => (0..p.hand.len()).any(|i| self.can_play(i)),
-            Zone::Open => (0..p.open.len()).any(|i| self.can_play(i)),
-            Zone::Hidden => false,
-        }
+        let zone = self.zone();
+        zone != Zone::Hidden && (0..self.players[self.turn].row(zone).len()).any(|i| self.can_play(i))
     }
 
     /// A lone forbidden finisher cannot be played and there is no pile

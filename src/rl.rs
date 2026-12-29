@@ -110,10 +110,7 @@ pub fn encode_action(view: &Observation, action: &Action, out: &mut [f32]) {
     out[kind] = 1.;
     match action {
         Action::Play { from, slots } => {
-            let zone = match from {
-                VisibleZone::Hand => &view.own_hand,
-                VisibleZone::Open => &view.players[view.seat].open,
-            };
+            let zone = view.own_row(*from);
             let cards: Vec<Card> = slots.iter().filter_map(|&i| zone.get(i).copied()).collect();
             let counts = rank_counts(&cards);
             out[6..6 + R].copy_from_slice(&counts);

@@ -165,7 +165,7 @@ impl Table {
         if !self.reduced_motion {
             self.counting_motion = before;
             let i = self.game.players[0].open.iter().position(|&c| c == face).unwrap();
-            self.setup_open_moves.push(setup_flight(from, self.board_row(0, false)[i], face, now));
+            self.setup_open_moves.push(Flight::setup(from, self.board_row(0, false)[i], face, now));
         }
         self.queue_refills(0, stock);
         self.placement_message();
@@ -383,9 +383,9 @@ impl Table {
             let board = self.board_row(0, false)[base];
             self.setup_returns.extend((base..end).map(|i| {
                 let to = hand_points[cards.len() - (end - base) + (i - base)];
-                setup_flight(origins[i], to, old_open[i], now)
+                Flight::setup(origins[i], to, old_open[i], now)
             }));
-            self.setup_open_moves.push(setup_flight(from, board, face, now));
+            self.setup_open_moves.push(Flight::setup(from, board, face, now));
         }
         self.message = "Pile replaced. All its old cards returned to your hand.".into();
     }
@@ -405,28 +405,13 @@ impl Table {
             let points = self.hand_row(0);
             for (j, &face) in p.hand.iter().enumerate().skip(hand_len) {
                 let origin = if face == old[i] { from } else { origins[old.iter().position(|&c| c == face).unwrap()] };
-                self.setup_returns.push(setup_flight(origin, points[j], face, now));
+                self.setup_returns.push(Flight::setup(origin, points[j], face, now));
             }
             if let Some(j) = p.open.iter().position(|&c| c == old[i]) {
-                self.setup_open_moves.push(setup_flight(from, self.board_row(0, false)[j], old[i], now));
+                self.setup_open_moves.push(Flight::setup(from, self.board_row(0, false)[j], old[i], now));
             }
         }
         self.placement_message();
-    }
-}
-
-fn setup_flight(from: Vec2, to: Vec2, face: Card, began: f64) -> Flight {
-    Flight {
-        from,
-        to,
-        face: Some(face),
-        began,
-        duration: 0.42,
-        flip: false,
-        prior_pile: None,
-        leading: Vec::new(),
-        pickup: None,
-        reveal_portion: 1.,
     }
 }
 
