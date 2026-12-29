@@ -6,7 +6,7 @@
 //!   (hard-table needs `--features zstd` and PALACE_TABLEBASE or the default path)
 //! cargo run --release --no-default-features --bin palace-rl-bench -- standard medium <easy|network-path> <first-seed> <deals>
 use palace::bot::{Bot, StandardMedium};
-use palace::hard_bot::{two_seat_deal, HardBot};
+use palace::hard_bot::{two_seat_deal, TableBot};
 use palace::rl::{Opponent, RandomBot, VecEnv, ACT_DIM, OBS_DIM, PRIV_DIM};
 use palace::{bot::HeuristicBot, DealSize};
 use std::time::Instant;
@@ -20,9 +20,9 @@ fn make(kind: &str, seat: usize, seed: u64) -> Box<dyn Bot + Send> {
     match kind {
         "random" => Box::new(RandomBot(seed | 1)),
         "easy" => Box::new(HeuristicBot::new(seed)),
-        "medium" => Box::new(HardBot::medium_for_seat(seat)),
-        "hard" => Box::new(HardBot::hard_for_seat(seat)),
-        "hard-table" => Box::new(HardBot::hard_with_tablebase_for_seat(seat).expect("endgame table")),
+        "medium" => Box::new(TableBot::medium_for_seat(seat)),
+        "hard" => Box::new(TableBot::hard_for_seat(seat)),
+        "hard-table" => Box::new(TableBot::hard_with_tablebase_for_seat(seat).expect("endgame table")),
         "neural" => Box::new(palace::neural_bot::NeuralBot::open(seed).expect("neural weights: built in, or PALACE_NEURAL")),
         _ => panic!("unknown bot {kind}"),
     }
@@ -146,7 +146,7 @@ fn report(a: &str, b: &str, seeds: u64, threads: usize) {
 // comparisons. The Easy opponent remains the unassisted game policy.
 struct StandardSeat<'a> {
     policy: Box<dyn Bot>,
-    table: Option<&'a palace::hard_bot::StandardTable>,
+    table: Option<&'a palace::hard_bot::EndgameTable>,
     hits: usize,
 }
 
@@ -172,7 +172,8 @@ fn standard_duel(args: &[String]) {
         for worker in 0..workers {
             let load = &load;
             scope.spawn(move || {
-                let table = use_table.then(|| palace::hard_bot::StandardTable::open().expect("Standard table unavailable"));
+                let table =
+                    use_table.then(|| palace::hard_bot::EndgameTable::open(palace::RuleSet::Standard).expect("Standard table unavailable"));
                 let a = (args[2] != "medium").then(|| load(&args[2]));
                 let b = (args[3] != "easy").then(|| load(&args[3]));
                 for i in (worker..count).step_by(workers as usize) {

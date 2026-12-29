@@ -30,7 +30,7 @@ pub enum DrawReason {
 }
 
 /// Public preset, fixed on the first setup stack or the start of play.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub enum RuleSet {
     #[default]
     Standard,
@@ -2269,9 +2269,7 @@ pub mod observation_open;
 #[allow(dead_code)]
 mod observation_open;
 
-const STANDARD_TABLE: bool = false;
-
-#[allow(dead_code)]
+#[cfg(feature = "observer-tables")]
 pub mod standard_open;
 
 #[cfg(target_arch = "wasm32")]

@@ -136,12 +136,12 @@ const GOLDEN: [[u64; 32]; 2] = [
 #[test]
 fn archived_l13_reference_64_deals() {
     use crate::{
-        hard_bot::{setup, HardBot},
+        hard_bot::{setup, TableBot},
         DealSize,
     };
     for (i, n) in [3, 4].into_iter().enumerate() {
         for seed in 0..32 {
-            let (mut current, harder, _) = HardBot::deal(seed, DealSize::new(n).unwrap()).unwrap();
+            let (mut current, harder, _) = TableBot::deal_medium(seed, DealSize::new(n).unwrap()).unwrap();
             let (prepared, _) = setup::fixture(seed, n, ["l10", "deep"]);
             current.players[0] = prepared.players[0].clone();
             current.memory = prepared.memory.clone();

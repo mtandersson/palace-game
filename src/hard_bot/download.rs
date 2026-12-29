@@ -1,6 +1,7 @@
 //! Optional endgame tables. Only the desktop entry point starts a worker.
-use super::{standard, PackedFile, DEFAULT_TABLEBASE};
-use crate::standard_open::table::packed::PackedFile as StandardFile;
+use super::table::location;
+use crate::observation_open::packed::PackedFile;
+use crate::RuleSet;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
@@ -8,29 +9,50 @@ use std::path::Path;
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::Duration;
 
-const URL: &str = "https://github.com/mtandersson/palace-game/releases/download/tablebase-v1/palace-through-six-with-actions.packed";
-const SHA256: &str = "ee4da2f553defa0a3f87ea93fbe77be44624df7544e0769714ec1243a1d88636";
-pub const BYTES: u64 = 126_694_725;
-const CACHE_FILE: &str = "house-v1.packed";
-
-const STANDARD_URL: &str = "https://github.com/mtandersson/palace-game/releases/download/standard-tablebase-v2/standard-through-six.packed";
-const STANDARD_SHA256: &str = "e44f49b354eff78e4155bbb63b00f1a66493f934c2433a76fd526a9223a7c12c";
-pub const STANDARD_BYTES: u64 = 111_042_009;
-pub(super) static STANDARD_TABLE: OnceLock<Mutex<StandardFile>> = OnceLock::new();
-struct Asset<T: 'static> {
-    env: &'static str,
-    default_path: &'static str,
+struct Asset {
+    rules: RuleSet,
     url: &'static str,
     bytes: u64,
     hash: &'static str,
     cache: &'static str,
-    table: &'static OnceLock<Mutex<T>>,
-    index: fn(File) -> Option<T>,
+}
+
+static HOUSE: Asset = Asset {
+    rules: RuleSet::House,
+    url: "https://github.com/mtandersson/palace-game/releases/download/tablebase-v1/palace-through-six-with-actions.packed",
+    bytes: 126_694_725,
+    hash: "ee4da2f553defa0a3f87ea93fbe77be44624df7544e0769714ec1243a1d88636",
+    cache: "house-v1.packed",
+};
+
+static STANDARD: Asset = Asset {
+    rules: RuleSet::Standard,
+    url: "https://github.com/mtandersson/palace-game/releases/download/standard-tablebase-v2/standard-through-six.packed",
+    bytes: 111_042_009,
+    hash: "e44f49b354eff78e4155bbb63b00f1a66493f934c2433a76fd526a9223a7c12c",
+    // Regenerated v2 is byte-identical to v1. Keep verified cached copies.
+    cache: "standard-v1.packed",
+};
+
+fn asset(rules: RuleSet) -> &'static Asset {
+    match rules {
+        RuleSet::House => &HOUSE,
+        RuleSet::Standard => &STANDARD,
+    }
+}
+
+/// The size of the whole download.
+pub fn size(rules: RuleSet) -> u64 {
+    asset(rules).bytes
 }
 
 // The worker publishes the already indexed file once. Bots in an existing
 // deal can use it without waiting for a worker or re-opening it every frame.
-pub(super) static TABLE: OnceLock<Mutex<PackedFile>> = OnceLock::new();
+static TABLES: [OnceLock<Mutex<PackedFile>>; 2] = [const { OnceLock::new() }; 2];
+
+pub(super) fn table(rules: RuleSet) -> &'static OnceLock<Mutex<PackedFile>> {
+    &TABLES[rules as usize]
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -41,53 +63,28 @@ pub enum Status {
     Unavailable,
 }
 
-pub fn start() -> mpsc::Receiver<Status> {
-    start_worker(Asset {
-        env: "PALACE_TABLEBASE",
-        default_path: DEFAULT_TABLEBASE,
-        url: URL,
-        bytes: BYTES,
-        hash: SHA256,
-        cache: CACHE_FILE,
-        table: &TABLE,
-        index: PackedFile::from_file,
-    })
-}
-
-pub fn start_standard() -> mpsc::Receiver<Status> {
-    start_worker(Asset {
-        env: standard::ENV,
-        default_path: standard::DEFAULT,
-        url: STANDARD_URL,
-        bytes: STANDARD_BYTES,
-        hash: STANDARD_SHA256,
-        // Regenerated v2 is byte-identical to v1. Keep verified cached copies.
-        cache: "standard-v1.packed",
-        table: &STANDARD_TABLE,
-        index: StandardFile::from_file,
-    })
-}
-
-fn start_worker<T: Send>(asset: Asset<T>) -> mpsc::Receiver<Status> {
+pub fn start(rules: RuleSet) -> mpsc::Receiver<Status> {
+    let asset = asset(rules);
+    let (env, default_path) = location(rules);
     let (tx, rx) = mpsc::channel();
-    if std::env::var_os(asset.env).is_some() || std::env::var_os("PALACE_TABLEBASE_DOWNLOAD").as_deref() == Some("0".as_ref()) {
+    if std::env::var_os(env).is_some() || std::env::var_os("PALACE_TABLEBASE_DOWNLOAD").as_deref() == Some("0".as_ref()) {
         return rx;
     }
     let failure = tx.clone();
     if std::thread::Builder::new()
         .name("palace-table".into())
         .spawn(move || {
-            if Path::new(asset.default_path).is_file() || asset.table.get().is_some() {
+            if Path::new(default_path).is_file() || table(rules).get().is_some() {
                 return;
             }
             let report = |s| {
                 let _ = tx.send(s);
             };
             report(Status::Checking);
-            match load(&asset, &report) {
-                Ok(table) => {
+            match load(asset, &report) {
+                Ok(file) => {
                     eprintln!("Opened packed move table {}", asset.cache);
-                    let _ = asset.table.set(Mutex::new(table));
+                    let _ = table(rules).set(Mutex::new(file));
                     report(Status::Ready);
                 }
                 Err(err) => {
@@ -103,7 +100,7 @@ fn start_worker<T: Send>(asset: Asset<T>) -> mpsc::Receiver<Status> {
     rx
 }
 
-fn load<T>(asset: &Asset<T>, report: &impl Fn(Status)) -> io::Result<T> {
+fn load(asset: &Asset, report: &impl Fn(Status)) -> io::Result<PackedFile> {
     let dir = dirs::cache_dir().ok_or_else(|| io::Error::other("no cache directory"))?.join("palace");
     fs::create_dir_all(&dir)?;
     let path = dir.join(asset.cache);
@@ -127,9 +124,9 @@ fn load<T>(asset: &Asset<T>, report: &impl Fn(Status)) -> io::Result<T> {
     index(asset, file)
 }
 
-fn index<T>(asset: &Asset<T>, mut file: File) -> io::Result<T> {
+fn index(asset: &Asset, mut file: File) -> io::Result<PackedFile> {
     file.rewind()?;
-    (asset.index)(file).ok_or_else(|| io::Error::other("invalid table index"))
+    PackedFile::from_file(file, asset.rules).ok_or_else(|| io::Error::other("invalid table index"))
 }
 
 fn verified(path: &Path, size: u64, hash: &str) -> io::Result<File> {
@@ -183,9 +180,9 @@ mod tests {
     #[test]
     fn browser_downloads_the_same_tables() {
         let listed: String = include_str!("../../web/tables.json").split_whitespace().collect();
-        for (url, bytes, sha) in [(URL, BYTES, SHA256), (STANDARD_URL, STANDARD_BYTES, STANDARD_SHA256)] {
+        for Asset { url, bytes, hash, .. } in [&HOUSE, &STANDARD] {
             let asset = url.strip_prefix("https://github.com/mtandersson/palace-game/releases/download/").unwrap();
-            assert!(listed.contains(&format!(r#""size":{bytes},"asset":"{asset}","sha":"{sha}""#)), "{asset}");
+            assert!(listed.contains(&format!(r#""size":{bytes},"asset":"{asset}","sha":"{hash}""#)), "{asset}");
         }
     }
 
@@ -194,7 +191,7 @@ mod tests {
     #[test]
     fn only_a_complete_verified_table_replaces_the_cache() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(CACHE_FILE);
+        let path = dir.path().join(HOUSE.cache);
         fs::write(&path, b"old").unwrap();
         assert!(verified(&path, 3, ABC).is_err());
         for body in ["ab", "bad", "abcd"] {
@@ -213,8 +210,8 @@ mod tests {
 #[test]
 #[ignore = "uses the Standard release asset or local verified cache, launch from outside the table directory"]
 fn standard_release_loads() {
-    let last = start_standard().iter().last();
+    let last = start(RuleSet::Standard).iter().last();
     assert_eq!(last, Some(Status::Ready));
-    assert!(STANDARD_TABLE.get().is_some());
-    assert!(TABLE.get().is_none());
+    assert!(table(RuleSet::Standard).get().is_some());
+    assert!(table(RuleSet::House).get().is_none());
 }

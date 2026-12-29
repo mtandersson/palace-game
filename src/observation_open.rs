@@ -5,9 +5,17 @@ use crate::bot::{Action, Observation, Phase, PublicEvent, VisibleZone};
 use crate::{Card, DealSize, Game, Player, Rank, RuleSet, Suit, Zone};
 use std::collections::BTreeSet;
 
-use super::STANDARD_TABLE;
-const RULES: RuleSet = if STANDARD_TABLE { RuleSet::Standard } else { RuleSet::House };
-pub const MAGIC: [u8; 8] = if STANDARD_TABLE { *b"POSTD001" } else { *b"POVOR001" };
+/// First bytes of a table file. Rows look alike under both rule sets, so
+/// this is what keeps a House table from answering a Standard position.
+pub const fn magic(rules: RuleSet) -> [u8; 8] {
+    match rules {
+        RuleSet::Standard => *b"POSTD001",
+        RuleSet::House => *b"POVOR001",
+    }
+}
+fn rules_of(signature: &[u8]) -> Option<RuleSet> {
+    [RuleSet::Standard, RuleSet::House].into_iter().find(|&rules| signature == magic(rules))
+}
 pub const KEY_LEN: usize = 9;
 pub const ROW_LEN: usize = KEY_LEN + 3;
 pub const POINT: u16 = 32767;
@@ -18,8 +26,12 @@ const MAX_LIVE: usize = 6;
 /// Six four-bit live ranks; six visible ranks, tagged by four lengths;
 /// three anonymous counts. Hand zones are multisets, open rows ordered.
 /// Suit identities normalize by rank-bijection, never by sorting open slots.
+/// Only the bytes are stored in a table; its signature implies the rules.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct ObsKey([u8; KEY_LEN]);
+pub struct ObsKey {
+    rules: RuleSet,
+    bytes: [u8; KEY_LEN],
+}
 
 fn digits(p: u32) -> Vec<Rank> {
     let mut out = Vec::new();
@@ -43,22 +55,22 @@ fn pack(ranks: impl IntoIterator<Item = Rank>) -> u32 {
 fn low24(b: &[u8]) -> u32 {
     u32::from_le_bytes([b[0], b[1], b[2], 0])
 }
-fn key(live: u32, cards: [&[Card]; 4], hidden: [usize; 2], unknown: usize) -> ObsKey {
+fn key(rules: RuleSet, live: u32, cards: [&[Card]; 4], hidden: [usize; 2], unknown: usize) -> ObsKey {
     let visible = pack(cards.into_iter().enumerate().flat_map(|(i, c)| ranks(c, i >= 2)));
     let fields = cards.map(<[Card]>::len).into_iter().chain(hidden).chain([unknown]);
     let shape = fields.enumerate().fold(0u32, |v, (i, n)| v | ((n as u32) << (3 * i)));
-    let mut b = [0; KEY_LEN];
-    b[..3].copy_from_slice(&live.to_le_bytes()[..3]);
-    b[3..6].copy_from_slice(&visible.to_le_bytes()[..3]);
-    b[6..].copy_from_slice(&shape.to_le_bytes()[..3]);
-    ObsKey(b)
+    let mut bytes = [0; KEY_LEN];
+    bytes[..3].copy_from_slice(&live.to_le_bytes()[..3]);
+    bytes[3..6].copy_from_slice(&visible.to_le_bytes()[..3]);
+    bytes[6..].copy_from_slice(&shape.to_le_bytes()[..3]);
+    ObsKey { rules, bytes }
 }
 impl ObsKey {
     fn live(self) -> u32 {
-        low24(&self.0)
+        low24(&self.bytes)
     }
     fn sizes(self) -> [usize; 7] {
-        let v = low24(&self.0[6..]);
+        let v = low24(&self.bytes[6..]);
         std::array::from_fn(|i| ((v >> (3 * i)) & 7) as usize)
     }
     fn compatible_with(self, start: usize) -> bool {
@@ -67,9 +79,9 @@ impl ObsKey {
     }
     fn structurally_valid(self) -> bool {
         let [h, k, a, b, x, y, u] = self.sizes();
-        let [live, shown] = [self.live(), low24(&self.0[3..6])];
+        let [live, shown] = [self.live(), low24(&self.bytes[3..6])];
         let count = h + k + a + b + x + y + u;
-        if !(2..=MAX_LIVE).contains(&count) || low24(&self.0[6..]) >> 21 != 0 || !valid_shape(h, k, a, b, x, y, u) {
+        if !(2..=MAX_LIVE).contains(&count) || low24(&self.bytes[6..]) >> 21 != 0 || !valid_shape(h, k, a, b, x, y, u) {
             return false;
         }
         let mut inventory = [0u8; 15];
@@ -86,7 +98,7 @@ impl ObsKey {
             seen_ordinary |= !matches!(r, 2 | 10 | 14);
         }
         let visible = h + k + a + b;
-        if live >> (4 * count) != 0 || shown >> (4 * visible) != 0 || (!STANDARD_TABLE && !seen_ordinary) {
+        if live >> (4 * count) != 0 || shown >> (4 * visible) != 0 || (self.rules == RuleSet::House && !seen_ordinary) {
             return false;
         }
         for i in 0..visible {
@@ -102,17 +114,16 @@ impl ObsKey {
         true
     }
     fn hash(self) -> u64 {
-        self.0.into_iter().fold(0xcbf29ce484222325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3))
+        self.bytes.into_iter().fold(0xcbf29ce484222325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3))
     }
     fn compare(self, other: Self) -> std::cmp::Ordering {
-        self.0[..3].cmp(&other.0[..3]).then_with(|| self.hash().cmp(&other.hash())).then_with(|| self.cmp(&other))
+        self.bytes[..3].cmp(&other.bytes[..3]).then_with(|| self.hash().cmp(&other.hash())).then_with(|| self.cmp(&other))
     }
     /// True if the anonymous counts and public reserve rows could have come
     /// from a shared deal size. Blind cards cannot be used before own open
     /// row empties; therefore an open row implies all original blind slots.
     pub fn from_observation(v: &Observation) -> Option<Self> {
-        if v.rules != RULES
-            || v.seat > 1
+        if v.seat > 1
             || v.stock_count != 0
             || !v.pile.is_empty()
             || v.winner.is_some()
@@ -124,7 +135,7 @@ impl ObsKey {
         let own = &v.players[v.seat];
         let opp = &v.players[1 - v.seat];
         let k = &v.card_knowledge;
-        if STANDARD_TABLE
+        if v.rules == RuleSet::Standard
             && (own.hidden_count > 3
                 || opp.hidden_count > 3
                 || (!own.open.is_empty() && own.hidden_count != 3)
@@ -169,6 +180,7 @@ impl ObsKey {
         let live: Vec<_> =
             v.own_hand.iter().chain(&k.known_opponent_hand).chain(&own.open).chain(&opp.open).chain(&k.unknown).copied().collect();
         Some(key(
+            v.rules,
             pack(ranks(&live, false)),
             [&v.own_hand, &k.known_opponent_hand, &own.open, &opp.open],
             [own.hidden_count, opp.hidden_count],
@@ -249,7 +261,7 @@ fn worlds(k: ObsKey, mut f: impl FnMut(Game)) {
         .collect();
     let discarded: Vec<_> = Card::deck().filter(|c| !physical.contains(c)).collect();
     let sizes = k.sizes();
-    let visible = digits(low24(&k.0[3..6]));
+    let visible = digits(low24(&k.bytes[3..6]));
     let mut offset = 0;
     let [own, known, open_own, open_opp] = std::array::from_fn(|i| {
         let from = offset;
@@ -276,7 +288,7 @@ fn worlds(k: ObsKey, mut f: impl FnMut(Game)) {
                 Player { hand: own.clone(), open: open_own.clone(), hidden: hidden[..h0].to_vec() },
                 Player { hand: opp.to_vec(), open: open_opp.clone(), hidden: hidden[h0..].to_vec() },
             ];
-            let mut g = Game { discarded: discarded.clone(), ..Game::from_position(RULES, DealSize::STANDARD, players, 0) };
+            let mut g = Game { discarded: discarded.clone(), ..Game::from_position(k.rules, DealSize::STANDARD, players, 0) };
             g.memory.picked_up(1, &known);
             g.record_public(PublicEvent::Cleared { seat: 0, reason: crate::bot::ClearReason::Ten, count: 1 });
             g.record_endgame_position();
@@ -297,12 +309,12 @@ fn play_out(mut g: Game, action: &Action) -> (u32, usize) {
         }
         let p = &g.players[g.turn];
         // Keep the Standard safety limit after checking winners and repetition draws.
-        if STANDARD_TABLE && steps >= crate::rl::MAX_PLIES as usize {
+        if g.rules == RuleSet::Standard && steps >= crate::rl::MAX_PLIES as usize {
             return (1, steps);
         }
         let prior: Option<Action> = None;
         #[cfg(feature = "observer-tables")]
-        let prior = if STANDARD_TABLE { crate::standard_open::continuation(&g) } else { prior };
+        let prior = if g.rules == RuleSet::Standard { crate::standard_open::continuation(&g) } else { prior };
         let a = prior.or_else(|| continuation(&g.legal_actions(), &p.hand, &p.open)).expect("live menu has a policy action");
         assert!(g.apply_action(&a));
         steps += 1;
@@ -390,10 +402,10 @@ fn evaluate(k: ObsKey, stats: &mut Stats) -> (u16, u8) {
     (value, a)
 }
 
-pub fn rank_groups(max: usize) -> Vec<u32> {
-    fn visit(min: usize, n: usize, cs: &mut Vec<Rank>, out: &mut Vec<u32>) {
+pub fn rank_groups(rules: RuleSet, max: usize) -> Vec<u32> {
+    fn visit(rules: RuleSet, min: usize, n: usize, cs: &mut Vec<Rank>, out: &mut Vec<u32>) {
         if cs.len() == n {
-            if STANDARD_TABLE || cs.iter().any(|r| !matches!(r, Rank::Two | Rank::Ten | Rank::Ace)) {
+            if rules == RuleSet::Standard || cs.iter().any(|r| !matches!(r, Rank::Two | Rank::Ten | Rank::Ace)) {
                 out.push(pack(cs.iter().copied()));
             }
             return;
@@ -404,19 +416,19 @@ pub fn rank_groups(max: usize) -> Vec<u32> {
                 continue;
             }
             cs.push(rank);
-            visit(r, n, cs, out);
+            visit(rules, r, n, cs, out);
             cs.pop();
         }
     }
     assert!((2..=MAX_LIVE).contains(&max));
     let mut out = Vec::new();
     for n in 2..=max {
-        visit(0, n, &mut Vec::new(), &mut out)
+        visit(rules, 0, n, &mut Vec::new(), &mut out)
     }
     out.sort_unstable_by_key(|v| [(*v & 255) as u8, ((*v >> 8) & 255) as u8, ((*v >> 16) & 255) as u8]);
     out
 }
-fn group_keys(live: u32, categories: &[usize]) -> BTreeSet<ObsKey> {
+fn group_keys(rules: RuleSet, live: u32, categories: &[usize]) -> BTreeSet<ObsKey> {
     let cards: Vec<_> = digits(live)
         .iter()
         .scan([0usize; Rank::COUNT], |n, r| {
@@ -450,7 +462,7 @@ fn group_keys(live: u32, categories: &[usize]) -> BTreeSet<ObsKey> {
         }
         permutation(&mut a, 0, &mut |own| {
             permutation(&mut b, 0, &mut |opp| {
-                keys.insert(key(live, [&hand, &known, own, opp], [x, y], u));
+                keys.insert(key(rules, live, [&hand, &known, own, opp], [x, y], u));
             });
         });
     }
@@ -459,29 +471,29 @@ fn group_keys(live: u32, categories: &[usize]) -> BTreeSet<ObsKey> {
 const ALL_CATEGORIES: &[usize] = &[0, 1, 2, 3, 4, 5, 6];
 const CLOSED_CATEGORIES: &[usize] = &[0, 1, 4, 5, 6];
 
-pub fn generate_rows(groups: &[u32]) -> (Vec<u8>, Stats) {
-    generate_filtered(groups, ALL_CATEGORIES, |_| true)
+pub fn generate_rows(rules: RuleSet, groups: &[u32]) -> (Vec<u8>, Stats) {
+    generate_filtered(rules, groups, ALL_CATEGORIES, |_| true)
 }
-pub fn generate_open_sample(groups: &[u32], starting: usize) -> (Vec<u8>, Stats) {
-    generate_layer(groups, starting, true)
+pub fn generate_open_sample(rules: RuleSet, groups: &[u32], starting: usize) -> (Vec<u8>, Stats) {
+    generate_layer(rules, groups, starting, true)
 }
 
 /// Generate an open-reserve layer or the union of closed positions
 /// compatible with a starting size up to `starting`. The latter permits
 /// the five partition categories with no public open reserve and gives
 /// the identical canonical keys without enumerating irrelevant assignments.
-pub fn generate_layer(groups: &[u32], starting: usize, open: bool) -> (Vec<u8>, Stats) {
+pub fn generate_layer(rules: RuleSet, groups: &[u32], starting: usize, open: bool) -> (Vec<u8>, Stats) {
     let categories = if open { ALL_CATEGORIES } else { CLOSED_CATEGORIES };
-    generate_filtered(groups, categories, |k| {
+    generate_filtered(rules, groups, categories, |k| {
         let s = k.sizes();
         (s[2] + s[3] > 0) == open && k.compatible_with(starting)
     })
 }
-fn generate_filtered(groups: &[u32], categories: &[usize], include: impl Fn(ObsKey) -> bool) -> (Vec<u8>, Stats) {
+fn generate_filtered(rules: RuleSet, groups: &[u32], categories: &[usize], include: impl Fn(ObsKey) -> bool) -> (Vec<u8>, Stats) {
     let mut bytes = Vec::new();
     let mut stats = Stats::default();
     for &live in groups {
-        let mut keys: Vec<_> = group_keys(live, categories).into_iter().filter(|&k| include(k)).collect();
+        let mut keys: Vec<_> = group_keys(rules, live, categories).into_iter().filter(|&k| include(k)).collect();
         keys.sort_unstable_by(|a, b| a.compare(*b));
         for k in keys {
             let s = k.sizes();
@@ -492,24 +504,24 @@ fn generate_filtered(groups: &[u32], categories: &[usize], include: impl Fn(ObsK
             stats.hidden += usize::from(hidden);
             stats.both += usize::from(open && hidden);
             let (v, a) = evaluate(k, &mut stats);
-            bytes.extend(k.0);
+            bytes.extend(k.bytes);
             bytes.extend(v.to_le_bytes());
             bytes.push(a);
         }
     }
     (bytes, stats)
 }
-pub fn validate_rows(body: &[u8]) -> Option<usize> {
-    validate_shard_rows(body, None)
+pub fn validate_rows(rules: RuleSet, body: &[u8]) -> Option<usize> {
+    validate_shard_rows(rules, body, None)
 }
-pub fn validate_target_rows(body: &[u8], groups: &[u32], live: usize, starting: usize) -> Option<usize> {
-    validate_layer_rows(body, groups, live, starting, true)
+pub fn validate_target_rows(rules: RuleSet, body: &[u8], groups: &[u32], live: usize, starting: usize) -> Option<usize> {
+    validate_layer_rows(rules, body, groups, live, starting, true)
 }
 
-pub fn validate_layer_rows(body: &[u8], groups: &[u32], live: usize, starting: usize, open: bool) -> Option<usize> {
-    let rows = validate_shard_rows(body, Some(groups))?;
+pub fn validate_layer_rows(rules: RuleSet, body: &[u8], groups: &[u32], live: usize, starting: usize, open: bool) -> Option<usize> {
+    let rows = validate_shard_rows(rules, body, Some(groups))?;
     for row in body.as_chunks::<ROW_LEN>().0 {
-        let key = ObsKey(row[..KEY_LEN].try_into().ok()?);
+        let key = ObsKey { rules, bytes: row[..KEY_LEN].try_into().ok()? };
         let s = key.sizes();
         if s.iter().sum::<usize>() != live || (s[2] + s[3] > 0) != open || !key.compatible_with(starting) {
             return None;
@@ -517,13 +529,13 @@ pub fn validate_layer_rows(body: &[u8], groups: &[u32], live: usize, starting: u
     }
     Some(rows)
 }
-pub fn validate_shard_rows(body: &[u8], groups: Option<&[u32]>) -> Option<usize> {
+pub fn validate_shard_rows(rules: RuleSet, body: &[u8], groups: Option<&[u32]>) -> Option<usize> {
     if !body.len().is_multiple_of(ROW_LEN) {
         return None;
     }
     let mut prev: Option<ObsKey> = None;
     for row in body.as_chunks::<ROW_LEN>().0 {
-        let k = ObsKey(row[..KEY_LEN].try_into().ok()?);
+        let k = ObsKey { rules, bytes: row[..KEY_LEN].try_into().ok()? };
         let value = u16::from_le_bytes(row[KEY_LEN..KEY_LEN + 2].try_into().ok()?);
         if !k.structurally_valid()
             || groups.is_some_and(|allowed| !allowed.contains(&k.live()))
@@ -543,27 +555,26 @@ pub struct Lookup {
     pub action: Action,
 }
 pub struct Table {
+    rules: RuleSet,
     bytes: Vec<u8>,
 }
 impl Table {
     pub fn open(bytes: Vec<u8>) -> Option<Self> {
-        if bytes.get(..8)? != MAGIC {
-            return None;
-        }
+        let rules = rules_of(bytes.get(..8)?)?;
         let rows = u32::from_le_bytes(bytes.get(8..12)?.try_into().ok()?) as usize;
-        if validate_rows(&bytes[12..])? != rows {
+        if validate_rows(rules, &bytes[12..])? != rows {
             return None;
         }
-        Some(Self { bytes })
+        Some(Self { rules, bytes })
     }
     pub fn lookup(&self, v: &Observation) -> Option<Lookup> {
-        let k = ObsKey::from_observation(v)?;
+        let k = ObsKey::from_observation(v).filter(|k| k.rules == self.rules)?;
         let rows = self.bytes.len().checked_sub(12)? / ROW_LEN;
         let (mut lo, mut hi) = (0, rows);
         while lo < hi {
             let m = (lo + hi) / 2;
             let at = 12 + m * ROW_LEN;
-            let other = ObsKey(self.bytes[at..at + KEY_LEN].try_into().ok()?);
+            let other = ObsKey { rules: self.rules, bytes: self.bytes[at..at + KEY_LEN].try_into().ok()? };
             match other.compare(k) {
                 std::cmp::Ordering::Less => lo = m + 1,
                 std::cmp::Ordering::Greater => hi = m,
@@ -591,14 +602,16 @@ pub fn evaluate_observation(v: &Observation) -> Option<Lookup> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    #![allow(dead_code)]
-    pub(crate) fn runtime_fixture() -> (Observation, Vec<u8>) {
-        let key = k(&[3, 4, 8], &[], &[8], &[], &[], 2, 0, 0);
+    const HOUSE: RuleSet = RuleSet::House;
+    const STANDARD: RuleSet = RuleSet::Standard;
+
+    pub(crate) fn runtime_fixture(rules: RuleSet) -> (Observation, Vec<u8>) {
+        let key = k(rules, &[3, 4, 8], &[], &[8], &[], &[], 2, 0, 0);
         let mut view = None;
         worlds(key, |game| view = Some(game.observation()));
-        let mut bytes = MAGIC.to_vec();
+        let mut bytes = magic(rules).to_vec();
         bytes.extend(1u32.to_le_bytes());
-        bytes.extend(key.0);
+        bytes.extend(key.bytes);
         bytes.extend(POINT.to_le_bytes());
         bytes.push(BLIND);
         (view.unwrap(), bytes)
@@ -616,8 +629,8 @@ pub(crate) mod tests {
             .collect()
     }
     #[allow(clippy::too_many_arguments)]
-    fn k(l: &[u8], h: &[u8], kn: &[u8], a: &[u8], b: &[u8], x: usize, y: usize, u: usize) -> ObsKey {
-        key(pack(ranks(&cs(l), false)), [&cs(h), &cs(kn), &cs(a), &cs(b)], [x, y], u)
+    fn k(rules: RuleSet, l: &[u8], h: &[u8], kn: &[u8], a: &[u8], b: &[u8], x: usize, y: usize, u: usize) -> ObsKey {
+        key(rules, pack(ranks(&cs(l), false)), [&cs(h), &cs(kn), &cs(a), &cs(b)], [x, y], u)
     }
     #[test]
     fn layout_constraints_capture_why_standard_house_sizes_have_no_open_rows_at_four_live() {
@@ -630,43 +643,42 @@ pub(crate) mod tests {
     }
     #[test]
     fn ordered_open_actions_and_hidden_reveals_roundtrip_both_roles() {
-        let key = if STANDARD_TABLE {
-            k(&[3, 4, 5, 8, 9], &[], &[], &[8], &[], 3, 1, 0)
-        } else {
-            k(&[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0)
-        };
-        let mut total = 0;
-        worlds(key, |g| {
-            for swap in [false, true] {
-                let mut g = g.clone();
-                if swap {
-                    g.players.swap(0, 1);
-                    g.turn = 1;
-                    g.history.clear();
-                    g.record_public(PublicEvent::Cleared { seat: 1, reason: crate::bot::ClearReason::Ten, count: 1 });
+        for (key, expected) in
+            [(k(STANDARD, &[3, 4, 5, 8, 9], &[], &[], &[8], &[], 3, 1, 0), 24), (k(HOUSE, &[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0), 2)]
+        {
+            let mut total = 0;
+            worlds(key, |g| {
+                for swap in [false, true] {
+                    let mut g = g.clone();
+                    if swap {
+                        g.players.swap(0, 1);
+                        g.turn = 1;
+                        g.history.clear();
+                        g.record_public(PublicEvent::Cleared { seat: 1, reason: crate::bot::ClearReason::Ten, count: 1 });
+                    }
+                    let v = g.observation();
+                    assert_eq!(ObsKey::from_observation(&v), Some(key));
+                    assert_eq!(v.phase, Phase::Play(Zone::Open));
+                    let a = evaluate_observation(&v).unwrap();
+                    assert!(matches!(a.action, Action::Play { from: VisibleZone::Open, .. }));
+                    assert!(g.apply_action(&a.action));
+                    assert!(g.players[usize::from(swap)].open.is_empty());
                 }
-                let v = g.observation();
-                assert_eq!(ObsKey::from_observation(&v), Some(key));
-                assert_eq!(v.phase, Phase::Play(Zone::Open));
-                let a = evaluate_observation(&v).unwrap();
-                assert!(matches!(a.action, Action::Play { from: VisibleZone::Open, .. }));
-                assert!(g.apply_action(&a.action));
-                assert!(g.players[usize::from(swap)].open.is_empty());
-            }
-            total += 1;
-        });
-        assert_eq!(total, if STANDARD_TABLE { 24 } else { 2 });
+                total += 1;
+            });
+            assert_eq!(total, expected);
+        }
     }
     #[test]
     fn same_public_board_codec_keeps_open_order_and_does_not_peek_four_down() {
-        let a = k(&[3, 4, 5, 7, 8, 9], &[], &[9], &[3, 4], &[], 2, 1, 0);
-        let b = k(&[3, 4, 5, 7, 8, 9], &[], &[9], &[4, 3], &[], 2, 1, 0);
-        assert_ne!(a, b);
-        let four = k(&[2, 3, 4, 5, 8, 9], &[], &[8, 9], &[], &[], 4, 0, 0);
-        if STANDARD_TABLE {
-            worlds(four, |g| assert!(ObsKey::from_observation(&g.observation()).is_none()));
-            return;
+        for rules in [STANDARD, HOUSE] {
+            let a = k(rules, &[3, 4, 5, 7, 8, 9], &[], &[9], &[3, 4], &[], 2, 1, 0);
+            let b = k(rules, &[3, 4, 5, 7, 8, 9], &[], &[9], &[4, 3], &[], 2, 1, 0);
+            assert_ne!(a, b);
         }
+        let four = |rules| k(rules, &[2, 3, 4, 5, 8, 9], &[], &[8, 9], &[], &[], 4, 0, 0);
+        worlds(four(STANDARD), |g| assert!(ObsKey::from_observation(&g.observation()).is_none()));
+        let four = four(HOUSE);
         let mut total = 0;
         let (value, choice) = evaluate(four, &mut Stats::default());
         worlds(four, |g| {
@@ -680,7 +692,7 @@ pub(crate) mod tests {
             total += 1;
         });
         assert_eq!(total, 48);
-        let paired = k(&[2, 3, 4, 5, 8, 9], &[], &[9], &[8], &[], 4, 0, 0);
+        let paired = k(HOUSE, &[2, 3, 4, 5, 8, 9], &[], &[9], &[8], &[], 4, 0, 0);
         worlds(paired, |g| {
             let v = g.observation();
             assert_eq!(ObsKey::from_observation(&v), Some(paired));
@@ -693,55 +705,65 @@ pub(crate) mod tests {
         // Either hidden card (4 or 9) is ordinary. After a public eight
         // the other side's visible three cannot answer, so it picks up;
         // the initial side reveals its final ordinary card onto empty pile.
-        let key = k(&[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0);
-        worlds(key, |mut game| {
-            let ten = Card::new(Rank::Ten, Suit::Spades);
-            game.deal_size = DealSize::new(1).unwrap();
-            game.history.clear();
-            game.repetitions = Default::default();
-            game.discarded.retain(|c| *c != ten);
-            game.players[0].hand.push(ten);
-            game.record_endgame_position();
-            assert!(game.apply_action(&Action::Play { from: VisibleZone::Hand, slots: vec![0] }));
-            let v = game.observation();
-            if STANDARD_TABLE {
-                assert!(ObsKey::from_observation(&v).is_none());
-                return;
-            }
-            assert_eq!(ObsKey::from_observation(&v), Some(key));
-            assert_eq!(evaluate_observation(&v).unwrap().points, POINT * 2);
-            assert!(game.apply_action(&Action::Play { from: VisibleZone::Open, slots: vec![0] }));
-            assert_eq!(game.legal_actions(), [Action::PickUp]);
-            assert!(game.apply_action(&Action::PickUp));
-            assert!(game.apply_action(&Action::RevealBlind { slot: 0 }));
-            assert_eq!(game.winner, Some(0));
-        });
+        for rules in [STANDARD, HOUSE] {
+            let key = k(rules, &[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0);
+            worlds(key, |mut game| {
+                let ten = Card::new(Rank::Ten, Suit::Spades);
+                game.deal_size = DealSize::new(1).unwrap();
+                game.history.clear();
+                game.repetitions = Default::default();
+                game.discarded.retain(|c| *c != ten);
+                game.players[0].hand.push(ten);
+                game.record_endgame_position();
+                assert!(game.apply_action(&Action::Play { from: VisibleZone::Hand, slots: vec![0] }));
+                let v = game.observation();
+                if rules == STANDARD {
+                    assert!(ObsKey::from_observation(&v).is_none());
+                    return;
+                }
+                assert_eq!(ObsKey::from_observation(&v), Some(key));
+                assert_eq!(evaluate_observation(&v).unwrap().points, POINT * 2);
+                assert!(game.apply_action(&Action::Play { from: VisibleZone::Open, slots: vec![0] }));
+                assert_eq!(game.legal_actions(), [Action::PickUp]);
+                assert!(game.apply_action(&Action::PickUp));
+                assert!(game.apply_action(&Action::RevealBlind { slot: 0 }));
+                assert_eq!(game.winner, Some(0));
+            });
+        }
     }
     #[test]
     fn first_multiple_open_choices_for_start_three_are_at_six_live() {
-        let root = k(&[3, 4, 5, 7, 8, 9], &[], &[9], &[3, 4], &[], 3, 0, 0);
-        let mut stats = Stats::default();
-        let _ = evaluate(root, &mut stats);
-        assert_eq!(stats.multiple_actions, 1);
-        assert_eq!(stats.branches, 2 * stats.worlds);
-        worlds(root, |g| assert_eq!(g.observation().legal_actions.len(), 2));
+        for rules in [STANDARD, HOUSE] {
+            let root = k(rules, &[3, 4, 5, 7, 8, 9], &[], &[9], &[3, 4], &[], 3, 0, 0);
+            let mut stats = Stats::default();
+            let _ = evaluate(root, &mut stats);
+            assert_eq!(stats.multiple_actions, 1);
+            assert_eq!(stats.branches, 2 * stats.worlds);
+            worlds(root, |g| assert_eq!(g.observation().legal_actions.len(), 2));
+        }
     }
     #[test]
     fn actual_lookup_uses_equal_key_and_live_legal_action() {
-        let k = if STANDARD_TABLE { k(&[2, 14], &[14], &[2], &[], &[], 0, 0, 0) } else { k(&[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0) };
-        let (p, a) = evaluate(k, &mut Stats::default());
-        let mut bytes = MAGIC.to_vec();
-        bytes.extend(1u32.to_le_bytes());
-        bytes.extend(k.0);
-        bytes.extend(p.to_le_bytes());
-        bytes.push(a);
-        let table = Table::open(bytes).unwrap();
-        worlds(k, |mut game| {
-            let got = table.lookup(&game.observation()).unwrap();
-            assert_eq!(got.points, p);
-            assert!(game.apply_action(&got.action));
-            assert!(table.lookup(&game.observation()).is_none());
-        });
+        for (rules, other, k) in [
+            (STANDARD, HOUSE, k(STANDARD, &[2, 14], &[14], &[2], &[], &[], 0, 0, 0)),
+            (HOUSE, STANDARD, k(HOUSE, &[3, 4, 8, 9], &[], &[], &[8], &[3], 1, 1, 0)),
+        ] {
+            let (p, a) = evaluate(k, &mut Stats::default());
+            let mut bytes = magic(rules).to_vec();
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend(k.bytes);
+            bytes.extend(p.to_le_bytes());
+            bytes.push(a);
+            let table = Table::open(bytes).unwrap();
+            // The same rows under the other rules are another table.
+            worlds(ObsKey { rules: other, ..k }, |game| assert!(table.lookup(&game.observation()).is_none()));
+            worlds(k, |mut game| {
+                let got = table.lookup(&game.observation()).unwrap();
+                assert_eq!(got.points, p);
+                assert!(game.apply_action(&got.action));
+                assert!(table.lookup(&game.observation()).is_none());
+            });
+        }
     }
 }
 

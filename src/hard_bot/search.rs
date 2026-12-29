@@ -59,13 +59,15 @@ pub(super) struct Search {
     hints: HintMemory,
 }
 
+impl Bot for Search {
+    fn choose(&mut self, view: &Observation) -> Option<Action> {
+        self.choose_until(view, Instant::now() + SEARCH_TIME - SEARCH_TIME / 20)
+    }
+}
+
 impl Search {
     pub(super) fn new(incumbent: CapacityGuard, seed: u64) -> Self {
         Self { incumbent, random: seed ^ 0x6ab63eff24bb5c71, hints: HintMemory::new() }
-    }
-
-    pub(super) fn choose(&mut self, view: &Observation) -> Option<Action> {
-        self.choose_until(view, Instant::now() + SEARCH_TIME - SEARCH_TIME / 20)
     }
 
     fn choose_until(&mut self, view: &Observation, expires: Instant) -> Option<Action> {

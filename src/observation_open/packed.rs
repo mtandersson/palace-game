@@ -2,8 +2,9 @@
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 #[path = "browser.rs"]
 pub(crate) mod browser;
-use super::{action_id, digits, validate_rows, ObsKey, KEY_LEN, MAGIC, POINT, ROW_LEN};
+use super::{action_id, digits, magic, rules_of, validate_rows, ObsKey, KEY_LEN, POINT, ROW_LEN};
 use crate::bot::{Action, Observation};
+use crate::RuleSet;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -77,10 +78,7 @@ struct Frame {
 }
 pub struct PackedTable<'a> {
     bytes: &'a [u8],
-    mode: Mode,
-    codec: Codec,
-    frames: Vec<Frame>,
-    rows: usize,
+    index: PackedIndex,
 }
 
 fn short(s: &[u8], at: usize) -> Result<u16, Error> {
@@ -167,9 +165,9 @@ fn root_ids(k: ObsKey) -> Result<Vec<u8>, Error> {
     if h + a == 0 {
         return Ok((0..x).map(|i| super::BLIND + i as u8).collect());
     }
-    let v = digits(super::low24(&k.0[3..6]));
+    let v = digits(super::low24(&k.bytes[3..6]));
     let own = if h != 0 { &v[..h] } else { &v[h + known..h + known + a] };
-    let finish = |rank: u8, count: usize| super::STANDARD_TABLE || h + a + x > count || !matches!(rank, 2 | 10 | 14);
+    let finish = |rank: u8, count: usize| k.rules == RuleSet::Standard || h + a + x > count || !matches!(rank, 2 | 10 | 14);
     let mut same = [0u8; 15];
     let mut first = [0u8; 15];
     for (i, &r) in own.iter().enumerate() {
@@ -189,7 +187,7 @@ fn root_ids(k: ObsKey) -> Result<Vec<u8>, Error> {
             }
             m = (m - 1) & s;
         }
-        if super::STANDARD_TABLE {
+        if k.rules == RuleSet::Standard {
             continue;
         }
         let mut mask = 0u8;
@@ -224,13 +222,11 @@ fn value_for(row: &[u8], scores: &[u8], ids: &[u8], mode: Mode) -> Result<Value,
     };
     Ok(Value { points, action_id })
 }
-fn source_rows(raw: &[u8]) -> Result<Vec<SourceRow>, Error> {
-    if raw.get(..8) != Some(MAGIC.as_slice()) {
-        return Err(Error::Format("expected POVOR001 source"));
-    }
+fn source_rows(raw: &[u8]) -> Result<(RuleSet, Vec<SourceRow>), Error> {
+    let rules = raw.get(..8).and_then(rules_of).ok_or(Error::Format("expected POVOR001 or POSTD001 source"))?;
     let n = wide(raw, 8)? as usize;
     let data = raw.get(12..).ok_or(Error::Format("source header"))?;
-    if validate_rows(data) != Some(n) || n == 0 {
+    if validate_rows(rules, data) != Some(n) || n == 0 {
         return Err(Error::Format("source rows"));
     }
     let mut out: Vec<_> = data
@@ -240,7 +236,7 @@ fn source_rows(raw: &[u8]) -> Result<Vec<SourceRow>, Error> {
         .map(|r| SourceRow { key: r[..KEY_LEN].try_into().unwrap(), points: u16::from_le_bytes([r[9], r[10]]), action: r[11] })
         .collect();
     out.sort_unstable_by_key(|r| r.key);
-    Ok(out)
+    Ok((rules, out))
 }
 
 fn encode(codec: Codec, raw: &[u8]) -> Result<Vec<u8>, Error> {
@@ -287,7 +283,7 @@ pub fn pack(source: &[u8], mode: Mode, codec: Codec, limit: usize) -> Result<(Ve
     if !(1..=MAX_ROWS).contains(&limit) {
         return Err(Error::Format("block row limit"));
     }
-    let input = source_rows(source)?;
+    let (rules, input) = source_rows(source)?;
     let mut frames = Vec::new();
     let mut payloads = Vec::new();
     let mut stats = Stats { rows: input.len(), key_bytes: input.len() * RECORD, ..Stats::default() };
@@ -308,7 +304,7 @@ pub fn pack(source: &[u8], mode: Mode, codec: Codec, limit: usize) -> Result<(Ve
         stats.dictionary_bytes += raw.len();
         stats.max_scores = stats.max_scores.max(scores.len());
         for r in &input[first..last] {
-            let ids = root_ids(ObsKey(r.key))?;
+            let ids = root_ids(ObsKey { rules, bytes: r.key })?;
             let actual = ids.binary_search(&r.action).map_err(|_| Error::Actions)?;
             let ordinal = if mode == Mode::Recommend { actual } else { 0 };
             raw.extend(packed_row(r.key, scores.binary_search(&r.points).unwrap(), ordinal)?);
@@ -323,7 +319,7 @@ pub fn pack(source: &[u8], mode: Mode, codec: Codec, limit: usize) -> Result<(Ve
     stats.blocks = frames.len();
     let mut out = Vec::new();
     out.extend(PACK_MAGIC);
-    out.extend(MAGIC);
+    out.extend(magic(rules));
     out.extend([u8::from(mode == Mode::Recommend), u8::from(codec == Codec::Zstd), 0, 0]);
     out.extend(u32::try_from(stats.rows).map_err(|_| Error::Format("rows fit u32"))?.to_le_bytes());
     out.extend(u32::try_from(stats.blocks).map_err(|_| Error::Format("blocks fit u32"))?.to_le_bytes());
@@ -347,6 +343,7 @@ pub fn pack(source: &[u8], mode: Mode, codec: Codec, limit: usize) -> Result<(Ve
     Ok((out, stats))
 }
 struct PackedIndex {
+    rules: RuleSet,
     mode: Mode,
     codec: Codec,
     frames: Vec<Frame>,
@@ -354,9 +351,10 @@ struct PackedIndex {
 }
 
 fn parse_index(bytes: &[u8], file_len: usize) -> Result<PackedIndex, Error> {
-    if bytes.get(..8) != Some(PACK_MAGIC.as_slice()) || bytes.get(8..16) != Some(MAGIC.as_slice()) {
-        return Err(Error::Format("magic or source model"));
+    if bytes.get(..8) != Some(PACK_MAGIC.as_slice()) {
+        return Err(Error::Format("magic"));
     }
+    let rules = bytes.get(8..16).and_then(rules_of).ok_or(Error::Format("source model"))?;
     let flags = bytes.get(16..20).ok_or(Error::Format("flags"))?;
     let mode = match flags[0] {
         0 => Mode::ScoreOnly,
@@ -395,7 +393,7 @@ fn parse_index(bytes: &[u8], file_len: usize) -> Result<PackedIndex, Error> {
             || stored == 0
             || !(1..=limit).contains(&count)
             || !(2 + RECORD * count + 2..=2 + RECORD * count + 2 * count.min(MAX_SCORES)).contains(&raw)
-            || !ObsKey(first).structurally_valid()
+            || !(ObsKey { rules, bytes: first }).structurally_valid()
             || frames.last().is_some_and(|p| p.first >= first)
         {
             return Err(Error::Format("frame metadata"));
@@ -410,51 +408,54 @@ fn parse_index(bytes: &[u8], file_len: usize) -> Result<PackedIndex, Error> {
     if at != file_len || total != rows {
         return Err(Error::Format("table totals"));
     }
-    Ok(PackedIndex { mode, codec, frames, rows })
+    Ok(PackedIndex { rules, mode, codec, frames, rows })
 }
 
 impl<'a> PackedTable<'a> {
     pub fn open(bytes: &'a [u8]) -> Result<Self, Error> {
-        let PackedIndex { mode, codec, frames, rows } = parse_index(bytes, bytes.len())?;
-        Ok(Self { bytes, mode, codec, frames, rows })
+        Ok(Self { bytes, index: parse_index(bytes, bytes.len())? })
     }
 
+    pub fn rules(&self) -> RuleSet {
+        self.index.rules
+    }
     pub fn rows(&self) -> usize {
-        self.rows
+        self.index.rows
     }
     pub fn mode(&self) -> Mode {
-        self.mode
+        self.index.mode
     }
     pub fn codec(&self) -> Codec {
-        self.codec
+        self.index.codec
     }
     fn unpack(&self, i: usize) -> Result<Cow<'_, [u8]>, Error> {
-        let f = &self.frames[i];
-        unpack_frame(self.codec, f, &self.bytes[f.offset..f.offset + f.stored])
+        let f = &self.index.frames[i];
+        unpack_frame(self.index.codec, f, &self.bytes[f.offset..f.offset + f.stored])
     }
 
     pub fn lookup_key(&self, key: Key) -> Result<Option<Value>, Error> {
-        let k = ObsKey(key);
-        let Some(i) = frame_for(&self.frames, k) else { return Ok(None) };
+        let k = ObsKey { rules: self.index.rules, bytes: key };
+        let Some(i) = self.index.frame_for(k) else { return Ok(None) };
         let raw = self.unpack(i)?;
-        search_frame(k, &raw, &self.frames[i], self.mode)
+        search_frame(k, &raw, &self.index.frames[i], self.index.mode)
     }
 
     pub fn lookup(&self, view: &Observation) -> Result<Option<Recommendation>, Error> {
-        let Some(key) = ObsKey::from_observation(view) else { return Ok(None) };
-        self.lookup_key(key.0)?.map(|value| recommendation(view, key, value)).transpose()
+        let Some(key) = ObsKey::from_observation(view).filter(|k| k.rules == self.index.rules) else { return Ok(None) };
+        self.lookup_key(key.bytes)?.map(|value| recommendation(view, key, value)).transpose()
     }
 
     /// Offline whole-table proof. One-frame-at-a-time full byte parity, then
     /// optional native parity of legal menus, not solving continuations.
     pub fn verify(&self, source: &[u8], native: bool) -> Result<usize, Error> {
-        let reference = source_rows(source)?;
-        if reference.len() != self.rows {
-            return Err(Error::Format("source row count"));
+        let PackedIndex { rules, mode, ref frames, rows, .. } = self.index;
+        let (source_rules, reference) = source_rows(source)?;
+        if source_rules != rules || reference.len() != rows {
+            return Err(Error::Format("source rules or row count"));
         }
         let mut offset = 0;
         let mut native_worlds = 0;
-        for (i, f) in self.frames.iter().enumerate() {
+        for (i, f) in frames.iter().enumerate() {
             let raw = self.unpack(i)?;
             let n = short(&raw, 0)? as usize;
             let scores = &raw[2..2 + 2 * n];
@@ -471,10 +472,10 @@ impl<'a> PackedTable<'a> {
                 if key != s.key {
                     return Err(Error::Integrity);
                 }
-                let k = ObsKey(key);
+                let k = ObsKey { rules, bytes: key };
                 let ids = root_ids(k)?;
-                let v = value_for(record, scores, &ids, self.mode)?;
-                if v.points != s.points || v.action_id != if self.mode == Mode::Recommend { Some(s.action) } else { None } {
+                let v = value_for(record, scores, &ids, mode)?;
+                if v.points != s.points || v.action_id != if mode == Mode::Recommend { Some(s.action) } else { None } {
                     return Err(Error::Integrity);
                 }
                 if native {
@@ -505,11 +506,14 @@ impl<'a> PackedTable<'a> {
     }
 }
 
-fn frame_for(frames: &[Frame], key: ObsKey) -> Option<usize> {
-    if !key.structurally_valid() {
-        return None;
+impl PackedIndex {
+    /// The only frame which can hold this key. None for the other rules.
+    fn frame_for(&self, key: ObsKey) -> Option<usize> {
+        if key.rules != self.rules || !key.structurally_valid() {
+            return None;
+        }
+        self.frames.partition_point(|frame| frame.first <= key.bytes).checked_sub(1)
     }
-    frames.partition_point(|frame| frame.first <= key.0).checked_sub(1)
 }
 
 fn unpack_frame<'a>(codec: Codec, f: &Frame, stored: &'a [u8]) -> Result<Cow<'a, [u8]>, Error> {
@@ -528,7 +532,7 @@ fn unpack_frame<'a>(codec: Codec, f: &Frame, stored: &'a [u8]) -> Result<Cow<'a,
 }
 
 fn search_frame(k: ObsKey, raw: &[u8], frame: &Frame, mode: Mode) -> Result<Option<Value>, Error> {
-    let key = k.0;
+    let key = k.bytes;
     let n = short(raw, 0)? as usize;
     let scores = &raw[2..2 + 2 * n];
     let data = &raw[2 + 2 * n..];
@@ -575,14 +579,14 @@ pub(crate) struct PackedFile {
 }
 
 impl PackedFile {
-    pub(crate) fn open(path: &std::path::Path) -> Option<Self> {
+    pub(crate) fn open(path: &std::path::Path, rules: RuleSet) -> Option<Self> {
         if !path.metadata().ok()?.is_file() {
             return None;
         }
-        Self::from_file(std::fs::File::open(path).ok()?)
+        Self::from_file(std::fs::File::open(path).ok()?, rules)
     }
 
-    pub(crate) fn from_file(mut file: std::fs::File) -> Option<Self> {
+    pub(crate) fn from_file(mut file: std::fs::File, rules: RuleSet) -> Option<Self> {
         use std::io::Read;
         let file_len = usize::try_from(file.metadata().ok()?.len()).ok()?;
         let mut header = [0; HDR];
@@ -600,7 +604,7 @@ impl PackedFile {
         bytes.resize(end, 0);
         file.read_exact(&mut bytes[HDR..]).ok()?;
         let index = parse_index(&bytes, file_len).ok()?;
-        if index.mode != Mode::Recommend {
+        if index.mode != Mode::Recommend || index.rules != rules {
             return None;
         }
         Some(Self { file, index })
@@ -608,7 +612,7 @@ impl PackedFile {
 
     pub(crate) fn lookup(&mut self, view: &Observation, key: ObsKey) -> Option<Recommendation> {
         use std::io::{Read, Seek, SeekFrom};
-        let frame = &self.index.frames[frame_for(&self.index.frames, key)?];
+        let frame = &self.index.frames[self.index.frame_for(key)?];
         if frame.stored > 1024 * 1024 {
             return None;
         }
@@ -641,22 +645,24 @@ mod tests {
         let scores: BTreeSet<_> = (0..1024).collect();
         assert!(admits(&scores, 1023));
         assert!(!admits(&scores, 1024));
-        let mut keys: Vec<_> = super::super::rank_groups(3)
-            .into_iter()
-            .flat_map(|group| super::super::group_keys(group, super::super::ALL_CATEGORIES))
-            .take(1025)
-            .collect();
-        keys.sort_unstable_by(|a, b| a.compare(*b));
-        let mut src = MAGIC.to_vec();
-        src.extend((keys.len() as u32).to_le_bytes());
-        for (i, k) in keys.iter().enumerate() {
-            src.extend(k.0);
-            src.extend((i as u16).to_le_bytes());
-            src.push(root_ids(*k).unwrap()[0]);
+        for rules in [RuleSet::Standard, RuleSet::House] {
+            let mut keys: Vec<_> = super::super::rank_groups(rules, 3)
+                .into_iter()
+                .flat_map(|group| super::super::group_keys(rules, group, super::super::ALL_CATEGORIES))
+                .take(1025)
+                .collect();
+            keys.sort_unstable_by(|a, b| a.compare(*b));
+            let mut src = magic(rules).to_vec();
+            src.extend((keys.len() as u32).to_le_bytes());
+            for (i, k) in keys.iter().enumerate() {
+                src.extend(k.bytes);
+                src.extend((i as u16).to_le_bytes());
+                src.push(root_ids(*k).unwrap()[0]);
+            }
+            let (b, stats) = pack(&src, Mode::Recommend, Codec::Plain, 2048).unwrap();
+            assert_eq!((stats.blocks, stats.max_scores), (2, 1024));
+            PackedTable::open(&b).unwrap().verify(&src, false).unwrap();
         }
-        let (b, stats) = pack(&src, Mode::Recommend, Codec::Plain, 2048).unwrap();
-        assert_eq!((stats.blocks, stats.max_scores), (2, 1024));
-        PackedTable::open(&b).unwrap().verify(&src, false).unwrap();
     }
     #[test]
     fn ordinal_overflow_and_dedup() {
@@ -673,33 +679,35 @@ mod tests {
         let a = [Card::new(Rank::Three, Suit::Spades)];
         let b = [Card::new(Rank::Four, Suit::Spades)];
         let all: Vec<_> = a.iter().chain(&b).copied().collect();
-        let k = super::super::key(super::super::pack(super::super::ranks(&all, false)), [&a, &b, &[], &[]], [0, 0], 0);
-        let mut raw = MAGIC.to_vec();
-        raw.extend(1u32.to_le_bytes());
-        raw.extend(k.0);
-        raw.extend([0, 0, 1]);
-        let (p, _) = pack(&raw, Mode::ScoreOnly, Codec::Plain, 8).unwrap();
-        let t = PackedTable::open(&p).unwrap();
-        assert_eq!(t.lookup_key(k.0).unwrap(), Some(Value { points: 0, action_id: None }));
-        let other = super::super::key(super::super::pack(super::super::ranks(&all, false)), [&b, &a, &[], &[]], [0, 0], 0);
-        assert!(t.lookup_key(other.0).unwrap().is_none());
-        let mut bad = p.clone();
-        *bad.last_mut().unwrap() ^= 1;
-        assert_eq!(PackedTable::open(&bad).unwrap().lookup_key(k.0), Err(Error::Integrity));
-        assert!(PackedTable::open(&p[..p.len() - 1]).is_err());
-        let mut bad_index = p.clone();
-        bad_index[HDR] ^= 1;
-        assert!(matches!(PackedTable::open(&bad_index), Err(Error::Integrity)));
-        assert_eq!(crc(&[b"1234", b"56789"]), 0xcbf43926);
-        super::super::worlds(k, |g| {
-            assert_eq!(t.lookup(&g.observation()).unwrap(), Some(Recommendation { points: 0, action: None }));
-        });
-        let (p, _) = pack(&raw, Mode::Recommend, Codec::Plain, 8).unwrap();
-        let t = PackedTable::open(&p).unwrap();
-        super::super::worlds(k, |g| {
-            let v = g.observation();
-            assert_eq!(t.lookup(&v).unwrap(), Some(Recommendation { points: 0, action: Some(v.legal_actions[0].clone()) }));
-        });
+        for rules in [RuleSet::Standard, RuleSet::House] {
+            let k = super::super::key(rules, super::super::pack(super::super::ranks(&all, false)), [&a, &b, &[], &[]], [0, 0], 0);
+            let mut raw = magic(rules).to_vec();
+            raw.extend(1u32.to_le_bytes());
+            raw.extend(k.bytes);
+            raw.extend([0, 0, 1]);
+            let (p, _) = pack(&raw, Mode::ScoreOnly, Codec::Plain, 8).unwrap();
+            let t = PackedTable::open(&p).unwrap();
+            assert_eq!(t.lookup_key(k.bytes).unwrap(), Some(Value { points: 0, action_id: None }));
+            let other = super::super::key(rules, super::super::pack(super::super::ranks(&all, false)), [&b, &a, &[], &[]], [0, 0], 0);
+            assert!(t.lookup_key(other.bytes).unwrap().is_none());
+            let mut bad = p.clone();
+            *bad.last_mut().unwrap() ^= 1;
+            assert_eq!(PackedTable::open(&bad).unwrap().lookup_key(k.bytes), Err(Error::Integrity));
+            assert!(PackedTable::open(&p[..p.len() - 1]).is_err());
+            let mut bad_index = p.clone();
+            bad_index[HDR] ^= 1;
+            assert!(matches!(PackedTable::open(&bad_index), Err(Error::Integrity)));
+            assert_eq!(crc(&[b"1234", b"56789"]), 0xcbf43926);
+            super::super::worlds(k, |g| {
+                assert_eq!(t.lookup(&g.observation()).unwrap(), Some(Recommendation { points: 0, action: None }));
+            });
+            let (p, _) = pack(&raw, Mode::Recommend, Codec::Plain, 8).unwrap();
+            let t = PackedTable::open(&p).unwrap();
+            super::super::worlds(k, |g| {
+                let v = g.observation();
+                assert_eq!(t.lookup(&v).unwrap(), Some(Recommendation { points: 0, action: Some(v.legal_actions[0].clone()) }));
+            });
+        }
     }
     #[test]
     fn exactly_six_live_gives_16_distinct_engine_choices() {
@@ -713,14 +721,16 @@ mod tests {
         ];
         let opp = [Card::new(Rank::Five, Suit::Spades)];
         let all: Vec<_> = own.iter().chain(&opp).copied().collect();
-        let k = super::super::key(super::super::pack(super::super::ranks(&all, false)), [&own, &opp, &[], &[]], [0, 0], 0);
-        let ids = root_ids(k).unwrap();
-        assert_eq!(ids.len(), 16);
-        super::super::worlds(k, |g| {
-            let o = g.observation();
-            let mut live: Vec<_> = o.legal_actions.iter().map(|a| action_id(a, &o.own_hand, &[]).unwrap()).collect();
-            pack_menu(&mut live).unwrap();
-            assert_eq!(live, ids);
-        });
+        for rules in [RuleSet::Standard, RuleSet::House] {
+            let k = super::super::key(rules, super::super::pack(super::super::ranks(&all, false)), [&own, &opp, &[], &[]], [0, 0], 0);
+            let ids = root_ids(k).unwrap();
+            assert_eq!(ids.len(), 16);
+            super::super::worlds(k, |g| {
+                let o = g.observation();
+                let mut live: Vec<_> = o.legal_actions.iter().map(|a| action_id(a, &o.own_hand, &[]).unwrap()).collect();
+                pack_menu(&mut live).unwrap();
+                assert_eq!(live, ids);
+            });
+        }
     }
 }
