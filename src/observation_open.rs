@@ -743,6 +743,107 @@ pub(crate) mod tests {
         }
     }
     #[test]
+    fn exact_endpoints_and_fractional_hidden_outcomes() {
+        let value = |key| evaluate(key, &mut Stats::default()).0;
+        assert_eq!(value(k(HOUSE, &[3, 5], &[3], &[5], &[], &[], 0, 0, 0)), POINT * 2);
+        // A last lone ace cannot win; passes to the opposing three.
+        assert_eq!(value(k(HOUSE, &[3, 14], &[14], &[3], &[], &[], 0, 0, 0)), 0);
+        // Sole hidden 3 wins, sole hidden ace loses; "1" need not mean
+        // a certain draw. Genuine draw value, if reached, also scores one.
+        assert_eq!(value(k(HOUSE, &[3, 14], &[], &[], &[], &[], 1, 1, 0)), POINT);
+        let mixed = k(HOUSE, &[3, 4, 14], &[], &[], &[], &[], 1, 2, 0);
+        let mut results = Vec::new();
+        worlds(mixed, |g| results.push(play_out(g, &Action::RevealBlind { slot: 0 }).0));
+        results.sort_unstable();
+        assert_eq!(results, [0, 0, 2, 2, 2, 2]);
+        assert_eq!(value(mixed), 43689); // 4/3, quantized at 1/32767.
+    }
+    #[test]
+    fn every_placement_of_unseen_cards_is_counted_once() {
+        // The two sevens are different physical cards. One was publicly
+        // retained by seat 1, the other may appear in any anonymous slot.
+        let pair = k(HOUSE, &[5, 7, 7, 8], &[], &[7], &[], &[], 2, 0, 1);
+        let mut count = 0;
+        let mut placements = BTreeSet::new();
+        worlds(pair, |g| {
+            count += 1;
+            assert_eq!(ObsKey::from_observation(&g.observation()), Some(pair));
+            placements.insert(g.players[0].hidden.iter().chain(&g.players[1].hand).map(|c| c.deck_index()).collect::<Vec<_>>());
+        });
+        assert_eq!(count, 12); // 3! anonymous placements × 2 opposing hand orders.
+        assert_eq!(placements.len(), count);
+        assert_ne!(pair, k(HOUSE, &[5, 7, 7, 8], &[], &[], &[], &[], 2, 0, 2));
+    }
+    #[test]
+    fn suits_and_hand_order_change_neither_score_nor_cards_played() {
+        let key = k(HOUSE, &[4, 4, 5, 14], &[4, 4, 14], &[5], &[], &[], 0, 0, 0);
+        let mut real = None;
+        worlds(key, |g| real = Some(g));
+        let game = real.unwrap();
+        let native = evaluate_observation(&game.observation()).unwrap();
+
+        let mut renamed = game.clone();
+        let remap = |c: &mut Card| *c = Card::new(c.rank, Suit::ALL[(c.suit.index() + c.rank.index() + 1) % 4]);
+        renamed.players.iter_mut().flat_map(|p| &mut p.hand).for_each(remap);
+        renamed.discarded.iter_mut().for_each(remap);
+        renamed.memory = Default::default();
+        renamed.memory.picked_up(1, &renamed.players[1].hand);
+        renamed.repetitions = Default::default();
+        renamed.record_endgame_position();
+        let other = evaluate_observation(&renamed.observation()).unwrap();
+        assert_eq!((other.points, &other.action), (native.points, &native.action));
+        assert_eq!(play_out(renamed, &other.action), play_out(game.clone(), &native.action));
+
+        let mut reordered = game.clone();
+        reordered.players[0].hand.swap(1, 2);
+        let other = evaluate_observation(&reordered.observation()).unwrap();
+        let played = |g: &Game, a: &Action| {
+            let Action::Play { from: VisibleZone::Hand, slots } = a else { panic!("expected a hand play") };
+            slots.iter().map(|&i| g.players[0].hand[i].deck_index()).collect::<BTreeSet<_>>()
+        };
+        assert_eq!(played(&reordered, &other.action), played(&game, &native.action));
+        assert_eq!(play_out(reordered, &other.action), play_out(game, &native.action));
+    }
+    #[test]
+    fn the_score_never_uses_knowledge_of_the_hidden_cards() {
+        // Find an information set for which seeing the hidden assignment
+        // would change the best root move. Our score must not take this
+        // illegal value-of-perfect-information shortcut.
+        let fork = rank_groups(HOUSE, 4).into_iter().flat_map(|live| group_keys(HOUSE, live, CLOSED_CATEGORIES)).any(|key| {
+            let (mut count, mut total) = (0u32, 0u32);
+            worlds(key, |g| {
+                count += 1;
+                total += g.legal_actions().iter().map(|a| play_out(g.clone(), a).0).max().unwrap();
+            });
+            let informed = ((total * u32::from(POINT) + count / 2) / count) as u16;
+            let honest = evaluate(key, &mut Stats::default()).0;
+            assert!(informed >= honest);
+            informed > honest
+        });
+        assert!(fork, "a hidden strategy fork exists");
+    }
+    #[test]
+    fn every_two_card_position_in_a_real_deck_is_in_its_table() {
+        for rules in [STANDARD, HOUSE] {
+            // Four starting cards include every position of the smaller sizes.
+            let start = if rules == HOUSE { 4 } else { 3 };
+            let groups = rank_groups(rules, 2);
+            let (body, stats) = generate_layer(rules, &groups, start, false);
+            let mut bytes = magic(rules).to_vec();
+            bytes.extend((stats.keys as u32).to_le_bytes());
+            bytes.extend(body);
+            let table = Table::open(bytes).unwrap();
+            assert!(stats.keys > 100 && stats.hidden > 0);
+            for key in groups.into_iter().flat_map(|live| group_keys(rules, live, CLOSED_CATEGORIES)) {
+                worlds(key, |g| {
+                    let v = g.observation();
+                    assert_eq!(ObsKey::from_observation(&v), Some(key));
+                    assert!(table.lookup(&v).is_some());
+                });
+            }
+        }
+    }
+    #[test]
     fn actual_lookup_uses_equal_key_and_live_legal_action() {
         for (rules, other, k) in [
             (STANDARD, HOUSE, k(STANDARD, &[2, 14], &[14], &[2], &[], &[], 0, 0, 0)),

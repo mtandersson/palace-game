@@ -2260,9 +2260,6 @@ mod stock_relead_tests {
 }
 
 #[cfg(feature = "observer-tables")]
-pub mod observation_table5;
-
-#[cfg(feature = "observer-tables")]
 pub mod observation_open;
 
 #[cfg(not(feature = "observer-tables"))]

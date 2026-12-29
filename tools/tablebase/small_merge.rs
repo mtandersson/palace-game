@@ -1,5 +1,4 @@
-use palace::observation_open::{magic, validate_rows, ROW_LEN};
-use palace::observation_table5::generate_rows;
+use palace::observation_open::{generate_layer, magic, rank_groups, validate_rows, ROW_LEN};
 use palace::RuleSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -50,39 +49,6 @@ fn validate_batch(rules: RuleSet, body: &[u8]) -> io::Result<()> {
     }
 }
 
-// Five-card V1 uses separate rank multisets for hand and known opponent
-// cards. The joint format concatenates them and records their widths in
-// the key's shape. Card ranks, scores, and hand-slot masks stay unchanged.
-fn normalize(body: &[u8]) -> io::Result<Vec<Row>> {
-    if !body.len().is_multiple_of(ROW_LEN) {
-        return Err(bad("truncated five-card row"));
-    }
-    let mut rows = Vec::with_capacity(body.len() / ROW_LEN);
-    for old in body.as_chunks::<ROW_LEN>().0 {
-        let hand = u32::from(u16::from_le_bytes([old[3], old[4]]));
-        let known = u32::from(u16::from_le_bytes([old[5], old[6]]));
-        let shape = rank_count(hand) | (rank_count(known) << 3) | (u32::from(u16::from_le_bytes([old[7], old[8]])) << 12);
-        let shown = hand | (known << (4 * rank_count(hand)));
-        let mut row = [0; ROW_LEN];
-        row[..3].copy_from_slice(&old[..3]);
-        row[3..6].copy_from_slice(&shown.to_le_bytes()[..3]);
-        row[6..9].copy_from_slice(&shape.to_le_bytes()[..3]);
-        row[9..11].copy_from_slice(&old[9..11]);
-        row[11] = match old[11] {
-            16..=19 => old[11] + 16, // same blind slot in the joint encoding
-            32 => 64,                // pass
-            play_mask @ 1..=15 => play_mask,
-            _ => return Err(bad("unknown five-card action")),
-        };
-        rows.push(row);
-    }
-    rows.sort_unstable_by_key(key);
-    if !rows.windows(2).all(|pair| key(&pair[0]) < key(&pair[1])) {
-        return Err(bad("duplicate normalized small-table key"));
-    }
-    Ok(rows)
-}
-
 // A checksummed checkpoint is still stale if the rules, observation
 // adapter, evaluator, or layout changed. Bind its scope to the source files
 // that define those semantics, not an absolute machine path or commit name.
@@ -94,7 +60,6 @@ fn scope_id(groups: &[u32]) -> u64 {
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bot.rs")).as_slice(),
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/counting.rs")).as_slice(),
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/repetition.rs")).as_slice(),
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/observation_table5.rs")).as_slice(),
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/observation_open.rs")).as_slice(),
     ];
     // Hash the immutable source inputs once, not once per shard.
@@ -159,12 +124,8 @@ fn make_shard(path: &Path, groups: &[u32]) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
-    let (old, stats) = generate_rows(groups);
-    let rows = normalize(&old)?;
-    if rows.len() != stats.keys {
-        return Err(bad("generated small shard count mismatch"));
-    }
-    let body: Vec<_> = rows.into_iter().flatten().collect();
+    // Closed rows which either House deal size, three or four, can reach.
+    let (body, stats) = generate_layer(RuleSet::House, groups, 4, false);
     validate_batch(RuleSet::House, &body)?;
     let row_count = u32::try_from(stats.keys).map_err(|_| bad("small shard row count overflow"))?;
     publish(path, |mut out| {
@@ -246,7 +207,7 @@ fn generate_groups(out: &Path, checkpoints: &Path, workers: usize, groups: &[u32
 /// Generate and verify all closed 2–5-card rows, reusing valid checkpoints.
 /// Smoke mode still evaluates all four card counts; it is not a full table.
 pub fn generate_small(out: &Path, checkpoints: &Path, workers: usize, smoke: bool) -> Result<(), Error> {
-    let mut groups = palace::observation_table5::rank_groups(5);
+    let mut groups = rank_groups(RuleSet::House, 5);
     if smoke {
         groups = groups.into_iter().step_by(97).collect();
     }
@@ -422,7 +383,6 @@ pub fn merge_checked(rules: RuleSet, out: &Path, files: &[PathBuf], expected: Op
 #[cfg(test)]
 mod tests {
     use super::*;
-    use palace::observation_table5::rank_groups;
 
     struct Scratch(PathBuf);
     impl Scratch {
@@ -467,7 +427,7 @@ mod tests {
         let root = Scratch::new();
         let (one, two, joint) = (root.0.join("one"), root.0.join("two"), root.0.join("joint"));
         let ck = root.0.join("ck");
-        let g = rank_groups(2);
+        let g = rank_groups(RuleSet::House, 2);
         assert_eq!(generate_groups(&one, &ck, 3, &g).unwrap(), 650);
         assert_eq!(generate_groups(&two, &ck, 1, &g).unwrap(), 650);
         let parity = MergeStats { rows: 650, identical_duplicates: 650, by_live: [0, 0, 650, 0, 0, 0, 0] };
