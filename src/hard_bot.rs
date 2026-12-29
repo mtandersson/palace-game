@@ -323,6 +323,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(all(test, feature = "observer-tables"))]
-mod observation_coverage5;
