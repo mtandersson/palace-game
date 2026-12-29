@@ -94,7 +94,7 @@ mod tests {
         t.game.stock = vec![Card::new(Rank::Three, Suit::Diamonds)];
         let before = t.hand_row(0);
         t.play(None, 1.);
-        assert!(t.flipping());
+        assert!(t.animations.flipping());
         assert_eq!(t.visible_hand(0), 3);
         assert_eq!(t.hand_row(0), before);
         t.advance_motion(1.31);

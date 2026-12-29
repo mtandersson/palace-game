@@ -62,7 +62,7 @@ impl Grab {
         }
         t.selected = if hidden { Vec::new() } else { m.selection };
         t.play(hidden.then_some(m.top), now);
-        if let Some(f) = &mut t.flight {
+        if let Some(f) = &mut t.animations.flight {
             let at = |c: &HeldCard| pointer + c.offset;
             if let Some(top) = m.cards.iter().find(|c| c.index == m.top) {
                 f.from = at(top);
@@ -206,10 +206,10 @@ mod tests {
             assert!(t.play_grab.is_none());
             assert_eq!(t.game.pile, [c(4, 3), c(12, 0)]);
             if !reduced {
-                assert_eq!(t.flight.as_ref().unwrap().from, PILE);
+                assert_eq!(t.animations.flight.as_ref().unwrap().from, PILE);
                 assert_eq!(t.frame(drop, 1.2).pile, (1, Some(c(4, 3))));
             } else {
-                assert!(t.flight.is_none());
+                assert!(t.animations.flight.is_none());
             }
 
             let mut t = table(RuleSet::Standard, reduced);
@@ -237,7 +237,7 @@ mod tests {
             let ghost = t.frame(land, 1.1).drag.unwrap();
             assert_eq!(ghost.cards.len(), 3);
             release(&mut t, land, 1.2);
-            let f = t.flight.as_ref().unwrap();
+            let f = t.animations.flight.as_ref().unwrap();
             assert_eq!(f.face, Some(top_face));
             assert_eq!(f.from, ghost.cards.iter().find(|c| c.1 == Some(top_face)).unwrap().0);
             assert_eq!(f.leading.len(), 2);

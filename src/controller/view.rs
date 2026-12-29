@@ -202,11 +202,11 @@ impl Table {
                     ),
                 };
                 if who == 1 {
-                    if let (Some(flight), Some((source, remaining))) = (&t.flight, &t.counting_motion.remaining) {
+                    if let (Some(flight), Some((source, remaining))) = (&t.animations.flight, &t.animations.before.remaining) {
                         let starts: &[Vec2] = if zone == *source {
                             remaining
                         } else if zone == Zone::Hidden {
-                            &t.counting_motion.under_open
+                            &t.animations.before.under_open
                         } else {
                             &[]
                         };
@@ -225,7 +225,7 @@ impl Table {
                 let shown = staged_count.unwrap_or_else(|| if zone == Zone::Hand { t.visible_hand(who) } else { points.len() });
                 let order = staged_count.map_or_else(|| t.display_order(who, zone), |n| (0..n).collect());
                 for (slot, &i) in order.iter().enumerate() {
-                    let swap = t.setup_swap.as_ref();
+                    let swap = t.animations.setup_swap.as_ref();
                     if i >= shown
                         || swap.is_some_and(|s| s.hides(who, zone, i))
                         || drag.is_some_and(|g| g.hides(who, zone, i))
@@ -235,7 +235,7 @@ impl Table {
                     }
                     if zone == Zone::Open
                         && t.game.setup
-                        && t.flight.iter().chain(&t.setup_open_moves).any(|f| f.face == player.open.get(i).copied())
+                        && t.animations.flight.iter().chain(&t.animations.setup_open_moves).any(|f| f.face == player.open.get(i).copied())
                     {
                         continue;
                     }
@@ -345,8 +345,8 @@ impl Table {
         }
         let (shown_count, shown_top) = t.displayed_pile_at(now);
         // Never project a pickup until the public stack actually lifts.
-        let pickup = t.flight.as_ref().and_then(|f| f.pickup_at(now)).map(|(at, stack)| (at, stack.count, stack.top));
-        let sweeping = t.flight.is_none() && t.pile_clear.is_some();
+        let pickup = t.animations.flight.as_ref().and_then(|f| f.pickup_at(now)).map(|(at, stack)| (at, stack.count, stack.top));
+        let sweeping = t.animations.flight.is_none() && t.animations.pile_clear.is_some();
         let pile = (shown_count, if sweeping { None } else { shown_top });
         if let Some(k) = &knowledge {
             if !k.cleared.is_empty() && layout::ui(false).cleared.contains(m) {
@@ -378,7 +378,7 @@ impl Table {
 
         // Do not announce a result while the decisive card is still face down or in flight.
         let resolving = !t.game.setup && t.in_motion(now);
-        let heading = if !t.setup_returns.is_empty() {
+        let heading = if !t.animations.setup_returns.is_empty() {
             "Returning cards…"
         } else if resolving {
             "Playing…"
@@ -398,7 +398,7 @@ impl Table {
             "Your turn"
         };
         let passing = mine && t.game.can_pass();
-        let stage = if resolving || !t.setup_returns.is_empty() {
+        let stage = if resolving || !t.animations.setup_returns.is_empty() {
             ""
         } else if t.game.is_draw() {
             "The game ended in a draw."
@@ -431,22 +431,22 @@ impl Table {
                 flights.push(MovingCard { at, face, width: CW, emphasized: true, marked: true });
             }
         }
-        for flight in t.setup_returns.iter().chain(&t.setup_open_moves) {
+        for flight in t.animations.setup_returns.iter().chain(&t.animations.setup_open_moves) {
             flight.project(now, &mut flights);
         }
         let mut sweep = None;
-        if let Some(swap) = &t.setup_swap {
+        if let Some(swap) = &t.animations.setup_swap {
             let (out, incoming) = swap.positions(now);
             for (at, face) in [(incoming, swap.incoming), (out, swap.outgoing)] {
                 flights.push(MovingCard { at, face: Some(face), width: CW, emphasized: true, marked: true });
             }
-        } else if let Some(f) = &t.flight {
+        } else if let Some(f) = &t.animations.flight {
             if pickup.is_none() {
                 f.project(now, &mut flights);
             }
-        } else if let Some(clear) = &t.pile_clear {
+        } else if let Some(clear) = &t.animations.pile_clear {
             sweep = Some(clear.project(now));
-        } else if let Some(draw) = t.moving_refill() {
+        } else if let Some(draw) = t.animations.moving_refill() {
             draw.project(now, &mut flights);
         }
 
@@ -462,7 +462,7 @@ impl Table {
             grab.hint(t)
         } else if let Some(g) = playing_drag {
             g.hint()
-        } else if t.flight.as_ref().is_some_and(|f| f.is_revealing(now)) {
+        } else if t.animations.flight.as_ref().is_some_and(|f| f.is_revealing(now)) {
             "Revealing a card…"
         } else {
             layout::portrait().and_then(|_| t.setup_prompt()).unwrap_or(t.message.as_str())
