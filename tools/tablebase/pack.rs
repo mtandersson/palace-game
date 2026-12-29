@@ -1,5 +1,12 @@
-use model::packed::{pack, Codec, Mode, PackedTable};
-fn pack_verified(raw: &Path, path: &Path) -> Result<()> {
+//! Write and read back the compressed table for either rule set.
+use super::Result;
+use palace::observation_open::packed::{pack, Codec, Mode, PackedTable};
+use std::ffi::OsString;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::Path;
+
+pub(super) fn pack_verified(raw: &Path, path: &Path) -> Result<()> {
     if !cfg!(feature = "observer-zstd") {
         return Err("compile with --features observer-zstd to write Zstd output".into());
     }

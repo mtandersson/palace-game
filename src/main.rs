@@ -13,7 +13,10 @@ use controller::{Input, Table};
 use deck::Deck;
 use macroquad::prelude::*;
 #[cfg(feature = "table-downloads")]
-use palace::hard_bot::download::{self, Status};
+use palace::{
+    hard_bot::download::{self, Status},
+    RuleSet,
+};
 use typography::Fonts;
 
 const W: f32 = 1000.;
@@ -94,10 +97,10 @@ fn ease(t: f32) -> f32 {
 
 /// A quiet corner note while the optional move table is fetched.
 #[cfg(feature = "table-downloads")]
-fn table_note(status: Status, house: bool) -> Option<String> {
-    let (name, size) = if house { ("House", download::BYTES) } else { ("Standard", download::STANDARD_BYTES) };
+fn table_note(status: Status, rules: RuleSet) -> Option<String> {
+    let name = if rules == RuleSet::House { "House" } else { "Standard" };
     match status {
-        Status::Downloading(bytes) => Some(format!("Downloading {name} move table… {}%", bytes * 100 / size,)),
+        Status::Downloading(bytes) => Some(format!("Downloading {name} move table… {}%", bytes * 100 / download::size(rules))),
         Status::Verifying => Some(format!("Verifying {name} move table…")),
         Status::Checking | Status::Ready | Status::Unavailable => None,
     }
@@ -183,12 +186,13 @@ async fn main() {
             }
             #[cfg(feature = "table-downloads")]
             {
+                let rules = if frame.house { RuleSet::House } else { RuleSet::Standard };
                 let slot = usize::from(frame.house);
-                let rx = updates[slot].get_or_insert_with(if frame.house { download::start } else { download::start_standard });
+                let rx = updates[slot].get_or_insert_with(|| download::start(rules));
                 while let Ok(status) = rx.try_recv() {
                     table_status[slot] = Some(status);
                 }
-                if let Some(note) = table_status[slot].and_then(|s| table_note(s, frame.house)) {
+                if let Some(note) = table_status[slot].and_then(|s| table_note(s, rules)) {
                     fonts.regular.label(&note, 12).draw(26., H - 6., PAPER_DIM);
                 }
             }

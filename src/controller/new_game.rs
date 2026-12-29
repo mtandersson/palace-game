@@ -298,7 +298,7 @@ mod tests {
         click(&mut t, OPPONENT_SLOTS[1], 1.);
         click(&mut t, DEAL, 2.);
         assert_eq!(t.opponent, Difficulty::Medium);
-        assert!(t.standard.is_some() && t.hard.is_none() && t.hard_setup.is_none());
+        assert!(t.bot.is_some() && t.hard_setup.is_none());
         assert_eq!(t.game.rules(), RuleSet::Standard);
     }
 
@@ -308,8 +308,8 @@ mod tests {
         let available = t.new_game.unwrap().neural_available();
         click(&mut t, OPPONENT_SLOTS[2], 1.);
         click(&mut t, DEAL, 2.);
-        assert_eq!(t.standard.is_some(), available);
-        assert!(t.hard.is_none() && t.hard_setup.is_none());
+        assert_eq!(t.bot.is_some(), available);
+        assert!(t.hard_setup.is_none());
         assert_eq!(t.opponent, if available { Difficulty::Neural } else { Difficulty::Easy });
     }
 

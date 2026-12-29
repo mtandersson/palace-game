@@ -287,7 +287,7 @@ impl Bot for NeuralBot {
 mod tests {
     use super::*;
     use crate::{
-        hard_bot::{two_seat_deal, HardBot},
+        hard_bot::{two_seat_deal, TableBot},
         DealSize,
     };
 
@@ -329,7 +329,7 @@ mod tests {
         for seed in 0..20 {
             let mut game = two_seat_deal(seed, DealSize::new(3).unwrap()).unwrap();
             let mut net = NeuralBot::new(tiny(), seed);
-            let mut medium = HardBot::medium_for_seat(1);
+            let mut medium = TableBot::medium_for_seat(1);
             let mut plies = 0;
             while !game.is_finished() && plies < 2000 {
                 if game.turn == 0 {
@@ -368,7 +368,7 @@ mod tests {
         for seed in 0..10 {
             let mut game = two_seat_deal(seed, DealSize::new(3).unwrap()).unwrap();
             let mut bot = NeuralBot::new(Network::embedded().unwrap(), seed);
-            let mut medium = HardBot::medium_for_seat(1);
+            let mut medium = TableBot::medium_for_seat(1);
             let mut plies = 0;
             while !game.is_finished() && plies < 2000 {
                 if game.turn == 0 {

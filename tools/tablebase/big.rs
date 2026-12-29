@@ -1,4 +1,5 @@
-use super::model::{generate_layer, rank_groups, validate_layer_rows, Stats, MAGIC, ROW_LEN};
+use palace::observation_open::{generate_layer, magic, rank_groups, validate_layer_rows, Stats, ROW_LEN};
+use palace::RuleSet;
 use std::error::Error;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -16,6 +17,7 @@ const SMOKE_GROUPS_PER_SHARD: usize = 8;
 
 #[derive(Clone, Copy)]
 pub(super) struct Layer {
+    pub(super) rules: RuleSet,
     pub(super) id: &'static str,
     pub(super) live: usize,
     pub(super) starting: usize,
@@ -23,10 +25,10 @@ pub(super) struct Layer {
     pub(super) rows: usize,
 }
 const LAYERS: [Layer; 4] = [
-    Layer { id: "five-start3-open", live: 5, starting: 3, open: true, rows: 224_405 },
-    Layer { id: "six-start3-open", live: 6, starting: 3, open: true, rows: 8_540_475 },
-    Layer { id: "six-start4-open", live: 6, starting: 4, open: true, rows: 854_183 },
-    Layer { id: "six-start34-closed", live: 6, starting: 4, open: false, rows: 38_075_418 },
+    Layer { rules: RuleSet::House, id: "five-start3-open", live: 5, starting: 3, open: true, rows: 224_405 },
+    Layer { rules: RuleSet::House, id: "six-start3-open", live: 6, starting: 3, open: true, rows: 8_540_475 },
+    Layer { rules: RuleSet::House, id: "six-start4-open", live: 6, starting: 4, open: true, rows: 854_183 },
+    Layer { rules: RuleSet::House, id: "six-start34-closed", live: 6, starting: 4, open: false, rows: 38_075_418 },
 ];
 
 fn hash(parts: &[&[u8]]) -> u64 {
@@ -89,7 +91,7 @@ fn decode<'a>(layer: Layer, id: u64, groups: &[u32], bytes: &'a [u8]) -> io::Res
         || fields[6] > fields[4]
         || fields[6] > fields[5]
         || fields[11] > fields[0]
-        || validate_layer_rows(body, groups, layer.live, layer.starting, layer.open) != Some(fields[0])
+        || validate_layer_rows(layer.rules, body, groups, layer.live, layer.starting, layer.open) != Some(fields[0])
     {
         return Err(bad());
     }
@@ -133,7 +135,7 @@ impl Shard<'_> {
 
     fn generate(&self, layer: Layer) -> io::Result<usize> {
         let began = Instant::now();
-        let (body, stats) = generate_layer(self.groups, layer.starting, layer.open);
+        let (body, stats) = generate_layer(layer.rules, self.groups, layer.starting, layer.open);
         let bytes = checkpoint_bytes(self.id, &stats, &body);
         self.decode(layer, &bytes)?;
         publish(&self.path, |file| file.write_all(&bytes))?;
@@ -208,7 +210,7 @@ pub(super) fn generate_one(out: &Path, layer: Layer, fingerprint: u64, jobs: usi
     // Normal operation uses all groups of exactly that live size; different
     // lengths never leak into a layer. Smoke takes exactly the same 17 evenly
     // spaced groups used by the archived open-reserve cross-checks.
-    let all: Vec<_> = rank_groups(layer.live).into_iter().filter(|&v| v >= 1 << (4 * (layer.live - 1))).collect();
+    let all: Vec<_> = rank_groups(layer.rules, layer.live).into_iter().filter(|&v| v >= 1 << (4 * (layer.live - 1))).collect();
     let groups = if smoke { (0..SMOKE_GROUPS).map(|i| all[(i * all.len() + all.len() / 2) / SMOKE_GROUPS]).collect() } else { all };
     let folder = out.join(".big-checkpoints").join(layer.id);
     fs::create_dir_all(&folder)?;
@@ -275,7 +277,7 @@ pub(super) fn generate_one(out: &Path, layer: Layer, fingerprint: u64, jobs: usi
     if totals.keys == 0 || !smoke && totals.keys != layer.rows {
         return Err(invalid(format!("{} unexpected total: {} rows", layer.id, totals.keys)).into());
     }
-    let mut header = MAGIC.to_vec();
+    let mut header = magic(layer.rules).to_vec();
     header.extend(u32::try_from(totals.keys)?.to_le_bytes());
     if output.exists() {
         validate_complete(&output, &header, layer, &shards)?;

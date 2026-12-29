@@ -1,11 +1,12 @@
-use palace::observation_open as model;
 mod big;
+mod pack;
 mod small_merge;
 mod standard;
 
+use pack::pack_verified;
+use palace::RuleSet;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -80,7 +81,6 @@ fn lock_directory(dir: &Path) -> Result<File> {
     Ok(handle)
 }
 
-include!("pack.rs");
 fn execute(cmd: Command) -> Result<()> {
     match cmd {
         Command::Help => println!("{HELP}"),
@@ -100,7 +100,8 @@ fn execute(cmd: Command) -> Result<()> {
             let mut sources = big::generate(&layers, jobs, smoke)?;
             sources.push(small);
             let raw = out.join("palace-through-six-with-actions.bin");
-            let stats = small_merge::merge_checked(&raw, &sources, (!smoke).then_some(FULL_COUNTS)).map_err(|e| e.to_string())?;
+            let stats =
+                small_merge::merge_checked(RuleSet::House, &raw, &sources, (!smoke).then_some(FULL_COUNTS)).map_err(|e| e.to_string())?;
             if !smoke && stats.by_live != FULL_COUNTS {
                 return Err(format!("incomplete table: expected {FULL_COUNTS:?}, got {:?}", stats.by_live).into());
             }

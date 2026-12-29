@@ -141,7 +141,7 @@ mod tests {
         controller::{Difficulty, Input, Table},
         PLAY,
     };
-    use palace::{hard_bot::HardBot, DealSize, RuleSet};
+    use palace::{hard_bot::TableBot, DealSize, RuleSet};
 
     #[test]
     fn native_hard_replays_stacks_and_anonymous_draws_without_early_faces() {
@@ -209,7 +209,7 @@ mod tests {
             let size = DealSize::new(n).unwrap();
             let (seed, reference, mut expected) = (0..256)
                 .find_map(|seed| {
-                    let (mut game, bot, _) = HardBot::deal(seed, size).unwrap();
+                    let (mut game, bot, _) = TableBot::deal_medium(seed, size).unwrap();
                     game.start();
                     (game.turn == 1).then_some((seed, game, bot))
                 })

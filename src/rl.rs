@@ -6,9 +6,9 @@
 //! `Bot` receives. `privileged_state` reads the whole `Game` and must never
 //! be used by a policy that plays; it exists for value targets in training.
 use crate::bot::{Action, Bot, HeuristicBot, Observation, Phase, VisibleZone};
-use crate::hard_bot::{two_seat_deal, two_seat_deal_with, EndgameTable, HardBot, RowChoice};
+use crate::hard_bot::{two_seat_deal, two_seat_deal_with, EndgameTable, RowChoice, TableBot};
 use crate::neural_bot::SetupNet;
-use crate::{Card, DealSize, Game, Rank, Zone};
+use crate::{Card, DealSize, Game, Rank, RuleSet, Zone};
 use std::sync::Arc;
 
 const R: usize = Rank::COUNT;
@@ -86,7 +86,7 @@ pub fn encode_observation(view: &Observation, out: &mut [f32]) {
         }] = 1.;
     }
     o += 3;
-    out[o] = f32::from(u8::from(view.rules == crate::RuleSet::House));
+    out[o] = f32::from(u8::from(view.rules == RuleSet::House));
     out[o + 1] = (mine.open.len() + mine.hidden_count).max(1) as f32 / (2 * MAX_ROW) as f32;
     debug_assert_eq!(o + 2, OBS_DIM);
 }
@@ -176,10 +176,10 @@ impl Opponent {
             Self::SelfPlay => None,
             Self::Random => Some(Box::new(RandomBot(seed | 1))),
             Self::Heuristic => Some(Box::new(HeuristicBot::new(seed))),
-            Self::Medium => Some(Box::new(HardBot::medium_for_seat(seat))),
-            Self::Hard => Some(Box::new(HardBot::hard_for_seat(seat))),
+            Self::Medium => Some(Box::new(TableBot::medium_for_seat(seat))),
+            Self::Hard => Some(Box::new(TableBot::hard_for_seat(seat))),
             Self::HardTable => {
-                Some(Box::new(HardBot::hard_with_tablebase_for_seat(seat).expect("hard-table needs the packed endgame table")))
+                Some(Box::new(TableBot::hard_with_tablebase_for_seat(seat).expect("hard-table needs the packed endgame table")))
             }
         }
     }
@@ -330,7 +330,7 @@ fn splitmix(mut z: u64) -> u64 {
 }
 
 pub fn standard_deal(seed: u64) -> Game {
-    let mut game = Game::with_observed_setup(seed, crate::RuleSet::Standard, DealSize::STANDARD);
+    let mut game = Game::with_observed_setup(seed, RuleSet::Standard, DealSize::STANDARD);
     game.auto_draw_setup();
     game.start();
     game
@@ -510,7 +510,6 @@ pub struct VecEnv {
     pub slots: Vec<EnvSlot>,
     threads: usize,
     table: Option<Arc<EndgameTable>>,
-    standard_table: Option<crate::hard_bot::StandardTable>,
 }
 
 /// Flat buffers for one batch of decisions.
@@ -671,14 +670,14 @@ impl VecEnv {
     /// As `new`; with `duplicate`, consecutive seeds `2k` and `2k + 1` deal
     /// the same cards with the learner in opposite seats, for evaluation.
     pub fn with_duplicate(n: usize, kind: Opponent, size: DealSize, seed: u64, threads: usize, duplicate: bool) -> Self {
-        Self::with_rules(n, kind, size, seed, threads, duplicate, crate::RuleSet::House)
+        Self::with_rules(n, kind, size, seed, threads, duplicate, RuleSet::House)
     }
 
-    pub fn with_rules(n: usize, kind: Opponent, size: DealSize, seed: u64, threads: usize, duplicate: bool, rules: crate::RuleSet) -> Self {
-        let standard = rules == crate::RuleSet::Standard;
+    pub fn with_rules(n: usize, kind: Opponent, size: DealSize, seed: u64, threads: usize, duplicate: bool, rules: RuleSet) -> Self {
+        let standard = rules == RuleSet::Standard;
         assert!(!standard || (size == DealSize::STANDARD && matches!(kind, Opponent::SelfPlay | Opponent::Random | Opponent::Heuristic)));
         let slots = (0..n).map(|i| EnvSlot::new(kind, size, seed.wrapping_add(i as u64), n as u64, duplicate, standard)).collect();
-        Self { slots, threads: threads.max(1), table: None, standard_table: None }
+        Self { slots, threads: threads.max(1), table: None }
     }
 
     /// End each game at the first position the endgame table covers, with
@@ -689,7 +688,7 @@ impl VecEnv {
             return false;
         }
         let table = if on {
-            match self.table.clone().or_else(|| EndgameTable::open().map(Arc::new)) {
+            match self.table.clone().or_else(|| EndgameTable::open(RuleSet::House).map(Arc::new)) {
                 Some(t) => Some(t),
                 None => return false,
             }
@@ -705,11 +704,8 @@ impl VecEnv {
     /// Consult the endgame table in `observe` (see `Batch::table_choice`).
     /// Returns false if the table cannot be opened.
     pub fn use_tablebase(&mut self) -> bool {
-        if self.slots.first().is_some_and(|s| s.standard) {
-            self.standard_table = crate::hard_bot::StandardTable::open();
-            return self.standard_table.is_some();
-        }
-        self.table = EndgameTable::open().map(Arc::new);
+        let standard = self.slots.first().is_some_and(|s| s.standard);
+        self.table = EndgameTable::open(if standard { RuleSet::Standard } else { RuleSet::House }).map(Arc::new);
         self.table.is_some()
     }
 
@@ -749,11 +745,8 @@ impl VecEnv {
             let view = slot.view();
             b.push(&slot.game, view);
             b.homes.push(slot.home());
-            if self.table.is_some() || self.standard_table.is_some() {
-                let hit = match &self.standard_table {
-                    Some(table) => table.lookup(view),
-                    None => self.table.as_ref().and_then(|table| table.lookup(view)),
-                };
+            if let Some(table) = &self.table {
+                let hit = table.lookup(view);
                 let choice =
                     hit.as_ref().and_then(|(action, _)| action.as_ref()).and_then(|a| view.legal_actions.iter().position(|x| x == a));
                 b.table_choice.push(choice.map_or(-1, |i| i as i64));
@@ -854,8 +847,8 @@ mod tests {
 
     #[test]
     fn standard_env_matches_desktop() {
-        let mut env = VecEnv::with_rules(2, Opponent::SelfPlay, DealSize::STANDARD, 42, 1, true, crate::RuleSet::Standard);
-        let mut game = Game::with_observed_setup(21, crate::RuleSet::Standard, DealSize::new(4).unwrap());
+        let mut env = VecEnv::with_rules(2, Opponent::SelfPlay, DealSize::STANDARD, 42, 1, true, RuleSet::Standard);
+        let mut game = Game::with_observed_setup(21, RuleSet::Standard, DealSize::new(4).unwrap());
         game.auto_draw_setup();
         game.start();
         for (seat, slot) in env.slots.iter().enumerate() {
@@ -971,12 +964,12 @@ mod table_diagnostics {
     #[test]
     #[ignore]
     fn table_coverage() {
-        let table = EndgameTable::open().expect("set PALACE_TABLEBASE");
+        let table = EndgameTable::open(RuleSet::House).expect("set PALACE_TABLEBASE");
         let (mut late, mut just_cleared, mut keyed, mut hits) = (0, 0, 0, 0);
         let mut last_events = std::collections::HashMap::new();
         for seed in 0..3000u64 {
             let mut g = two_seat_deal(seed, DealSize::new(3).unwrap()).unwrap();
-            let mut bots = [HardBot::medium_for_seat(0), HardBot::medium_for_seat(1)];
+            let mut bots = [TableBot::medium_for_seat(0), TableBot::medium_for_seat(1)];
             while !g.is_finished() {
                 let v = g.observation();
                 if v.stock_count == 0 && v.pile.is_empty() && v.discarded_count >= 46 {

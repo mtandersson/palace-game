@@ -1,5 +1,6 @@
-use super::model::{validate_rows, MAGIC, ROW_LEN};
+use palace::observation_open::{magic, validate_rows, ROW_LEN};
 use palace::observation_table5::generate_rows;
+use palace::RuleSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -41,8 +42,8 @@ fn rank_count(packed: u32) -> u32 {
     (u32::BITS - packed.leading_zeros()).div_ceil(4)
 }
 
-fn validate_batch(body: &[u8]) -> io::Result<()> {
-    if validate_rows(body) == Some(body.len() / ROW_LEN) {
+fn validate_batch(rules: RuleSet, body: &[u8]) -> io::Result<()> {
+    if validate_rows(rules, body) == Some(body.len() / ROW_LEN) {
         Ok(())
     } else {
         Err(bad("row validation failed: malformed position, score, or action"))
@@ -135,7 +136,7 @@ fn read_shard(path: &Path, groups: &[u32]) -> io::Result<Vec<u8>> {
     if scope != scope_id(groups) || rows as usize != body.len() / ROW_LEN || checksum != hash(body.iter().copied()) {
         return Err(bad(format!("mismatched or damaged small checkpoint: {}", path.display())));
     }
-    validate_batch(body)?;
+    validate_batch(RuleSet::House, body)?;
     let mut prior = None;
     for raw in body.as_chunks::<ROW_LEN>().0 {
         let row: &Row = raw;
@@ -164,7 +165,7 @@ fn make_shard(path: &Path, groups: &[u32]) -> io::Result<()> {
         return Err(bad("generated small shard count mismatch"));
     }
     let body: Vec<_> = rows.into_iter().flatten().collect();
-    validate_batch(&body)?;
+    validate_batch(RuleSet::House, &body)?;
     let row_count = u32::try_from(stats.keys).map_err(|_| bad("small shard row count overflow"))?;
     publish(path, |mut out| {
         out.write_all(SHARD_MAGIC)?;
@@ -221,7 +222,7 @@ fn generate_groups(out: &Path, checkpoints: &Path, workers: usize, groups: &[u32
         }
         result
     })?;
-    write_or_verify(out, |file| {
+    write_or_verify(RuleSet::House, out, |file| {
         let mut total = 0u32;
         let mut last_key = None;
         for (i, groups) in shards.iter().enumerate() {
@@ -255,14 +256,14 @@ pub fn generate_small(out: &Path, checkpoints: &Path, workers: usize, smoke: boo
     Ok(())
 }
 
-fn open_raw(path: &Path) -> io::Result<(BufReader<File>, u32)> {
+fn open_raw(rules: RuleSet, path: &Path) -> io::Result<(BufReader<File>, u32)> {
     let file = File::open(path)?;
     let len = file.metadata()?.len();
     let mut reader = BufReader::with_capacity(IO_BUFFER, file);
     let mut h = [0; HEADER];
     reader.read_exact(&mut h)?;
     let rows = u32::from_le_bytes(h[8..].try_into().unwrap());
-    if h[..8] != MAGIC || len != HEADER as u64 + ROW_LEN as u64 * u64::from(rows) {
+    if h[..8] != magic(rules) || len != HEADER as u64 + ROW_LEN as u64 * u64::from(rows) {
         return Err(bad(format!("invalid table header or count: {}", path.display())));
     }
     Ok((reader, rows))
@@ -311,8 +312,8 @@ impl TableSink {
     }
 }
 
-fn write_or_verify<T>(path: &Path, assemble: impl FnOnce(&mut TableSink) -> io::Result<(u32, T)>) -> io::Result<T> {
-    match open_raw(path) {
+fn write_or_verify<T>(rules: RuleSet, path: &Path, assemble: impl FnOnce(&mut TableSink) -> io::Result<(u32, T)>) -> io::Result<T> {
+    match open_raw(rules, path) {
         Ok((reader, rows)) => {
             let mut out = TableSink::Existing { reader, rows };
             let (n, stats) = assemble(&mut out)?;
@@ -321,7 +322,7 @@ fn write_or_verify<T>(path: &Path, assemble: impl FnOnce(&mut TableSink) -> io::
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => publish(path, |file| {
             let mut file = BufWriter::with_capacity(IO_BUFFER, file);
-            file.write_all(&MAGIC)?;
+            file.write_all(&magic(rules))?;
             file.write_all(&0u32.to_le_bytes())?;
             let mut out = TableSink::New(file);
             let (n, stats) = assemble(&mut out)?;
@@ -341,8 +342,8 @@ struct Input {
 }
 
 impl Input {
-    fn open(path: &Path) -> io::Result<Self> {
-        let (reader, remaining) = open_raw(path)?;
+    fn open(rules: RuleSet, path: &Path) -> io::Result<Self> {
+        let (reader, remaining) = open_raw(rules, path)?;
         let mut input = Self { path: path.into(), reader, remaining, prior: None, peek: None };
         input.step()?;
         Ok(input)
@@ -366,14 +367,14 @@ impl Input {
     }
 }
 
-/// Merge canonical POVOR001 tables using bounded memory. Equal keys can
+/// Merge canonical tables for one rule set using bounded memory. Equal keys can
 /// overlap only if both score and move match byte for byte.
-pub fn merge_checked(out: &Path, files: &[PathBuf], expected: Option<[u32; 7]>) -> Result<MergeStats, Error> {
+pub fn merge_checked(rules: RuleSet, out: &Path, files: &[PathBuf], expected: Option<[u32; 7]>) -> Result<MergeStats, Error> {
     if files.is_empty() {
         return Err(bad("at least one table is required").into());
     }
-    let mut inputs = files.iter().map(|p| Input::open(p)).collect::<io::Result<Vec<_>>>()?;
-    let stats = write_or_verify(out, |out| {
+    let mut inputs = files.iter().map(|p| Input::open(rules, p)).collect::<io::Result<Vec<_>>>()?;
+    let stats = write_or_verify(rules, out, |out| {
         let mut result = MergeStats::default();
         let mut previous = None;
         let mut batch = Vec::with_capacity(ROW_LEN * BATCH_ROWS);
@@ -401,12 +402,12 @@ pub fn merge_checked(out: &Path, files: &[PathBuf], expected: Option<[u32; 7]>) 
             result.by_live[size] += 1;
             batch.extend_from_slice(&row);
             if batch.len() == ROW_LEN * BATCH_ROWS {
-                validate_batch(&batch)?;
+                validate_batch(rules, &batch)?;
                 out.body(&batch)?;
                 batch.clear();
             }
         }
-        validate_batch(&batch)?;
+        validate_batch(rules, &batch)?;
         out.body(&batch)?;
         if let Some(expected) = expected {
             if result.by_live != expected {
@@ -442,26 +443,27 @@ mod tests {
     }
 
     #[test]
+    fn standard_rows_open_only_as_a_standard_table() {
+        use palace::observation_open::{self as model, packed};
+        let (body, stats) = model::generate_layer(RuleSet::Standard, &model::rank_groups(RuleSet::Standard, 2), 3, false);
+        assert_eq!(stats.keys, 689);
+        let mut raw = magic(RuleSet::Standard).to_vec();
+        raw.extend(689_u32.to_le_bytes());
+        raw.extend(body);
+        assert!(model::Table::open(raw.clone()).is_some());
+        let (packed, _) = packed::pack(&raw, packed::Mode::Recommend, packed::Codec::Plain, 1024).unwrap();
+        let table = packed::PackedTable::open(&packed).unwrap();
+        assert_eq!(table.rules(), RuleSet::Standard);
+        assert!(table.verify(&raw, true).unwrap() >= 689);
+        // The same rows with the House signature include positions which
+        // cannot occur under House rules.
+        raw[..8].copy_from_slice(&magic(RuleSet::House));
+        assert!(model::Table::open(raw.clone()).is_none());
+        assert!(table.verify(&raw, false).is_err());
+    }
+
+    #[test]
     fn small_checkpoints_resume_deterministically_and_merge_deduplicates() {
-        if MAGIC != palace::observation_open::MAGIC {
-            let (body, stats) = super::super::model::generate_layer(&super::super::model::rank_groups(2), 3, false);
-            assert_eq!(stats.keys, 689);
-            let mut raw = MAGIC.to_vec();
-            raw.extend(689_u32.to_le_bytes());
-            raw.extend(body);
-            assert!(palace::observation_open::Table::open(raw.clone()).is_none());
-            assert!(super::super::model::Table::open(raw.clone()).is_some());
-            let (packed, _) = super::super::model::packed::pack(
-                &raw,
-                super::super::model::packed::Mode::Recommend,
-                super::super::model::packed::Codec::Plain,
-                1024,
-            )
-            .unwrap();
-            assert!(palace::observation_open::packed::PackedTable::open(&packed).is_err());
-            assert!(super::super::model::packed::PackedTable::open(&packed).unwrap().verify(&raw, true).unwrap() >= 689);
-            return;
-        }
         let root = Scratch::new();
         let (one, two, joint) = (root.0.join("one"), root.0.join("two"), root.0.join("joint"));
         let ck = root.0.join("ck");
@@ -469,14 +471,14 @@ mod tests {
         assert_eq!(generate_groups(&one, &ck, 3, &g).unwrap(), 650);
         assert_eq!(generate_groups(&two, &ck, 1, &g).unwrap(), 650);
         let parity = MergeStats { rows: 650, identical_duplicates: 650, by_live: [0, 0, 650, 0, 0, 0, 0] };
-        assert_eq!(merge_checked(&joint, &[one.clone(), two.clone()], Some(parity.by_live)).unwrap(), parity);
+        assert_eq!(merge_checked(RuleSet::House, &joint, &[one.clone(), two.clone()], Some(parity.by_live)).unwrap(), parity);
         assert_eq!(fs::read(&one).unwrap(), fs::read(&joint).unwrap());
         // Both existing layer files and the existing output are checked
         // without clobbering them, including when a resume changes workers.
         assert_eq!(generate_groups(&one, &ck, 2, &g).unwrap(), 650);
-        assert_eq!(merge_checked(&joint, &[one.clone(), two.clone()], Some(parity.by_live)).unwrap(), parity);
+        assert_eq!(merge_checked(RuleSet::House, &joint, &[one.clone(), two.clone()], Some(parity.by_live)).unwrap(), parity);
         let wrong_count = root.0.join("wrong-count");
-        assert!(merge_checked(&wrong_count, std::slice::from_ref(&one), Some([0; 7])).is_err());
+        assert!(merge_checked(RuleSet::House, &wrong_count, std::slice::from_ref(&one), Some([0; 7])).is_err());
         assert!(!wrong_count.exists());
         let mut modified = fs::read(&two).unwrap();
         let score = &mut modified[HEADER + 9..HEADER + 11];
@@ -484,7 +486,7 @@ mod tests {
         score.copy_from_slice(&(if old == 0 { 1u16 } else { 0u16 }).to_le_bytes());
         fs::write(&two, modified).unwrap();
         let rejected = root.0.join("rejected");
-        assert!(merge_checked(&rejected, &[one, two], None).unwrap_err().to_string().contains("conflicting"));
+        assert!(merge_checked(RuleSet::House, &rejected, &[one, two], None).unwrap_err().to_string().contains("conflicting"));
         assert!(!rejected.exists());
     }
 }

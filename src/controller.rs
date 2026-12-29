@@ -22,7 +22,7 @@ pub(crate) use input::Input;
 use macroquad::prelude::{vec2, Rect, Vec2};
 use palace::bot::{Action, BotTurnError};
 use palace::counting::CardKnowledge;
-use palace::hard_bot::{EndgameScore, HardBot, HardSetupTrace};
+use palace::hard_bot::{EndgameScore, HardSetupTrace, TableBot};
 use palace::{Card, DealSize, Game, RuleSet, Zone};
 #[cfg(test)]
 use palace::{Rank, Suit};
@@ -181,8 +181,8 @@ pub(crate) struct Table {
     house_deal_size: DealSize,
     opponent: Difficulty,
     new_game: Option<NewGame>,
-    hard: Option<HardBot>,
-    standard: Option<palace::hard_bot::StandardBot>,
+    /// The chosen opponent. Easy is the policy the game itself provides.
+    bot: Option<TableBot>,
     hard_setup: Option<HardSetupTrace>,
     selected: Vec<usize>,
     /// A face-up card tapped before the hand card that should take its place.
@@ -241,23 +241,25 @@ impl Table {
         let advanced_deal = if Difficulty::advanced_available(rules, house_deal_size) {
             match difficulty {
                 Difficulty::Easy => None,
-                Difficulty::Medium => HardBot::deal(deal_seed, house_deal_size),
-                Difficulty::Hard => HardBot::deal_search(deal_seed, house_deal_size),
-                Difficulty::Neural => HardBot::deal_neural(deal_seed, house_deal_size),
+                Difficulty::Medium => TableBot::deal_medium(deal_seed, house_deal_size),
+                Difficulty::Hard => TableBot::deal_hard(deal_seed, house_deal_size),
+                Difficulty::Neural => TableBot::deal_neural(deal_seed, house_deal_size),
             }
         } else {
             None
         };
-        let (game, opponent, hard, hard_setup) = match advanced_deal {
-            Some((game, bot, trace)) => (game, difficulty, Some(bot), Some(trace)),
-            None => (Game::with_observed_setup(deal_seed, rules, house_deal_size), Difficulty::Easy, None, None),
+        let (game, bot, hard_setup) = match advanced_deal {
+            Some((game, bot, trace)) => (game, Some(bot), Some(trace)),
+            None => {
+                let bot = match (rules, difficulty) {
+                    (RuleSet::Standard, Difficulty::Medium) => Some(TableBot::standard_medium(deal_seed)),
+                    (RuleSet::Standard, Difficulty::Neural) => TableBot::standard_neural(deal_seed),
+                    _ => None,
+                };
+                (Game::with_observed_setup(deal_seed, rules, house_deal_size), bot, None)
+            }
         };
-        let standard = match (rules, difficulty) {
-            (RuleSet::Standard, Difficulty::Medium) => Some(palace::hard_bot::StandardBot::medium(deal_seed)),
-            (RuleSet::Standard, Difficulty::Neural) => palace::hard_bot::StandardBot::open(deal_seed),
-            _ => None,
-        };
-        let opponent = if standard.is_some() { difficulty } else { opponent };
+        let opponent = if bot.is_some() { difficulty } else { Difficulty::Easy };
         let summary = || bot_setup::summary(&game, hard_setup.as_ref());
         let message = reduced_motion.then(summary).flatten().unwrap_or_else(|| match rules {
             RuleSet::House => setup_drag::START_HOUSE.into(),
@@ -268,8 +270,7 @@ impl Table {
             house_deal_size,
             opponent,
             new_game: None,
-            hard,
-            standard,
+            bot,
             hard_setup,
             selected: Vec::new(),
             picked_open: None,
@@ -1050,12 +1051,9 @@ impl Table {
                 return;
             }
         }
-        if let Some(mut bot) = self.hard.take() {
+        if let Some(mut bot) = self.bot.take() {
             self.apply_bot_turn(now, |game| game.bot_turn_with(&mut bot));
-            self.hard = Some(bot);
-        } else if let Some(mut bot) = self.standard.take() {
-            self.apply_bot_turn(now, |game| game.bot_turn_with(&mut bot));
-            self.standard = Some(bot);
+            self.bot = Some(bot);
         } else {
             self.apply_bot_turn(now, Game::try_bot_turn);
         }
