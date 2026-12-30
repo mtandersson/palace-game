@@ -41,6 +41,6 @@ jobs:
             exit "$code"
           }
           jq -e 'all(.[]; .bucket == "pass" or .bucket == "skipping") and
-            (["lint","build","build (ubuntu-24.04)","build (macos-15)","build (windows-2025)"]
+            (["lint","build","build (ubuntu-24.04)","macOS app","build (windows-2025)"]
               - [.[] | select(.bucket == "pass") | .name] == [])' <<< "$checks" || exit 0
           gh pr merge "$pr" --rebase --match-head-commit "$HEAD_SHA"

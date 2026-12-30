@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ needs.changes.outputs.docs == 'true' && 'ubuntu-24.04' || matrix.os }}
     steps:
       - name: Verify change detection
@@ -95,13 +95,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --release
         if: needs.changes.outputs.docs != 'true'
-      - name: Build and smoke-test Palace.app with Sparkle
-        if: needs.changes.outputs.docs != 'true' && runner.os == 'macOS'
-        run: bash packaging/macos/build.sh
-      - if: needs.changes.outputs.docs != 'true' && runner.os != 'macOS'
+      - if: needs.changes.outputs.docs != 'true'
         run: cargo build --locked --release --bin palace
       - name: Package the desktop game with licenses
-        if: needs.changes.outputs.docs != 'true' && runner.os != 'macOS'
+        if: needs.changes.outputs.docs != 'true'
         shell: bash
         run: |
           mkdir -p dist game/fonts
@@ -114,6 +111,11 @@ jobs:
             cp target/release/palace game/
             tar -czf "dist/palace-$RUNNER_OS-$RUNNER_ARCH.tar.gz" -C game .
           fi
+      - name: Build Palace.app with Sparkle for macOS
+        if: needs.changes.outputs.docs != 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xorriso
+          bash packaging/macos/build.sh
       - name: Verify Sparkle signing with a temporary key
         if: needs.changes.outputs.docs != 'true' && runner.os == 'Linux'
         run: python3 packaging/macos/test-signing.py
@@ -133,3 +135,30 @@ jobs:
           name: palace-${{ runner.os }}-${{ runner.arch }}
           path: dist/
           if-no-files-found: error
+  # GitHub often has no Mac to spare and then cancels the job unstarted, so
+  # nothing waits for this one. Look at it before merging a release.
+  macos:
+    name: macOS app
+    needs: [changes, build]
+    if: ${{ !inputs.release && needs.changes.outputs.docs != 'true' }}
+    continue-on-error: true
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: palace-Linux-X64
+          path: dist
+      - name: Open the packages and start Sparkle
+        run: bash packaging/macos/check.sh
+      - run: rustup toolchain install
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: desktop-macos-15
+          cache-bin: false
+          cache-workspace-crates: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --release

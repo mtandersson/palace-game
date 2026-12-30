@@ -7,6 +7,8 @@ mod portrait;
 mod render;
 mod rules_text;
 mod typography;
+#[cfg(all(target_os = "macos", palace_sparkle))]
+mod updater;
 mod window_size;
 
 use controller::{Input, Table};
@@ -48,17 +50,10 @@ const PLAY: Rect = Rect::new(640., 661., 150., 43.);
 const TAKE: Rect = Rect::new(802., 661., 156., 43.);
 const CLOSE: Rect = Rect::new(420., 531., 160., 44.);
 
-#[cfg(all(target_os = "macos", palace_sparkle))]
-extern "C" {
-    fn palace_start_updates();
-    fn palace_test_updates();
-}
-
 fn config() -> Conf {
     #[cfg(all(target_os = "macos", palace_sparkle))]
-    if std::env::args_os().any(|arg| arg == "--test-updater") {
-        // SAFETY: config runs on the main thread before graphics initialization.
-        unsafe { palace_test_updates() }
+    if updater::testing() {
+        updater::test();
     }
     let (window_width, window_height) = window_size::initial_size();
     Conf {
@@ -108,11 +103,9 @@ fn table_note(status: Status, rules: RuleSet) -> Option<String> {
 
 #[macroquad::main(config)]
 async fn main() {
-    // SAFETY: Miniquad runs the first frame on the AppKit thread after menu setup.
+    // Miniquad runs the first frame on the AppKit thread after menu setup.
     #[cfg(all(target_os = "macos", palace_sparkle))]
-    unsafe {
-        palace_start_updates()
-    }
+    updater::start();
     let fonts = Fonts::load();
     let deck = Deck::load();
     let felt = motion::felt();
