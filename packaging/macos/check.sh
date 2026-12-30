@@ -14,7 +14,7 @@ if [[ ! -L "$work/mnt/Applications" ]]; then
 fi
 ditto "$work/mnt/Palace.app" "$work/dmg/Palace.app"
 ditto -x -k dist/Palace-macOS-ARM64.zip "$work/zip"
-for app in "$work"/{dmg,zip}/Palace.app; do
+for app in "$work"/{zip,dmg}/Palace.app; do
     codesign --verify --deep --strict --verbose=2 "$app"
     python3 - "$app/Contents/MacOS/Palace" <<'PY'
 import subprocess, sys

@@ -57,4 +57,16 @@ rm -f "$out"/Palace-macOS-ARM64.{zip,dmg}
 (cd "$work/dmg" && zip -qry "$out/Palace-macOS-ARM64.zip" Palace.app)
 # The DMG is for first installs; Sparkle keeps updating from the signed ZIP.
 ln -s /Applications "$work/dmg/Applications"
-xorrisofs -quiet -D -l -r -no-pad -hfsplus -V Palace -o "$out/Palace-macOS-ARM64.dmg" "$work/dmg"
+xorrisofs -quiet -D -l -R -uid 0 -gid 0 -no-pad -hfsplus -V Palace \
+    -o "$out/Palace-macOS-ARM64.dmg" "$work/dmg"
+# xorriso gives each file the type and creator "????". codesign rejects files
+# that have either, so clear them; the count shows that nothing else matched.
+python3 - "$out/Palace-macOS-ARM64.dmg" "$(find "$work/dmg" -type f | wc -l)" <<'PY'
+import pathlib, sys
+dmg, files = pathlib.Path(sys.argv[1]), int(sys.argv[2])
+image = dmg.read_bytes()
+unset = b'?' * 8 + bytes(24)
+if image.count(unset) != files:
+    sys.exit(f'Expected {files} file types in the DMG, found {image.count(unset)}')
+dmg.write_bytes(image.replace(unset, bytes(32)))
+PY
