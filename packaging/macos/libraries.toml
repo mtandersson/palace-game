@@ -1,0 +1,101 @@
+# The system libraries the macOS app links to, with the names it imports. Paths
+# and versions are those recorded in the 0.3.1 app, which was built on a Mac.
+# stubs.py turns them into link stubs. A build that needs another name fails.
+sdk = "15.5"
+
+["/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit"]
+compatibility = "45.0.0"
+current = "2575.60.5"
+symbols = [
+    "_NSEventTrackingRunLoopMode",
+    "_NSPasteboardTypeFileURL",
+]
+
+["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"]
+compatibility = "300.0.0"
+current = "3502.1.255"
+symbols = []
+
+["/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"]
+compatibility = "150.0.0"
+current = "3502.1.255"
+symbols = [
+    "_NSDefaultRunLoopMode",
+]
+
+["/usr/lib/libobjc.A.dylib"]
+compatibility = "1.0.0"
+current = "228.0.0"
+symbols = [
+    "_class_addIvar",
+    "_class_addMethod",
+    "_class_getInstanceVariable",
+    "_class_getName",
+    "_class_isMetaClass",
+    "_ivar_getOffset",
+    "_ivar_getTypeEncoding",
+    "_objc_allocateClassPair",
+    "_objc_autoreleasePoolPop",
+    "_objc_autoreleasePoolPush",
+    "_objc_disposeClassPair",
+    "_objc_getClass",
+    "_objc_msgSend",
+    "_objc_registerClassPair",
+    "_objc_release",
+    "_objc_retainAutoreleasedReturnValue",
+    "_object_getClass",
+    "_sel_getName",
+    "_sel_registerName",
+]
+
+["/System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO"]
+compatibility = "1.0.0"
+current = "1.0.0"
+symbols = []
+
+["/System/Library/Frameworks/Vision.framework/Versions/A/Vision"]
+compatibility = "1.0.0"
+current = "8.0.78"
+symbols = []
+
+["/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics"]
+compatibility = "64.0.0"
+current = "1889.5.3"
+symbols = [
+    "_CGAssociateMouseAndMouseCursorPosition",
+    "_CGColorSpaceCreateDeviceRGB",
+    "_CGColorSpaceRelease",
+    "_CGDataProviderCreateWithData",
+    "_CGDataProviderRelease",
+    "_CGImageCreate",
+    "_CGImageRelease",
+    "_CGWarpMouseCursorPosition",
+]
+
+["/System/Library/Frameworks/Metal.framework/Versions/A/Metal"]
+compatibility = "1.0.0"
+current = "368.12.0"
+symbols = [
+    "_MTLCreateSystemDefaultDevice",
+]
+
+["/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo"]
+compatibility = "1.2.0"
+current = "1.5.0"
+symbols = [
+    "_CVDisplayLinkCreateWithActiveCGDisplays",
+    "_CVDisplayLinkRelease",
+    "_CVDisplayLinkSetOutputCallback",
+    "_CVDisplayLinkStart",
+    "_CVDisplayLinkStop",
+]
+
+["/System/Library/Frameworks/MetalKit.framework/Versions/A/MetalKit"]
+compatibility = "1.0.0"
+current = "168.6.0"
+symbols = []
+
+["/usr/lib/libiconv.2.dylib"]
+compatibility = "7.0.0"
+current = "7.0.0"
+symbols = []

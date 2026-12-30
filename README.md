@@ -158,7 +158,7 @@ also install `patchelf` for the Freedesktop loader path.
 
 ## Run locally
 
-Install rustup, then run `cargo run --release`. Rustup reads the Rust version and required components from `rust-toolchain.toml`. CI, the Nix development shells and the Nix package use the same file. On Debian/Ubuntu, install the X11 and OpenGL build libraries first: `sudo apt-get install libx11-dev libxi-dev libgl1-mesa-dev`. Macroquad uses a native window, with X11 or XWayland as the initial Linux baseline. Use `cargo test --no-default-features` to test the rules without opening a window. CI builds Windows, macOS and Linux separately; a successful compile is not a GUI smoke test.
+Install rustup, then run `cargo run --release`. Rustup reads the Rust version and required components from `rust-toolchain.toml`. CI, the Nix development shells and the Nix package use the same file. On Debian/Ubuntu, install the X11 and OpenGL build libraries first: `sudo apt-get install libx11-dev libxi-dev libgl1-mesa-dev`. Macroquad uses a native window, with X11 or XWayland as the initial Linux baseline. Use `cargo test --no-default-features` to test the rules without opening a window. CI builds Windows and Linux separately and cross-compiles the macOS app on Linux; a successful compile is not a GUI smoke test. A separate, optional CI job opens that app on a Mac when GitHub has one free.
 
 ### Nix and direnv
 
@@ -358,6 +358,8 @@ to select desktop changes. Reserve `feat`, `fix` and `perf` for changes that
 also affect desktop players and give them a game-specific scope.
 
 Review the version, player-facing notes and breaking changes before merging.
+Check that the PR's optional "macOS app" job has passed too. It is the only one
+that opens the app on a Mac, and the release does not run it again.
 Merging the release PR creates a `vX.Y.Z` tag and publishes the GitHub Release.
 The release workflow then builds and attaches a Linux tar archive, a macOS DMG and
 app ZIP, a Windows ZIP, a Flatpak and an AppImage. Check the upload job before announcing
