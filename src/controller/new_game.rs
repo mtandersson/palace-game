@@ -133,6 +133,7 @@ impl Table {
     pub(super) fn open_new_game(&mut self, can_cancel: bool) {
         let mut config = NewGame { rules: self.game.rules(), house_size: self.house_deal_size, difficulty: self.opponent, can_cancel };
         config.check_difficulty();
+        self.stop_finish();
         self.new_game = Some(config);
         // A gesture begun before opening the menu cannot continue beneath it.
         self.grab = None;
@@ -167,6 +168,10 @@ impl Table {
             let mut next =
                 Self::from_seed_with_opponent(now, self.reduced_motion, config.rules, config.house_size, seed(), config.difficulty);
             next.counting = self.counting;
+            // A stopped native decision can still be returning from its
+            // bounded compute. Retain the old receiver/session across deals,
+            // so a new takeover cannot start another worker until it returns.
+            next.finish = std::mem::take(&mut self.finish);
             *self = next;
         } else {
             self.new_game = Some(config);

@@ -23,6 +23,7 @@ pub(crate) enum Sheet {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MenuRow {
     Autoplay,
+    Finish,
     Counting,
     Rules,
     /// Endgame tables and offline status live in the web page itself.
@@ -34,10 +35,13 @@ impl Table {
         !self.game.is_finished() && (!self.game.setup || self.game.rules() == palace::RuleSet::House)
     }
 
-    fn menu_rows(&self) -> Vec<(MenuRow, Option<bool>)> {
+    pub(super) fn menu_rows(&self) -> Vec<(MenuRow, Option<bool>)> {
         let mut rows = Vec::new();
-        if !self.game.setup && self.game.rules() == palace::RuleSet::Standard && !self.game.is_finished() {
+        if !self.finish.active && !self.game.setup && self.game.rules() == palace::RuleSet::Standard && !self.game.is_finished() {
             rows.push((MenuRow::Autoplay, Some(self.autoplay)));
+        }
+        if self.finish_available() {
+            rows.push((MenuRow::Finish, Some(self.finish.active)));
         }
         rows.push((MenuRow::Counting, Some(self.counting)));
         rows.push((MenuRow::Rules, None));
@@ -73,7 +77,12 @@ impl Table {
         self.advance_motion(now);
         if keys.cancel || (keys.click && sheet != Sheet::Menu) {
             self.sheet = None;
-            if !keys.cancel && sheet == Sheet::Odds(Concealed::Stock) && self.can_gamble() && p.primary(true).contains(m) {
+            if !keys.cancel
+                && sheet == Sheet::Odds(Concealed::Stock)
+                && !self.finish.active
+                && self.can_gamble()
+                && p.primary(true).contains(m)
+            {
                 self.selected.clear();
                 self.play(None, now);
             }
@@ -84,7 +93,15 @@ impl Table {
                 self.open_new_game(true);
             } else if let Some(i) = rects.iter().position(|r| r.contains(m)) {
                 match rows[i].0 {
-                    MenuRow::Autoplay => self.autoplay = !self.autoplay,
+                    MenuRow::Autoplay => {
+                        if !self.finish.active {
+                            self.autoplay = !self.autoplay;
+                        }
+                    }
+                    MenuRow::Finish => {
+                        self.toggle_finish();
+                        self.sheet = None;
+                    }
                     MenuRow::Counting => self.counting = !self.counting,
                     MenuRow::Rules => {
                         self.sheet = None;

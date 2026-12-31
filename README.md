@@ -25,6 +25,19 @@ can play without it. The computer's face-up exchanges and temporary stacks are p
 stock draws and unrevealed hand cards stay private. Card counting is a
 separate setting. **Cancel** returns to the current game without redealing.
 
+After starting a deal, choose **Finish the game for me** (on a phone, in
+the menu), or press **F**. The computer plays your current seat's legal
+moves from the same observation as a normal opponent, using Standard Hard
+(the embedded neural policy), House Neural for the supported 3- and 4-card
+rows, or the strongest compatible fallback if the model is unavailable.
+The current policy is named on the Stop button. It uses covered endgame
+recommendations when available, never the opponent's hidden hand or stock
+order. Your opponent and setup do not change. Cards are marked, played,
+revealed and refilled with the usual animations and pauses. Choose **Stop**
+or press **F** or **Esc** to take back control; an already played card's
+animation may finish, but no pending decision is played. Forced-move
+Autoplay is switched off when taking over, so Stop returns to manual play.
+
 ## Palace Web
 
 [Play Palace in your browser](https://mtandersson.github.io/palace-game/).

@@ -151,21 +151,23 @@ impl Network {
         layers.iter().fold(x.to_vec(), |x, l| l.apply(&x, true))
     }
 
-    /// One logit per legal action of `view`.
-    pub fn logits(&self, view: &Observation) -> Vec<f32> {
+    fn state_embedding(&self, view: &Observation) -> Vec<f32> {
         let mut obs = [0f32; OBS_DIM];
         encode_observation(view, &mut obs);
-        let s = Self::embed(&self.state, &obs);
-        let scale = (self.hidden as f32).sqrt();
+        Self::embed(&self.state, &obs)
+    }
+
+    fn action_logit(&self, view: &Observation, action: &Action, state: &[f32]) -> f32 {
         let mut feat = [0f32; ACT_DIM];
-        view.legal_actions
-            .iter()
-            .map(|a| {
-                encode_action(view, a, &mut feat);
-                let e = self.action_out.apply(&Self::embed(&self.action, &feat), false);
-                e[..self.hidden].iter().zip(&s).map(|(a, b)| a * b).sum::<f32>() / scale + e[self.hidden]
-            })
-            .collect()
+        encode_action(view, action, &mut feat);
+        let e = self.action_out.apply(&Self::embed(&self.action, &feat), false);
+        e[..self.hidden].iter().zip(state).map(|(a, b)| a * b).sum::<f32>() / (self.hidden as f32).sqrt() + e[self.hidden]
+    }
+
+    /// One logit per legal action of `view`.
+    pub fn logits(&self, view: &Observation) -> Vec<f32> {
+        let state = self.state_embedding(view);
+        view.legal_actions.iter().map(|action| self.action_logit(view, action, &state)).collect()
     }
 }
 
@@ -254,12 +256,30 @@ impl NeuralBot {
     }
 }
 
-impl Bot for NeuralBot {
-    fn choose(&mut self, view: &Observation) -> Option<Action> {
+/// A pending decision can score a few legal actions per rendered frame.
+/// The snapshot stays unchanged until the controller validates the result.
+pub(crate) struct NeuralDecision {
+    state: Vec<f32>,
+    logits: Vec<f32>,
+}
+
+impl NeuralBot {
+    pub(crate) fn begin(&self, view: &Observation) -> NeuralDecision {
+        NeuralDecision { state: self.net.state_embedding(view), logits: Vec::with_capacity(view.legal_actions.len()) }
+    }
+
+    pub(crate) fn step(&mut self, view: &Observation, pending: &mut NeuralDecision, budget: usize) -> Option<Option<Action>> {
         if view.legal_actions.len() <= 1 {
-            return view.legal_actions.first().cloned();
+            return Some(view.legal_actions.first().cloned());
         }
-        let logits = self.net.logits(view);
+        let start = pending.logits.len();
+        for action in view.legal_actions.iter().skip(start).take(budget.max(1)) {
+            pending.logits.push(self.net.action_logit(view, action, &pending.state));
+        }
+        (pending.logits.len() == view.legal_actions.len()).then(|| self.pick(view, &pending.logits))
+    }
+
+    fn pick(&mut self, view: &Observation, logits: &[f32]) -> Option<Action> {
         let mut obs = [0f32; OBS_DIM];
         encode_observation(view, &mut obs);
         let key: Vec<u32> = std::iter::once(view.seat as u32).chain(obs.iter().map(|x| x.to_bits())).collect();
@@ -280,6 +300,16 @@ impl Bot for NeuralBot {
             best
         };
         view.legal_actions.get(pick).cloned()
+    }
+}
+
+impl Bot for NeuralBot {
+    fn choose(&mut self, view: &Observation) -> Option<Action> {
+        if view.legal_actions.len() <= 1 {
+            return view.legal_actions.first().cloned();
+        }
+        let logits = self.net.logits(view);
+        self.pick(view, &logits)
     }
 }
 
@@ -338,6 +368,37 @@ mod tests {
                     game.bot_turn_with(&mut medium).unwrap();
                 }
                 plies += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn sliced_neural_decisions_match_normal_choices_including_repetitions() {
+        for (rules, size) in [(crate::RuleSet::Standard, DealSize::STANDARD), (crate::RuleSet::House, DealSize::new(4).unwrap())] {
+            let mut game = crate::Game::with_rules(21, rules, size);
+            game.start();
+            let network =
+                || if rules == crate::RuleSet::Standard { Network::standard_embedded().unwrap() } else { Network::embedded().unwrap() };
+            let mut normal = NeuralBot::new(network(), 71);
+            let mut cooperative = NeuralBot::new(network(), 71);
+            for _ in 0..5 {
+                if game.is_finished() {
+                    break;
+                }
+                let view = game.observation();
+                // Repeated visits exercise the seeded sampling guard too.
+                let mut last = None;
+                for budget in [1, 4, 2] {
+                    let mut pending = cooperative.begin(&view);
+                    let result = loop {
+                        if let Some(action) = cooperative.step(&view, &mut pending, budget) {
+                            break action;
+                        }
+                    };
+                    assert_eq!(result, normal.choose(&view));
+                    last = result;
+                }
+                assert!(game.apply_action(&last.expect("a legal decision")));
             }
         }
     }

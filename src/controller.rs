@@ -2,6 +2,7 @@
 //! Only step and the public frame projection cross the desktop boundary.
 mod animations;
 mod bot_setup;
+mod finish;
 mod hard_prep;
 pub(crate) mod new_game;
 #[path = "outcome.rs"]
@@ -20,6 +21,8 @@ use crate::{box_rect, layout, motion};
 #[cfg(test)]
 use crate::{CW, PILE, STOCK};
 use animations::{Animations, CountingFrame, Flight, PileClear, SetupSwap};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use input::Button;
 pub(crate) use input::Input;
 use macroquad::prelude::{vec2, Rect, Vec2};
 use palace::bot::{Action, BotTurnError};
@@ -106,6 +109,7 @@ pub(crate) struct Table {
     standard_piles: [Vec<Vec<Card>>; 2],
     autoplay: bool,
     autoplay_at: Option<f64>,
+    finish: finish::Finish,
     counting: bool,
     endgame_score: std::cell::RefCell<EndgameScore>,
 }
@@ -185,6 +189,7 @@ impl Table {
             standard_piles: Default::default(),
             autoplay: false,
             autoplay_at: None,
+            finish: Default::default(),
             counting: false,
             endgame_score: Default::default(),
         }
@@ -198,6 +203,8 @@ impl Table {
     fn redeal_as(&mut self, now: f64, rules: RuleSet) {
         let mut next = Self::for_deal(now, self.reduced_motion, rules, self.house_deal_size);
         next.counting = self.counting;
+        self.stop_finish();
+        next.finish = std::mem::take(&mut self.finish);
         if rules == RuleSet::House && (!next.reduced_motion || bot_setup::summary(&next.game, next.hard_setup.as_ref()).is_none()) {
             let n = next.game.deal_size().get();
             next.message = format!("New deal: {n} in hand, {n} face-up and {n} face-down per player.");
@@ -653,7 +660,7 @@ impl Table {
     // Resolve the frontmost target exactly once, in the same order as clicks.
     // In particular, never highlight a legal card under a blocked one.
     fn hovered_card(&self, m: Vec2, now: f64) -> Option<(usize, Zone, usize)> {
-        if self.help || self.in_motion(now) || self.game.is_finished() {
+        if self.finish.active || self.help || self.in_motion(now) || self.game.is_finished() {
             return None;
         }
         if !self.game.setup {

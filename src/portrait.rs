@@ -122,13 +122,17 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, p: Portrait, t: &Frame<'_>)
         draw_sweep(deck, sweep);
     }
 
-    let play = &t.controls.play;
-    let over = t.play_label.as_deref() == Some(NEW_GAME);
-    let take = t.controls.take.as_ref().filter(|_| !over);
-    let (fill, ink) = if play.enabled || over { (GOLD, INK) } else { (BELT, MINT) };
-    button(fonts, p.primary(take.is_some()), t.play_label.as_deref().unwrap_or(play.label), fill, ink);
-    if let Some(take) = take {
-        outline(fonts, p.secondary(), take.label, FELT, if take.enabled { IVORY } else { Color::from_rgba(155, 188, 171, 255) });
+    if let Some(finish) = t.controls.finish.filter(|b| b.label.starts_with("Stop")) {
+        button(fonts, p.primary(false), finish.label, GOLD, INK);
+    } else {
+        let play = &t.controls.play;
+        let over = t.play_label.as_deref() == Some(NEW_GAME);
+        let take = t.controls.take.as_ref().filter(|_| !over);
+        let (fill, ink) = if play.enabled || over { (GOLD, INK) } else { (BELT, MINT) };
+        button(fonts, p.primary(take.is_some()), t.play_label.as_deref().unwrap_or(play.label), fill, ink);
+        if let Some(take) = take {
+            outline(fonts, p.secondary(), take.label, FELT, if take.enabled { IVORY } else { Color::from_rgba(155, 188, 171, 255) });
+        }
     }
 
     if let Some((seat, progress)) = t.outcome {
@@ -216,6 +220,7 @@ fn draw_menu(fonts: &Fonts, p: Portrait, rows: &[(MenuRow, Option<bool>)]) {
     for (&(row, on), r) in rows.iter().zip(rects) {
         let (title, detail) = match row {
             MenuRow::Autoplay => ("Autoplay", "Plays your only legal move"),
+            MenuRow::Finish => ("Finish the game for me", "Best available computer player"),
             MenuRow::Counting => ("Card counting", "Tap the pile, stock or their cards for odds"),
             MenuRow::Rules => ("Rules", "How to play"),
             MenuRow::Storage => ("Offline play", "Saved files and endgame tables"),

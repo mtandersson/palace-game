@@ -4,7 +4,7 @@
 //! Positions are always the top-left corner of a card. In portrait the cards
 //! differ in size between rows, so a card's size follows from its height on
 //! the screen. Flights between two rows then grow and shrink on their way.
-use crate::{AUTOPLAY, CH, CLEARED, CLOSE, COUNTING, CW, H, HELP, HOUSE, NEXT_GAME, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W};
+use crate::{AUTOPLAY, CH, CLEARED, CLOSE, COUNTING, CW, FINISH, H, HELP, HOUSE, NEXT_GAME, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W};
 use macroquad::prelude::{vec2, Rect, Vec2};
 use std::cell::Cell;
 
@@ -287,6 +287,7 @@ pub struct Ui {
     pub standard: Rect,
     pub house: Rect,
     pub autoplay: Rect,
+    pub finish: Rect,
     pub counting: Rect,
     pub cleared: Rect,
     pub help: Rect,
@@ -303,6 +304,7 @@ pub fn ui(has_take: bool) -> Ui {
             standard: STANDARD,
             house: HOUSE,
             autoplay: AUTOPLAY,
+            finish: FINISH,
             counting: COUNTING,
             cleared: CLEARED,
             help: HELP,
@@ -317,6 +319,7 @@ pub fn ui(has_take: bool) -> Ui {
         standard: NOWHERE,
         house: NOWHERE,
         autoplay: NOWHERE,
+        finish: p.primary(false),
         counting: NOWHERE,
         cleared: NOWHERE,
         help: NOWHERE,

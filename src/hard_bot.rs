@@ -188,6 +188,91 @@ impl TableBot {
     }
 }
 
+/// Takes over a started player seat without redealing or changing its setup.
+/// The existing learned policies are strongest for their qualified rules and
+/// row sizes; unsupported House sizes use the original Easy policy.
+pub struct PlayerBot {
+    label: &'static str,
+    neural: Option<NeuralBot>,
+    fallback: Option<Box<dyn Bot + Send>>,
+    local: Option<PackedFile>,
+}
+
+/// The policy is advanced over the same observation by the trusted client.
+pub struct PlayerDecision(Decision);
+enum Decision {
+    Ready(Option<crate::bot::Action>),
+    Neural(crate::neural_bot::NeuralDecision),
+}
+
+impl PlayerBot {
+    pub fn new(rules: RuleSet, size: DealSize, seed: u64) -> Self {
+        let (label, neural, fallback): (_, _, Option<Box<dyn Bot + Send>>) = match rules {
+            RuleSet::Standard => match NeuralBot::standard(seed)
+                .or_else(|| crate::neural_bot::Network::standard_embedded().map(|net| NeuralBot::new(net, seed)))
+            {
+                Some(bot) => ("Hard (Neural)", Some(bot), None),
+                None => ("Easy", None, Some(Box::new(crate::bot::HeuristicBot::new(seed)))),
+            },
+            RuleSet::House if hard_available(rules, size) => {
+                match NeuralBot::open(seed).or_else(|| crate::neural_bot::Network::embedded().map(|net| NeuralBot::new(net, seed))) {
+                    Some(bot) => ("Neural", Some(bot), None),
+                    None if !cfg!(target_arch = "wasm32") => ("Hard", None, Some(Box::new(searched(0)))),
+                    None => ("Medium", None, Some(Box::new(archived(0)))),
+                }
+            }
+            RuleSet::House => ("Easy", None, Some(Box::new(crate::bot::HeuristicBot::new(seed)))),
+        };
+        let local = (label != "Easy").then(|| table::open_local(rules, "Player takeover")).flatten();
+        Self { label, neural, fallback, local }
+    }
+
+    pub fn label(&self) -> &'static str {
+        self.label
+    }
+
+    pub fn begin(&mut self, view: &crate::bot::Observation) -> PlayerDecision {
+        use crate::observation_open::ObsKey;
+        let ready = if self.label != "Easy" {
+            ObsKey::from_observation(view).and_then(|key| table::lookup(self.local.as_mut(), view, key)).and_then(|hit| hit.action)
+        } else {
+            None
+        };
+        if let Some(action) = ready {
+            return PlayerDecision(Decision::Ready(Some(action)));
+        }
+        if view.legal_actions.len() <= 1 {
+            return PlayerDecision(Decision::Ready(view.legal_actions.first().cloned()));
+        }
+        if let Some(net) = &self.neural {
+            PlayerDecision(Decision::Neural(net.begin(view)))
+        } else {
+            PlayerDecision(Decision::Ready(self.fallback.as_mut().and_then(|bot| bot.choose(view))))
+        }
+    }
+
+    /// Outer None means computation is still pending. The browser can score
+    /// a bounded number of actions each frame without blocking on every move.
+    pub fn step(
+        &mut self,
+        view: &crate::bot::Observation,
+        pending: &mut PlayerDecision,
+        budget: usize,
+    ) -> Option<Option<crate::bot::Action>> {
+        match &mut pending.0 {
+            Decision::Ready(action) => Some(action.take()),
+            Decision::Neural(progress) => self.neural.as_mut().expect("neural decision has its policy").step(view, progress, budget),
+        }
+    }
+}
+
+impl Bot for PlayerBot {
+    fn choose(&mut self, view: &crate::bot::Observation) -> Option<crate::bot::Action> {
+        let mut progress = self.begin(view);
+        self.step(view, &mut progress, usize::MAX).flatten()
+    }
+}
+
 /// A started House game where *both* seats used the archived "deep" opening
 /// arrangement through the ordinary legal setup operations, so self-play and
 /// evaluation are symmetric between seats. `None` outside 3 or 4 per row.
@@ -212,6 +297,39 @@ pub fn two_seat_deal_with(seed: u64, size: DealSize, pick: [RowChoice<'_>; 2]) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn takeover_uses_qualified_policies_and_incremental_decisions_match_normal_play() {
+        use crate::bot::Bot;
+        for (rules, size, label) in [
+            (RuleSet::Standard, DealSize::STANDARD, "Hard (Neural)"),
+            (RuleSet::House, DealSize::new(4).unwrap(), "Neural"),
+            (RuleSet::House, DealSize::new(5).unwrap(), "Easy"),
+        ] {
+            let mut game = Game::with_rules(42, rules, size);
+            game.start();
+            // Use the same seed and policy for the cooperative and ordinary
+            // paths; the decision must be legal and the logits identical.
+            let mut usual = PlayerBot::new(rules, size, 71);
+            let mut sliced = PlayerBot::new(rules, size, 71);
+            assert_eq!(usual.label(), label);
+            for _ in 0..8 {
+                if game.is_finished() {
+                    break;
+                }
+                let view = game.observation();
+                let mut pending = sliced.begin(&view);
+                let action = loop {
+                    if let Some(action) = sliced.step(&view, &mut pending, 1) {
+                        break action.unwrap();
+                    }
+                };
+                assert_eq!(Some(action.clone()), usual.choose(&view));
+                assert!(view.legal_actions.contains(&action));
+                assert!(game.apply_action(&action));
+            }
+        }
+    }
 
     #[test]
     fn searched_and_archived_share_only_the_setup_and_optional_table() {

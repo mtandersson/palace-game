@@ -15,6 +15,7 @@ pub(crate) struct Frame<'a> {
     pub house: bool,
     pub can_set_rules: bool,
     pub counting: bool,
+    pub takeover_table: bool,
     pub endgame_score: Option<u16>,
     pub help: bool,
     pub active: Option<usize>,
@@ -255,7 +256,8 @@ impl Table {
                         Some(s) if who == 0 && zone == Zone::Hand => s.hand_at(i, now),
                         _ => staged_open.map_or_else(|| points[i], |(_, at)| at),
                     };
-                    let selectable = unlocked
+                    let selectable = !t.finish.active
+                        && unlocked
                         && !dragging
                         && swap.is_none()
                         && (who == 0 || (t.game.setup && !house && z == 1))
@@ -283,8 +285,14 @@ impl Table {
                     let delta = if selected { layout::lift() } else { 0. };
                     let pos = center - vec2(0., delta);
                     let over = hovered == Some((who, zone, i));
-                    let focused =
-                        unlocked && mine && who == 0 && !t.game.setup && t.keyboard_nav && t.focus == slot && zone == current_zone;
+                    let focused = !t.finish.active
+                        && unlocked
+                        && mine
+                        && who == 0
+                        && !t.game.setup
+                        && t.keyboard_nav
+                        && t.focus == slot
+                        && zone == current_zone;
                     // The opponent row in counting mode is a display of set
                     // membership, not a reconstruction of actual hand slots.
                     let face = if is_hidden {
@@ -332,7 +340,7 @@ impl Table {
                             at: a,
                             face,
                             highlight: target || highlighted,
-                            emphasized: target || selectable || who != 0 || (portrait && zone != current_zone),
+                            emphasized: target || selectable || selected || who != 0 || (portrait && zone != current_zone),
                             marked: selected || matching || picked || (target && over),
                             marker: marker.filter(|_| !portrait),
                             offer: offer.filter(|_| portrait),
@@ -451,7 +459,7 @@ impl Table {
         }
 
         let hidden_turn = matches!(t.game.zone(), Zone::Hidden);
-        let input = mine && unlocked && !dragging;
+        let input = mine && unlocked && !dragging && !t.finish.active;
         let shown = if prep.is_some() {
             if dealing {
                 "Dealing cards…"
@@ -467,7 +475,9 @@ impl Table {
         } else {
             layout::portrait().and_then(|_| t.setup_prompt()).unwrap_or(t.message.as_str())
         };
-        let hint = if dragging {
+        let hint = if t.finish.active {
+            "F or Esc: stop and play yourself"
+        } else if dragging {
             "Release over a highlighted target   ·   Esc or right-click to cancel"
         } else if t.game.setup && house {
             "Drag any card to move it   ·   Fill all empty slots before starting"
@@ -507,6 +517,8 @@ impl Table {
             house,
             can_set_rules: t.can_change_rules(),
             counting: t.counting,
+            takeover_table: t.finish.active
+                && (t.game.rules() == RuleSet::Standard || palace::hard_bot::hard_available(t.game.rules(), t.game.deal_size())),
             endgame_score,
             help: t.help,
             active: active.then_some(t.game.turn),
