@@ -129,17 +129,48 @@ fn index(asset: &Asset, mut file: File) -> io::Result<PackedFile> {
     PackedFile::from_file(file, asset.rules).ok_or_else(|| io::Error::other("invalid table index"))
 }
 
+/// SHA-256 0.11 returns an array without the LowerHex formatter. Compare
+/// its exact lowercase hexadecimal encoding, including any leading zeroes.
+fn matches_hash(bytes: &[u8], hash: &str) -> bool {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    hash.len() == bytes.len() * 2
+        && bytes
+            .iter()
+            .zip(hash.as_bytes().as_chunks::<2>().0)
+            .all(|(&byte, pair)| *pair == [HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 0x0f)]])
+}
+
+fn verify_digest(reader: impl Read, size: u64, hash: &str) -> io::Result<()> {
+    let mut digest = Sha256::new();
+    // Digest 0.11 no longer implements std::io::Write. Keep the
+    // bounded streaming read instead of loading the whole table in memory.
+    let mut buffer = [0; 65536];
+    let mut reader = reader.take(size + 1);
+    let mut count = 0;
+    loop {
+        let n = match reader.read(&mut buffer) {
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if n == 0 {
+            break;
+        }
+        count += n as u64;
+        digest.update(&buffer[..n]);
+    }
+    if count != size || !matches_hash(&digest.finalize()[..], hash) {
+        return Err(io::Error::other("wrong cache digest"));
+    }
+    Ok(())
+}
+
 fn verified(path: &Path, size: u64, hash: &str) -> io::Result<File> {
     let meta = path.symlink_metadata()?;
     if !meta.is_file() || meta.len() != size {
         return Err(io::Error::other("wrong cache entry"));
     }
     let mut file = File::open(path)?;
-    let mut digest = Sha256::new();
-    io::copy(&mut (&mut file).take(size + 1), &mut digest)?;
-    if format!("{:x}", digest.finalize()) != hash {
-        return Err(io::Error::other("wrong cache digest"));
-    }
+    verify_digest(&mut file, size, hash)?;
     Ok(file)
 }
 
@@ -165,7 +196,7 @@ fn install(mut source: impl Read, path: &Path, size: u64, hash: &str, report: &i
         }
     }
     report(Status::Verifying);
-    if count != size || format!("{:x}", digest.finalize()) != hash {
+    if count != size || !matches_hash(&digest.finalize()[..], hash) {
         return Err(io::Error::other("incomplete or corrupt download"));
     }
     tmp.as_file().sync_all()?;
@@ -187,6 +218,36 @@ mod tests {
     }
 
     const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    #[test]
+    fn digest_comparison_is_exact_including_leading_zeroes() {
+        assert!(matches_hash(&[0x01, 0x00, 0xab, 0xff], "0100abff"));
+        for wrong in ["100abff", "0100ABFF", "0100abfe", "0100abff00", "0100abfg"] {
+            assert!(!matches_hash(&[0x01, 0x00, 0xab, 0xff], wrong));
+        }
+        assert!(matches_hash(&Sha256::digest(b"abc")[..], ABC));
+    }
+
+    #[test]
+    fn bounded_digest_retries_interruptions_and_rejects_wrong_size() {
+        struct Reader<R> {
+            interrupted: bool,
+            source: R,
+        }
+        impl<R: Read> Read for Reader<R> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                if !self.interrupted {
+                    self.interrupted = true;
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                self.source.read(buffer)
+            }
+        }
+        assert!(verify_digest(Reader { interrupted: false, source: &b"abc"[..] }, 3, ABC).is_ok());
+        assert!(verify_digest(&b"ab"[..], 3, ABC).is_err());
+        assert!(verify_digest(&b"abcd"[..], 3, ABC).is_err());
+        assert!(verify_digest(&b"abd"[..], 3, ABC).is_err());
+    }
 
     #[test]
     fn only_a_complete_verified_table_replaces_the_cache() {
