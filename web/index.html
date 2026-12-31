@@ -54,9 +54,16 @@ details { right:env(safe-area-inset-right); bottom:env(safe-area-inset-bottom); 
     #done { display:block; width:100%; min-height:50px; margin-top:12px;
         background:none; border:1px solid #456859; border-radius:12px; color:ivory; }
 }
+/* The canvas control has an equivalent real keyboard/screen-reader button.
+   Keep the ordinary table unobstructed; reveal the button on keyboard focus. */
+#takeover-control:not(:focus) { position:absolute; width:1px; height:1px; padding:0; margin:-1px;
+    overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }
+#takeover-control:focus { position:fixed; z-index:20; top:8px; left:8px; padding:12px 18px;
+    background:#e9c574; color:#1e2926; border:2px solid ivory; border-radius:8px; }
 </style>
-<canvas id="glcanvas" tabindex="0" aria-label="Palace"></canvas>
+<canvas id="glcanvas" tabindex="0" aria-label="Palace card game. Press F to finish the game for me or stop; Escape stops player takeover."></canvas>
 <p role="status">Loading Palace…</p>
+<button type="button" id="takeover-control" aria-pressed="false" hidden>Finish the game for me</button>
 <button id="update" hidden>New version · Restart to update</button>
 <footer>
 <span id="offline" aria-live="polite"></span>
@@ -78,8 +85,20 @@ canvas.focus();
 canvas.addEventListener("keydown", event => {
     if (["Space", "ArrowLeft", "ArrowRight"].includes(event.code)) event.preventDefault();
 });
+const takeoverControl = document.querySelector("#takeover-control");
+let takeoverRequested = false, previousTakeover = -1;
+const takeoverLabels = ["", "Finish the game for me", "Stop · Choosing…", "Stop · Hard (Neural)", "Stop · Neural", "Stop · Hard", "Stop · Medium", "Stop · Easy"];
+takeoverControl.addEventListener("click", () => { takeoverRequested = true; canvas.focus(); });
 miniquad_add_plugin({
     register_plugin(imports) {
+        imports.env.palace_takeover_pressed = () => { const pressed = takeoverRequested; takeoverRequested = false; return Number(pressed); };
+        imports.env.palace_takeover_state = state => {
+            if (state === previousTakeover) return;
+            previousTakeover = state;
+            takeoverControl.hidden = state === 0;
+            takeoverControl.setAttribute("aria-pressed", String(state >= 2));
+            if (state) takeoverControl.textContent = takeoverLabels[state];
+        };
         imports.env.palace_seconds = () => performance.now() / 1000;
         imports.env.palace_storage = () => {
             document.body.classList.add("storage");

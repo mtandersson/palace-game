@@ -21,6 +21,7 @@ pub(crate) struct Input {
     pub left: bool,
     pub right: bool,
     pub mark: bool,
+    pub finish: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,6 +37,7 @@ pub(crate) struct Controls {
     pub play: Button,
     pub take: Option<Button>,
     pub autoplay: Option<bool>,
+    pub finish: Option<Button>,
 
     pub stock: bool,
 }
@@ -50,6 +52,7 @@ impl Table {
                 play: Button { label: "Deal cards", enabled: false },
                 take: None,
                 autoplay: None,
+                finish: None,
 
                 stock: false,
             };
@@ -60,7 +63,7 @@ impl Table {
         let mine = t.game.setup || (unlocked && !t.game.is_finished() && t.game.turn == 0);
         let passing = mine && t.game.can_pass();
         let hidden_turn = t.game.zone() == Zone::Hidden;
-        let can_interact = mine && unlocked;
+        let can_interact = mine && unlocked && !t.finish.active;
         let input = can_interact && t.drag().is_none() && t.play_drag().is_none();
         let stock = input && t.can_gamble();
         let selection_ok = !t.selected.is_empty() && t.game.selected_top(&t.selected).is_some();
@@ -92,14 +95,17 @@ impl Table {
         } else {
             None
         };
-        let autoplay = (!t.game.setup && t.game.rules() == RuleSet::Standard && !t.game.is_finished()).then_some(t.autoplay);
-        Controls { autoplay, can_interact, mine, stock, play: Button { label: play_text, enabled: playable }, take }
+        let autoplay =
+            (!t.finish.active && !t.game.setup && t.game.rules() == RuleSet::Standard && !t.game.is_finished()).then_some(t.autoplay);
+        let finish = t.finish_available().then(|| Button { label: t.finish.button_label(), enabled: !t.help });
+        Controls { autoplay, finish, can_interact, mine, stock, play: Button { label: play_text, enabled: playable }, take }
     }
 
     // Use the normal input paths so flights, refills and clear delays match manual play.
     fn update_autoplay(&mut self, now: f64) {
         use palace::bot::Action;
-        if !self.autoplay
+        if self.finish.active
+            || !self.autoplay
             || self.game.setup
             || self.game.rules() != RuleSet::Standard
             || self.game.turn != 0
@@ -146,13 +152,26 @@ impl Table {
             || keys.pickup
             || keys.mark
             || keys.left
-            || keys.right;
+            || keys.right
+            || keys.finish;
         if manual || t.new_game.is_some() {
             t.autoplay_at = None;
         }
         t.tap_lifts = keys.tap_lifts;
         if t.new_game.is_some() {
             t.new_game_input(&keys, now);
+            return;
+        }
+        // A Stop click or key is handled before any player move or policy
+        // result, including when a previously applied move is animating.
+        let finish_click = click
+            && !t.help
+            && t.sheet.is_none()
+            && layout::ui(t.has_take()).finish.contains(m)
+            && (layout::portrait().is_none() || t.finish.active);
+        if (keys.finish || (keys.cancel && t.finish.active) || finish_click) && t.finish_available() && (!t.help || t.finish.active) {
+            t.toggle_finish();
+            t.advance_motion(now);
             return;
         }
         if t.sheet_input(&keys, now) {
@@ -256,8 +275,12 @@ impl Table {
 
         if !manual {
             t.update_autoplay(now);
+            t.update_finish(now);
         }
         t.update_bot(now);
+        if t.game.is_finished() {
+            t.stop_finish();
+        }
         t.update_outcome(now);
     }
 }

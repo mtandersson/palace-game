@@ -46,6 +46,7 @@ const HELP: Rect = Rect::new(768., 26., 76., 37.);
 const RESTART: Rect = Rect::new(852., 26., 110., 37.);
 
 const NEXT_GAME: Rect = Rect::new(758., 661., 200., 43.);
+const FINISH: Rect = Rect::new(410., 661., 218., 43.);
 const PLAY: Rect = Rect::new(640., 661., 150., 43.);
 const TAKE: Rect = Rect::new(802., 661., 156., 43.);
 const CLOSE: Rect = Rect::new(420., 531., 160., 44.);
@@ -88,6 +89,43 @@ fn box_rect(at: Vec2) -> Rect {
 fn ease(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * (3. - 2. * t)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn accessible_takeover_pressed() -> bool {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn palace_takeover_pressed() -> bool;
+    }
+    // The accessible HTML button sets a single pending request.
+    unsafe { palace_takeover_pressed() }
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn accessible_takeover_pressed() -> bool {
+    false
+}
+
+#[cfg(target_arch = "wasm32")]
+fn accessible_takeover_state(button: Option<controller::Button>) {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn palace_takeover_state(state: u32);
+    }
+    let state = match button.map(|button| button.label) {
+        None => 0,
+        Some("Finish the game for me") if button.is_some_and(|b| b.enabled) => 1,
+        Some("Stop · Choosing…") => 2,
+        Some("Stop · Hard (Neural)") => 3,
+        Some("Stop · Neural") => 4,
+        Some("Stop · Hard") => 5,
+        Some("Stop · Medium") => 6,
+        Some("Stop · Easy") => 7,
+        _ => 0,
+    };
+    // Updates the accessible button with the same state as the canvas.
+    unsafe {
+        palace_takeover_state(state);
+    }
 }
 
 /// A quiet corner note while the optional move table is fetched.
@@ -152,11 +190,14 @@ async fn main() {
             left: is_key_pressed(KeyCode::Left),
             right: is_key_pressed(KeyCode::Right),
             mark: is_key_pressed(KeyCode::Space),
+            finish: is_key_pressed(KeyCode::F) | accessible_takeover_pressed(),
         };
         t.step(input, now);
         // The hand may have changed, and its size decides the card sizes.
         t.fit_layout(screen, cfg!(target_arch = "wasm32"));
         let frame = t.frame(m, now);
+        #[cfg(target_arch = "wasm32")]
+        accessible_takeover_state(frame.controls.finish);
         clear_background(if layout::portrait().is_some() { FELT } else { BG });
         set_camera(&camera);
         match layout::portrait() {
@@ -165,7 +206,7 @@ async fn main() {
         }
         // Activate downloads only while playing a ruleset that needs a table.
         #[cfg(any(target_arch = "wasm32", feature = "table-downloads"))]
-        if frame.new_game.is_none() && (frame.counting || frame.opponent != controller::Difficulty::Easy) {
+        if frame.new_game.is_none() && (frame.counting || frame.opponent != controller::Difficulty::Easy || frame.takeover_table) {
             #[cfg(target_arch = "wasm32")]
             {
                 #[link(wasm_import_module = "env")]

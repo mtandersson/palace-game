@@ -37,7 +37,7 @@ pub(super) fn open_local(rules: RuleSet, bot: &str) -> Option<PackedFile> {
     table
 }
 
-fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey) -> Option<Recommendation> {
+pub(super) fn lookup(local: Option<&mut PackedFile>, view: &Observation, key: ObsKey) -> Option<Recommendation> {
     if let Some(table) = local {
         return table.lookup(view, key);
     }

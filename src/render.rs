@@ -481,7 +481,12 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
         if let Some(take) = t.controls.take {
             button(fonts, TAKE, take.label, m, take.enabled, false);
         }
-        let width = 570.;
+        let width = if let Some(finish) = t.controls.finish {
+            button(fonts, crate::FINISH, finish.label, m, finish.enabled, finish.label.starts_with("Stop"));
+            350.
+        } else {
+            570.
+        };
         fonts.regular.label(t.message, 18).fit(width).draw(44., 682., IVORY);
         fonts.regular.label(t.hint, 14).fit(width).draw(44., 704., MINT);
     }
