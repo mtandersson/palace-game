@@ -168,6 +168,7 @@ automatic endgame table downloads. All opponents remain available.
 To build the bundle locally on x86-64 Linux with Cargo, Flatpak and rsvg-convert
 installed, run `bash packaging/flatpak.sh Palace-x86_64.flatpak`. On NixOS,
 also install `patchelf` for the Freedesktop loader path.
+For the separate source build, see the [Flathub packaging guide](packaging/flathub/README.md).
 
 ## Run locally
 

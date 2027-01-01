@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.mtandersson.Palace</id>
+  <name>Palace</name>
+  <summary>Play Swedish Vändtia against the computer</summary>
+  <developer id="io.github.mtandersson"><name>Martin Andersson</name></developer>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Race to get rid of your cards in Vändtia, a Swedish card game for two. Play from your hand, then work through your face-up cards and take a chance on the hidden cards underneath.</p>
+    <p>Choose Standard or House rules and pick a computer opponent before you deal. Play offline without an account.</p>
+  </description>
+  <launchable type="desktop-id">io.github.mtandersson.Palace.desktop</launchable>
+  <url type="homepage">https://github.com/mtandersson/palace-game</url>
+  <url type="bugtracker">https://github.com/mtandersson/palace-game/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Arrange your cards before the first turn</caption>
+      <image type="source" width="1250" height="900">https://raw.githubusercontent.com/mtandersson/palace-game/main/packaging/flathub/screenshots/game.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Choose the rules and computer opponent</caption>
+      <image type="source" width="1250" height="900">https://raw.githubusercontent.com/mtandersson/palace-game/main/packaging/flathub/screenshots/setup.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.3.1" date="2026-12-23"/></releases>
+</component>
