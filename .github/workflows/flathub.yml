@@ -1,0 +1,35 @@
+name: Flathub
+on:
+  pull_request:
+    paths:
+      - packaging/flathub/**
+      - .github/workflows/flathub.yml
+  push:
+    branches: [main]
+    paths:
+      - packaging/flathub/**
+      - .github/workflows/flathub.yml
+
+permissions:
+  contents: read
+
+jobs:
+  flatpak-builder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder appstream
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+      - name: Validate metadata and build the pinned release
+        working-directory: packaging/flathub
+        run: |
+          appstreamcli validate --no-net io.github.mtandersson.Palace.metainfo.xml
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+            --repo=repo build io.github.mtandersson.Palace.yml
+          test -x build/files/bin/palace
