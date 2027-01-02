@@ -81,15 +81,25 @@ pub(super) fn group(cards: &[Card], origin: impl Fn(Card) -> Option<Vec2>) -> Ve
     rest.iter().filter_map(|&face| origin(face).map(|p| (p, face))).collect()
 }
 
+// The portrait renderer derives card size from its current row. Only the
+// top-left position travels here, including when a group spreads in midair.
+fn flight(from: Vec2, to: Vec2, duration: f64, elapsed: f64) -> (Vec2, f64) {
+    use cardkit::animation::{Animation, Flight};
+    let position = |p: Vec2| cardkit::Rect::new(p.x, p.y, 0., 0.);
+    let frame = Flight::new(position(from), position(to), duration).with_easing(|t| f64::from(ease(t as f32))).sample(elapsed);
+    (vec2(frame.bounds.x, frame.bounds.y), frame.linear)
+}
+
 /// Stagger at most 28% of the existing flight. Fan out even when every
 /// played card comes from the same anonymous back, then collect on the pile.
 pub(super) fn arc(from: Vec2, to: Vec2, t: f32, index: usize, last: usize, downward_play: bool) -> Vec2 {
     let span = (last as f32 * 0.12).min(0.28);
     let offset = index as f32 / last.max(1) as f32;
-    let f = ((t - span * offset) / (1. - span)).clamp(0., 1.);
+    let (at, f) = flight(from, to, (1. - span).into(), (t - span * offset).into());
     let spread = (index as f32 - last as f32 / 2.) * 32.;
+    let f = f as f32;
     let lift = 4. * f * (1. - f);
-    from.lerp(to, ease(f)) + vec2(spread, if downward_play { 18. } else { -18. }) * lift
+    at + vec2(spread, if downward_play { 18. } else { -18. }) * lift
 }
 
 /// A single light pulse at impact, then two trailing outlines. The caller
@@ -132,11 +142,11 @@ fn deal_stagger(cards: usize) -> f64 {
 /// Deal a round to alternating seats before moving to the next zone.
 /// Only public faces and the human's own hand may turn during the flight.
 pub(super) fn deal(target: Vec2, slot: usize, cards: usize, elapsed: f64, face: Option<Card>) -> (Vec2, Option<Card>, f32, bool) {
-    let f = ((elapsed - slot as f64 * deal_stagger(cards)) / FLIGHT_DURATION) as f32;
+    let (pos, f) = flight(layout::stock(), target, FLIGHT_DURATION, elapsed - slot as f64 * deal_stagger(cards));
     if f >= 1. {
         return (target, face, CW, true);
     }
-    let pos = layout::stock().lerp(target, ease(f));
+    let f = f as f32;
     let flip = if face.is_some() { ease((f - 0.48) / 0.45) } else { 0. };
     let width = CW * (1. - 2. * flip).abs();
     (pos, if flip < 0.5 { None } else { face }, width, false)

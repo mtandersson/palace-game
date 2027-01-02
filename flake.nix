@@ -25,7 +25,7 @@
             version = manifest.package.version;
             src = ./.;
             cargoLock.lockFile = ./Cargo.lock;
-            cargoLock.outputHashes."cardkit-0.1.0" = "sha256-OYJ7EYHJ3h/kLMtxLKzUUxW6+tcKMxi5wLEaKdDm4sk=";
+            cargoLock.outputHashes."cardkit-0.1.0" = "sha256-R/A5V5WMP5R4b6lv8CzeOO0Lw8B92SC8SdsdXZE8uF4=";
             # Only the game: the tablebase and RL benchmark tools are for development.
             cargoBuildFlags = [ "--bin" "palace" ];
             nativeBuildInputs = [ pkgs.makeWrapper pkgs.pkg-config ];

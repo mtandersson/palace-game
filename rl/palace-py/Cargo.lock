@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "cardkit"
 version = "0.1.0"
-source = "git+https://github.com/mtandersson/cardkit?rev=33edcb6351f06a7c868a8acb1c7ba8b48e6f1a70#33edcb6351f06a7c868a8acb1c7ba8b48e6f1a70"
+source = "git+https://github.com/mtandersson/cardkit?rev=d77d4ad27359da5597f48f90a9e80c0b27bcc9e8#d77d4ad27359da5597f48f90a9e80c0b27bcc9e8"
 
 [[package]]
 name = "cc"
