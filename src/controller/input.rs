@@ -202,7 +202,7 @@ impl Table {
             t.deal_began = now - 1.;
             t.bot_prep_skipped = true;
             t.animations = Default::default();
-            if t.motion_settings.reduced {
+            if !t.motion_settings.animated() {
                 t.advance_auto_draw(now);
             }
             t.message = if t.motion_settings.reduced && t.game.setup {

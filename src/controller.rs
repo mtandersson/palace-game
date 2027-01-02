@@ -344,7 +344,7 @@ impl Table {
     }
 
     fn queue_pile_clear(&mut self, old_discarded: usize, top: Option<Card>) {
-        if self.motion_settings.reduced {
+        if !self.motion_settings.animated() {
             return;
         }
         // Discard growth distinguishes actual burns from pickups, failed
@@ -374,7 +374,7 @@ impl Table {
     }
 
     fn queue_refills(&mut self, seat: usize, old_stock: usize) {
-        if self.motion_settings.reduced {
+        if !self.motion_settings.animated() {
             return;
         }
         // Game::refill appends cards to the hand in draw order. Do not use
@@ -468,7 +468,7 @@ impl Table {
         CountingFrame {
             // Snapshot even when toggled off: the player may enable counting
             // while the animation is already in progress.
-            known_hand: if self.motion_settings.reduced {
+            known_hand: if !self.motion_settings.animated() {
                 Vec::new()
             } else {
                 self.game.card_knowledge(0).map_or_else(Vec::new, |view| view.known_opponent_hand)
@@ -1002,7 +1002,7 @@ impl Table {
         }
         self.focus = 0;
         self.selected.clear();
-        self.bot_ready = now + if self.motion_settings.reduced { 0.28 } else { 0.54 };
+        self.bot_ready = now + if !self.motion_settings.animated() { 0.28 } else { 0.54 };
     }
 }
 
@@ -1408,6 +1408,18 @@ mod refill_tests {
         t.update_bot(1.8);
         assert_eq!(t.game.discarded_count(), 2);
         assert!(t.animations.pile_clear.is_some());
+    }
+
+    #[test]
+    fn instant_speed_skips_pile_clear_and_refill_without_reduced_motion() {
+        let mut t = table(0, false);
+        t.motion_settings.speed = cardkit::animation::Speed::Instant;
+        t.game.players[0].hand[0] = c(10, 0);
+        t.selected = vec![0];
+        t.play(None, 1.);
+        assert_eq!(t.game.discarded_count(), 1);
+        assert!(!t.animations.any());
+        assert_eq!(t.displayed_pile(), (0, None));
     }
 
     #[test]

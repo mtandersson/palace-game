@@ -68,7 +68,7 @@ impl Table {
     }
 
     pub(super) fn bot_prep(&self, now: f64) -> Option<PrepFrame> {
-        if self.motion_settings.reduced || self.bot_prep_skipped || !self.game.setup || now >= self.bot_prep_end() {
+        if !self.motion_settings.animated() || self.bot_prep_skipped || !self.game.setup || now >= self.bot_prep_end() {
             return None;
         }
         if let Some(trace) = self.hard_setup.as_ref() {
