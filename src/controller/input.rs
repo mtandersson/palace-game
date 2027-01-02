@@ -198,16 +198,16 @@ impl Table {
             t.grab = None;
         }
         if keys.motion {
-            t.reduced_motion = !t.reduced_motion;
+            t.motion_settings.reduced = !t.motion_settings.reduced;
             t.deal_began = now - 1.;
             t.bot_prep_skipped = true;
             t.animations = Default::default();
-            if t.reduced_motion {
+            if !t.motion_settings.animated() {
                 t.advance_auto_draw(now);
             }
-            t.message = if t.reduced_motion && t.game.setup {
+            t.message = if t.motion_settings.reduced && t.game.setup {
                 super::bot_setup::summary(&t.game, t.hard_setup.as_ref()).unwrap_or_else(|| "Reduced motion is on.".into())
-            } else if t.reduced_motion {
+            } else if t.motion_settings.reduced {
                 "Reduced motion is on.".into()
             } else {
                 "Animations are on.".into()
@@ -380,7 +380,7 @@ mod tests {
     fn autoplay_allows_time_to_stop_a_chain_after_a_clear() {
         for reduced in [false, true] {
             let mut t = single();
-            t.reduced_motion = reduced;
+            t.motion_settings.reduced = reduced;
             t.game.players[0].hand = vec![Card::new(Rank::Ten, Suit::Clubs)];
             t.game.players[0].open = vec![Card::new(Rank::Five, Suit::Diamonds)];
             t.autoplay = true;
@@ -576,7 +576,7 @@ mod tests {
         assert!(t.controls(1.5).take.unwrap().enabled);
         t.step(Input { confirm: true, ..Input::default() }, 1.6);
         assert!(t.game.setup);
-        t.reduced_motion = true;
+        t.motion_settings.reduced = true;
         for slot in [2, 0, 1] {
             let from = t.hand_row(0)[0] + vec2(5., 30.);
             let to = t.board_row(0, true)[slot] + vec2(10., 3.);

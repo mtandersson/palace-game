@@ -95,7 +95,7 @@ pub(crate) struct Table {
     sheet: Option<Sheet>,
     /// Taps raise cards first, so groups need no second button or key.
     tap_lifts: bool,
-    reduced_motion: bool,
+    motion_settings: cardkit::animation::MotionSettings,
     outcome: outcome::Outcome,
     animations: Animations,
     auto_draw_run: Option<(palace::AutoDraw, usize)>,
@@ -175,7 +175,7 @@ impl Table {
             help: false,
             sheet: None,
             tap_lifts: false,
-            reduced_motion,
+            motion_settings: cardkit::animation::MotionSettings { reduced: reduced_motion, ..Default::default() },
             outcome: outcome::Outcome::default(),
             animations: Animations::default(),
             auto_draw_run: None,
@@ -201,11 +201,13 @@ impl Table {
     }
 
     fn redeal_as(&mut self, now: f64, rules: RuleSet) {
-        let mut next = Self::for_deal(now, self.reduced_motion, rules, self.house_deal_size);
+        let mut next = Self::for_deal(now, self.motion_settings.reduced, rules, self.house_deal_size);
         next.counting = self.counting;
         self.stop_finish();
         next.finish = std::mem::take(&mut self.finish);
-        if rules == RuleSet::House && (!next.reduced_motion || bot_setup::summary(&next.game, next.hard_setup.as_ref()).is_none()) {
+        if rules == RuleSet::House
+            && (next.motion_settings.animated() || bot_setup::summary(&next.game, next.hard_setup.as_ref()).is_none())
+        {
             let n = next.game.deal_size().get();
             next.message = format!("New deal: {n} in hand, {n} face-up and {n} face-down per player.");
         }
@@ -338,11 +340,11 @@ impl Table {
     }
 
     fn in_motion(&self, now: f64) -> bool {
-        !self.reduced_motion && (now < self.bot_prep_end() || self.animations.any())
+        self.motion_settings.animated() && (now < self.bot_prep_end() || self.animations.any())
     }
 
     fn queue_pile_clear(&mut self, old_discarded: usize, top: Option<Card>) {
-        if self.reduced_motion {
+        if !self.motion_settings.animated() {
             return;
         }
         // Discard growth distinguishes actual burns from pickups, failed
@@ -372,7 +374,7 @@ impl Table {
     }
 
     fn queue_refills(&mut self, seat: usize, old_stock: usize) {
-        if self.reduced_motion {
+        if !self.motion_settings.animated() {
             return;
         }
         // Game::refill appends cards to the hand in draw order. Do not use
@@ -466,7 +468,7 @@ impl Table {
         CountingFrame {
             // Snapshot even when toggled off: the player may enable counting
             // while the animation is already in progress.
-            known_hand: if self.reduced_motion {
+            known_hand: if !self.motion_settings.animated() {
                 Vec::new()
             } else {
                 self.game.card_knowledge(0).map_or_else(Vec::new, |view| view.known_opponent_hand)
@@ -488,7 +490,7 @@ impl Table {
     }
 
     fn animate(&mut self, from: Vec2, to: Vec2, face: Option<Card>, flip: bool, now: f64, mut before: CountingFrame) {
-        if !self.reduced_motion {
+        if self.motion_settings.animated() {
             if !before.known_hand.is_empty() {
                 if let Some(after) = self.game.card_knowledge(0) {
                     // A previously known card that has moved to the pile or
@@ -516,7 +518,7 @@ impl Table {
         self.focus = 0;
         self.bot_ready = now + 0.45;
         let hand = &self.game.players[0].hand;
-        if !self.reduced_motion && hand.len() > old_hand {
+        if self.motion_settings.animated() && hand.len() > old_hand {
             let points = self.hand_row(0);
             for (index, &card) in hand.iter().enumerate().skip(old_hand) {
                 if let Some(slot) = open.iter().position(|&face| face == card) {
@@ -568,7 +570,8 @@ impl Table {
         let (Some(&outgoing), Some(&incoming)) = (player.hand.get(hand), player.open.get(open)) else {
             return;
         };
-        let pending = (!self.reduced_motion).then(|| (self.hand_row(0), self.board_row(0, false)[open], self.before_counting_motion()));
+        let pending =
+            (self.motion_settings.animated()).then(|| (self.hand_row(0), self.board_row(0, false)[open], self.before_counting_motion()));
         if self.game.swap_open(hand, open) {
             if let Some((old_hand, open_at, counting)) = pending {
                 self.animations.before = counting;
@@ -805,7 +808,7 @@ impl Table {
                 point - vec2(0., layout::lift())
             }
         };
-        let starts = if self.selected.len() > 1 && !self.reduced_motion {
+        let starts = if self.selected.len() > 1 && self.motion_settings.animated() {
             let points = self.zone_row(0, self.game.zone());
             let faces = self.game.players[0].row(self.game.zone());
             self.selected
@@ -903,7 +906,7 @@ impl Table {
         let mut before = self.before_move();
         let old_top = before.pile.1;
         let counting = &mut before.counting;
-        if open.is_some() && !self.reduced_motion && !self.standard_piles[1].is_empty() {
+        if open.is_some() && self.motion_settings.animated() && !self.standard_piles[1].is_empty() {
             counting.under_open = self.board_row(1, true);
         }
         let Ok(action) = apply(&mut self.game) else {
@@ -950,10 +953,10 @@ impl Table {
                 };
                 let origin = value.and_then(public_origin).unwrap_or(from);
                 let mut leading = Vec::new();
-                if !self.reduced_motion {
+                if self.motion_settings.animated() {
                     leading = motion::group(self.game.last_public_play(), public_origin);
                 }
-                if !blind && !self.reduced_motion && (open.is_some() || self.counting) {
+                if !blind && self.motion_settings.animated() && (open.is_some() || self.counting) {
                     let faces = open.as_deref().unwrap_or(&counting.known_hand);
                     let played = self.game.last_public_play();
                     // Consume anonymous backs from the left, never the actual hand indices.
@@ -999,7 +1002,7 @@ impl Table {
         }
         self.focus = 0;
         self.selected.clear();
-        self.bot_ready = now + if self.reduced_motion { 0.28 } else { 0.54 };
+        self.bot_ready = now + if !self.motion_settings.animated() { 0.28 } else { 0.54 };
     }
 }
 
@@ -1151,7 +1154,7 @@ mod counting_motion_tests {
         for open in [true, false] {
             for reduced in [false, true] {
                 let mut t = table(true);
-                t.reduced_motion = reduced;
+                t.motion_settings.reduced = reduced;
                 let (played, remaining) = (c(7, 1), c(12, 2));
                 t.game.stock.clear();
                 if open {
@@ -1295,7 +1298,7 @@ mod counting_motion_tests {
     #[test]
     fn reduced_motion_surfaces_only_the_settled_pickup() {
         let mut t = table(true);
-        t.reduced_motion = true;
+        t.motion_settings.reduced = true;
         t.game.pile = vec![c(8, 1), c(14, 1)];
         t.game.stock.clear();
         t.update_bot(1.);
@@ -1405,6 +1408,18 @@ mod refill_tests {
         t.update_bot(1.8);
         assert_eq!(t.game.discarded_count(), 2);
         assert!(t.animations.pile_clear.is_some());
+    }
+
+    #[test]
+    fn instant_speed_skips_pile_clear_and_refill_without_reduced_motion() {
+        let mut t = table(0, false);
+        t.motion_settings.speed = cardkit::animation::Speed::Instant;
+        t.game.players[0].hand[0] = c(10, 0);
+        t.selected = vec![0];
+        t.play(None, 1.);
+        assert_eq!(t.game.discarded_count(), 1);
+        assert!(!t.animations.any());
+        assert_eq!(t.displayed_pile(), (0, None));
     }
 
     #[test]
@@ -1583,7 +1598,7 @@ mod quick_play_tests {
         t.help = true;
         assert_eq!(t.hovered_card(second, 2.), None);
         t.help = false;
-        t.reduced_motion = false;
+        t.motion_settings.reduced = false;
         assert_eq!(t.hovered_card(second, 0.2), None);
     }
 
@@ -1591,7 +1606,7 @@ mod quick_play_tests {
     fn pair_flight_follows_the_face_not_the_first_mark() {
         for (first, last, lift) in [(2, 0, 0.), (0, 2, 8.)] {
             let mut t = table();
-            t.reduced_motion = false;
+            t.motion_settings.reduced = false;
             let source = t.hand_row(0)[0] - vec2(0., lift);
             let face = t.game.players[0].hand[0];
             click(&mut t, first, true);
@@ -1605,7 +1620,7 @@ mod quick_play_tests {
     #[test]
     fn bot_plays_from_the_matching_face_up_slot() {
         let mut t = table();
-        t.reduced_motion = false;
+        t.motion_settings.reduced = false;
         t.game.turn = 1;
         t.game.players[1].hand.clear();
         let ace = Card::new(Rank::Ace, Suit::Hearts);
@@ -1620,7 +1635,7 @@ mod quick_play_tests {
     #[test]
     fn bot_group_uses_anonymous_origins_and_does_not_extend_the_turn() {
         let mut t = table();
-        t.reduced_motion = false;
+        t.motion_settings.reduced = false;
         t.game.turn = 1;
         let hand = vec![Card::new(Rank::Eight, Suit::Hearts), Card::new(Rank::Four, Suit::Spades), Card::new(Rank::Four, Suit::Clubs)];
         t.game.players[1].hand = hand.clone();
@@ -1767,7 +1782,7 @@ mod quick_play_tests {
         t.game.pile = vec![Card::new(Rank::Ace, Suit::Diamonds)];
         t.game.players[0].hand =
             vec![Card::new(Rank::Three, Suit::Spades), Card::new(Rank::Four, Suit::Clubs), Card::new(Rank::Two, Suit::Diamonds)];
-        t.reduced_motion = false;
+        t.motion_settings.reduced = false;
         let high = t.hand_row(0)[1] - vec2(0., 8.);
         click(&mut t, 1, true);
         click(&mut t, 0, true);
@@ -1803,7 +1818,7 @@ mod quick_play_tests {
         t.help = true;
         t.click_in_play(stock, false, 1.);
         t.help = false;
-        t.reduced_motion = false;
+        t.motion_settings.reduced = false;
         t.click_in_play(stock, false, 0.1);
         assert_eq!(t.game.stock.len(), 1);
         t.click_in_play(stock, false, 1.);

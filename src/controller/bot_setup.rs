@@ -68,7 +68,7 @@ impl Table {
     }
 
     pub(super) fn bot_prep(&self, now: f64) -> Option<PrepFrame> {
-        if self.reduced_motion || self.bot_prep_skipped || !self.game.setup || now >= self.bot_prep_end() {
+        if !self.motion_settings.animated() || self.bot_prep_skipped || !self.game.setup || now >= self.bot_prep_end() {
             return None;
         }
         if let Some(trace) = self.hard_setup.as_ref() {
@@ -197,7 +197,7 @@ mod tests {
         t.counting = true;
         assert_eq!(row_faces(&t, 10.01, 107.).len(), trace.swaps.len());
         t.step(Input { motion: true, ..Input::default() }, start);
-        assert!(!t.reduced_motion && t.bot_prep(start).is_none());
+        assert!(t.motion_settings.animated() && t.bot_prep(start).is_none());
         assert_eq!(row_faces(&t, start, 107.).len(), trace.swaps.len());
     }
 }

@@ -135,7 +135,7 @@ impl Flight {
     }
 
     pub(super) fn is_revealing(&self, now: f64) -> bool {
-        self.flip && self.progress(now) < self.reveal_portion * 0.5
+        self.flip && !motion::turn(self.progress(now) / self.reveal_portion).destination
     }
 }
 
