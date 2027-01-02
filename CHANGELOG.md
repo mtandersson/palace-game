@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/mtandersson/palace-game/compare/v0.3.1...v0.4.0) (2027-01-02)
+
+
+### New features
+
+* **game:** let the strongest player finish a deal ([fde6229](https://github.com/mtandersson/palace-game/commit/fde62297fb78b67ad0bae44af5f5d53bb7d05a6c)), refs [#61](https://github.com/mtandersson/palace-game/issues/61)
+* share hand layout and stack rendering with Cardkit ([#67](https://github.com/mtandersson/palace-game/issues/67)) ([91b5ebe](https://github.com/mtandersson/palace-game/commit/91b5ebe0db4b6e742ba50b904094fbe9445adf19))
+
+
+### Bug fixes
+
+* **deps:** adapt SHA-256 verification and normalize dependency versions ([c97f3ed](https://github.com/mtandersson/palace-game/commit/c97f3ed29aceca956e49f104e82db533cfd03dde))
+
 ## [0.3.1](https://github.com/mtandersson/palace-game/compare/v0.3.0...v0.3.1) (2026-12-23)
 
 
