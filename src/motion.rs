@@ -158,7 +158,7 @@ pub(super) fn deal(target: Vec2, slot: usize, cards: usize, elapsed: f64, face: 
     };
     let pos = vec2(frame.bounds.x, frame.bounds.y);
     let flip = turn(if face.is_some() { ease((frame.linear as f32 - 0.48) / 0.45) } else { 0. });
-    (pos, if flip.destination { face } else { None }, CW * flip.width_scale, false)
+    (pos, face.filter(|_| flip.shows_face(true)), CW * flip.width_scale, false)
 }
 
 #[cfg(test)]
