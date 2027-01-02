@@ -126,7 +126,7 @@ impl Flight {
     }
 
     pub(super) fn progress(&self, now: f64) -> f32 {
-        ((now - self.began) / self.duration).clamp(0., 1.) as f32
+        cardkit::animation_progress(now - self.began, self.duration) as f32
     }
 
     pub(super) fn pickup_at(&self, now: f64) -> Option<(Vec2, &motion::Pickup)> {
@@ -179,7 +179,7 @@ impl SetupSwap {
     pub(super) const DURATION: f64 = 0.45;
 
     pub(super) fn progress(&self, now: f64) -> f32 {
-        ((now - self.began) / Self::DURATION).clamp(0., 1.) as f32
+        cardkit::animation_progress(now - self.began, Self::DURATION) as f32
     }
 
     pub(super) fn hides(&self, who: usize, zone: Zone, index: usize) -> bool {

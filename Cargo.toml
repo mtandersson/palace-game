@@ -16,7 +16,7 @@ observer-zstd = ["observer-tables", "zstd"]
 # Reads and writes Zstd-packed endgame tables. Optional so that the
 # rustc-only research scripts can still build the library without Cargo.
 zstd = ["dep:zstd"]
-client = ["dep:macroquad"]
+client = ["dep:cardkit", "dep:macroquad"]
 web = ["client", "dep:ruzstd"]
 # Desktop packages can keep local packed tables without the download worker.
 table-downloads = ["desktop", "dep:ureq", "dep:sha2", "dep:dirs", "dep:tempfile"]
@@ -26,6 +26,7 @@ desktop = ["client", "dep:x11rb", "dep:windows-sys", "dep:objc2", "dep:objc2-app
 ruzstd = { version = "0.9.1", optional = true }
 
 [dependencies]
+cardkit = { git = "https://github.com/mtandersson/cardkit", rev = "26549ce6e6cec39bcba80d850b9d688ca6967975", optional = true }
 ureq = { version = "3.6.1", default-features = false, features = ["rustls"], optional = true }
 sha2 = { version = "0.11.3", optional = true }
 dirs = { version = "7.0.0", optional = true }
