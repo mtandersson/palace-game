@@ -86,10 +86,7 @@ fn box_rect(at: Vec2) -> Rect {
     layout::card_rect(at)
 }
 
-fn ease(t: f32) -> f32 {
-    let t = t.clamp(0., 1.);
-    t * t * (3. - 2. * t)
-}
+use cardkit::smoothstep as ease;
 
 #[cfg(target_arch = "wasm32")]
 fn accessible_takeover_pressed() -> bool {

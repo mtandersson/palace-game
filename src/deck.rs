@@ -1,99 +1,62 @@
-//! GPU-resident card art. The rule engine and card-counting knowledge never
-//! enter this module. None always maps to the one shared, non-identifying back.
-use macroquad::prelude::*;
-use palace::Card;
+//! Palace's observer-safe adapter to the common GPU card painter.
+use cardkit::render::{CardRenderer, CardSide, CardSprite, Rect, StandardFace, Suit};
+use macroquad::prelude::{screen_dpi_scale, screen_height, screen_width};
+use palace::{Card, Rank, Suit as PalaceSuit};
 
-const SMALL: &[u8] = include_bytes!("../assets/deck/cards-70.png");
-const LARGE: &[u8] = include_bytes!("../assets/deck/cards-200.png");
-const BACK: usize = Card::DECK_SIZE;
-
-fn index(face: Option<Card>) -> usize {
-    face.map_or(BACK, Card::deck_index)
+fn side(face: Option<Card>) -> CardSide {
+    let Some(card) = face else {
+        return CardSide::Back;
+    };
+    let suit = match card.suit {
+        PalaceSuit::Spades => Suit::Spades,
+        PalaceSuit::Hearts => Suit::Hearts,
+        PalaceSuit::Clubs => Suit::Clubs,
+        PalaceSuit::Diamonds => Suit::Diamonds,
+    };
+    let rank = if card.rank == Rank::Ace { 1 } else { u8::from(card.rank) };
+    CardSide::Front(StandardFace::new(suit, rank).expect("Palace rank is a standard card"))
 }
 
-// assets/deck/render.py packs eight columns with two transparent pixels
-// around every tile, so linear filtering never samples another card.
-fn source(index: usize, width: f32) -> Rect {
-    let height = width * 1.4;
-    Rect::new((index % 8) as f32 * (width + 4.) + 2., (index / 8) as f32 * (height + 4.) + 2., width, height)
+fn physical_scale() -> f32 {
+    crate::layout::zoom(macroquad::prelude::vec2(screen_width(), screen_height())) * screen_dpi_scale()
 }
 
-pub struct Deck {
-    small: Texture2D,
-    large: Texture2D,
-}
+pub struct Deck(CardRenderer);
 
 impl Deck {
     pub fn load() -> Self {
-        let load = |bytes| {
-            let texture = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
-            texture.set_filter(FilterMode::Linear);
-            texture
-        };
-        Self { small: load(SMALL), large: load(LARGE) }
+        Self(
+            CardRenderer::with_art(cardkit::assets::classic_faces(), cardkit::assets::crown_back()).expect("bundled card artwork is valid"),
+        )
     }
 
-    pub fn draw(&self, rect: Rect, face: Option<Card>, bright: bool) {
+    pub fn draw(&self, rect: macroquad::prelude::Rect, face: Option<Card>, bright: bool) {
         self.draw_top(rect, face, bright, 1.);
     }
 
     /// Draw only the top `portion` of the card into `rect`, where the corner
     /// index sits. `rect` holds just that part.
-    pub fn draw_top(&self, rect: Rect, face: Option<Card>, bright: bool, portion: f32) {
-        // Use the physical height, not width: a flipping card gets narrower.
-        let scale = crate::layout::zoom(vec2(screen_width(), screen_height()));
-        let (texture, width) = if rect.h / portion * scale * screen_dpi_scale() <= 132. { (&self.small, 70.) } else { (&self.large, 200.) };
-        draw_texture_ex(
-            texture,
-            rect.x,
-            rect.y,
-            if bright { WHITE } else { Color::new(0.86, 0.88, 0.85, 1.) },
-            DrawTextureParams {
-                source: Some({
-                    let mut part = source(index(face), width);
-                    part.h *= portion;
-                    part
-                }),
-                dest_size: Some(vec2(rect.w, rect.h)),
-                ..Default::default()
-            },
-        );
+    pub fn draw_top(&self, rect: macroquad::prelude::Rect, face: Option<Card>, bright: bool, portion: f32) {
+        let bounds = Rect::new(rect.x, rect.y, rect.w, rect.h / portion);
+        let sprite = CardSprite::new(bounds, side(face)).with_framing(cardkit::render::CardFraming::ArtworkOnly).dimmed(!bright);
+        let sprite = if portion < 1. { sprite.with_clip(Rect::new(rect.x, rect.y, rect.w, rect.h)) } else { sprite };
+        self.0.draw(&sprite, physical_scale());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
-
     #[test]
-    fn palette_order_matches_the_engine_and_back_is_separate() {
-        let mut tiles = HashSet::new();
-        for (suit, name) in palace::Suit::ALL.into_iter().zip(["spades", "hearts", "clubs", "diamonds"]) {
-            assert_eq!(suit.label(), name);
-            for rank in palace::Rank::ALL {
-                let i = index(Some(Card::new(rank, suit)));
-                assert_eq!(i, tiles.len());
-                assert!(tiles.insert(i));
-            }
+    fn all_public_cards_map_to_distinct_faces_and_unknown_remains_a_back() {
+        let mut ids = std::collections::BTreeSet::new();
+        assert_eq!(side(None), CardSide::Back);
+        for card in Card::deck() {
+            let CardSide::Front(face) = side(Some(card)) else { panic!("visible Palace card") };
+            assert!(ids.insert(face.atlas_index()));
+            let tile = card.deck_index();
+            assert_eq!(face.atlas_index(), tile / 13 * 13 + (tile % 13 + 1) % 13);
         }
-        assert_eq!(index(None), 52);
-        assert_eq!(index(None), tiles.len());
-    }
-
-    #[test]
-    fn both_sheets_have_53_distinct_nonempty_tiles() {
-        for (bytes, width) in [(SMALL, 70.), (LARGE, 200.)] {
-            let atlas = Image::from_file_with_format(bytes, Some(ImageFormat::Png)).unwrap();
-            let mut tiles = HashSet::new();
-            for i in 0..=BACK {
-                let r = source(i, width);
-                assert!(r.x + r.w + 2. <= f32::from(atlas.width));
-                assert!(r.y + r.h + 2. <= f32::from(atlas.height));
-                let pixels = atlas.sub_image(r).bytes;
-                assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
-                assert!(tiles.insert(pixels), "duplicate tile {i}");
-            }
-        }
+        assert_eq!(ids.len(), 52);
     }
 }

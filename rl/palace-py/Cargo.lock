@@ -3,6 +3,11 @@
 version = 4
 
 [[package]]
+name = "cardkit"
+version = "0.1.0"
+source = "git+https://github.com/mtandersson/cardkit?rev=2ecde2ea6921c6a521f556c6672d55bb378e5a98#2ecde2ea6921c6a521f556c6672d55bb378e5a98"
+
+[[package]]
 name = "cc"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -91,6 +96,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "palace"
 version = "0.3.1"
 dependencies = [
+ "cardkit",
  "winresource",
  "zstd",
 ]
