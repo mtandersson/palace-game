@@ -165,8 +165,14 @@ impl Table {
         config.check_difficulty();
 
         if keys.confirm || clicked(slots.deal) {
-            let mut next =
-                Self::from_seed_with_opponent(now, self.reduced_motion, config.rules, config.house_size, seed(), config.difficulty);
+            let mut next = Self::from_seed_with_opponent(
+                now,
+                self.motion_settings.reduced,
+                config.rules,
+                config.house_size,
+                seed(),
+                config.difficulty,
+            );
             next.counting = self.counting;
             // A stopped native decision can still be returning from its
             // bounded compute. Retain the old receiver/session across deals,

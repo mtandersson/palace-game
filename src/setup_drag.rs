@@ -144,7 +144,7 @@ impl Table {
                     "Returning cards to your hand…"
                 }
             };
-            if !self.reduced_motion {
+            if self.motion_settings.animated() {
                 self.message = label.into();
                 self.auto_draw_run = Some((run, stock));
                 return;
@@ -162,7 +162,7 @@ impl Table {
             return;
         }
         self.selected.clear();
-        if !self.reduced_motion {
+        if self.motion_settings.animated() {
             self.animations.before = before;
             let i = self.game.players[0].open.iter().position(|&c| c == face).unwrap();
             self.animations.setup_open_moves.push(Flight::setup(from, self.board_row(0, false)[i], face, now));
@@ -376,7 +376,7 @@ impl Table {
             return;
         }
         self.selected.clear();
-        if !self.reduced_motion {
+        if self.motion_settings.animated() {
             self.animations.before = before;
             let cards = &self.game.players[0].hand;
             let hand_points = self.hand_row(0);
@@ -399,7 +399,7 @@ impl Table {
             return;
         }
         self.selected.clear();
-        if !self.reduced_motion {
+        if self.motion_settings.animated() {
             self.animations.before = before;
             let p = &self.game.players[0];
             let points = self.hand_row(0);

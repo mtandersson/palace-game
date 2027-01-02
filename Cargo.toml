@@ -26,7 +26,7 @@ desktop = ["client", "dep:x11rb", "dep:windows-sys", "dep:objc2", "dep:objc2-app
 ruzstd = { version = "0.9.1", optional = true }
 
 [dependencies]
-cardkit = { git = "https://github.com/mtandersson/cardkit", rev = "d77d4ad27359da5597f48f90a9e80c0b27bcc9e8" }
+cardkit = { git = "https://github.com/mtandersson/cardkit", rev = "479264e2e54c23854b92bc83a921234cebbcd8c6" }
 ureq = { version = "3.6.1", default-features = false, features = ["rustls"], optional = true }
 sha2 = { version = "0.11.3", optional = true }
 dirs = { version = "7.0.0", optional = true }

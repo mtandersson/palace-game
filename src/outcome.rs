@@ -17,7 +17,7 @@ impl Table {
         // A draw has no winner. The engine can name a winner before the
         // final flight, reveal and any pile sweep have actually finished.
         let Some(seat) = self.game.winner else { return };
-        if self.reduced_motion {
+        if self.motion_settings.reduced {
             self.outcome = Outcome::Done;
         } else if matches!(self.outcome, Outcome::Waiting) && !self.in_motion(now) && !self.help {
             self.outcome = Outcome::Playing { seat, began: now };
@@ -109,9 +109,9 @@ mod tests {
             t.advance_motion(1.31);
             t.update_outcome(1.31);
             assert_eq!(matches!(t.outcome, Outcome::Playing { .. }), !reduced);
-            t.reduced_motion = true;
+            t.motion_settings.reduced = true;
             t.update_outcome(1.4);
-            t.reduced_motion = false;
+            t.motion_settings.reduced = false;
             t.update_outcome(1.5);
             assert!(matches!(t.outcome, Outcome::Done));
             t.redeal(1.6);

@@ -2,6 +2,7 @@
 use super::{box_rect, ease, layout, render::suit, CW, GOLD, LINE};
 #[cfg(test)]
 use super::{PILE, STOCK};
+use cardkit::animation::{Animation, Deal, DealPhase, Flip, Projection, Timeline};
 use macroquad::prelude::*;
 use palace::Card;
 
@@ -26,7 +27,9 @@ impl Pickup {
         if progress < self.takes_off {
             return None;
         }
-        let travel = ((progress - self.takes_off) / (1. - self.takes_off)).clamp(0., 1.);
+        let mut sequence = Timeline::default();
+        sequence.then(self.takes_off.into());
+        let travel = sequence.then(1. - f64::from(self.takes_off)).progress(progress.into()) as f32;
         let lift = (travel * std::f32::consts::PI).sin();
         Some(layout::pile().lerp(self.landing, ease(travel)) + vec2(16. * lift, -16. * lift))
     }
@@ -135,21 +138,27 @@ pub(super) fn burn(elapsed: f32, at: Vec2, sweep: f32) {
 pub(super) const DEAL_DURATION: f64 = 0.76;
 const FLIGHT_DURATION: f64 = 0.39;
 
-fn deal_stagger(cards: usize) -> f64 {
-    0.019_f64.min((DEAL_DURATION - FLIGHT_DURATION - 0.015) / cards.saturating_sub(1).max(1) as f64)
+fn schedule(cards: usize) -> Deal {
+    Deal::fitted(cards, 0.019, DEAL_DURATION - FLIGHT_DURATION - 0.015, FLIGHT_DURATION)
+}
+
+pub(super) fn turn(phase: f32) -> cardkit::animation::FlipFrame {
+    Flip { duration: 1., projection: Projection::Linear }.sample(phase.into())
 }
 
 /// Deal a round to alternating seats before moving to the next zone.
 /// Only public faces and the human's own hand may turn during the flight.
 pub(super) fn deal(target: Vec2, slot: usize, cards: usize, elapsed: f64, face: Option<Card>) -> (Vec2, Option<Card>, f32, bool) {
-    let (pos, f) = flight(layout::stock(), target, FLIGHT_DURATION, elapsed - slot as f64 * deal_stagger(cards));
-    if f >= 1. {
-        return (target, face, CW, true);
-    }
-    let f = f as f32;
-    let flip = if face.is_some() { ease((f - 0.48) / 0.45) } else { 0. };
-    let width = CW * (1. - 2. * flip).abs();
-    (pos, if flip < 0.5 { None } else { face }, width, false)
+    let stock = layout::stock();
+    let position = |p: Vec2| cardkit::Rect::new(p.x, p.y, 0., 0.);
+    let frame = match schedule(cards).sample(slot, elapsed, position(stock), position(target), |t| f64::from(ease(t as f32))) {
+        Some(DealPhase::Waiting) => return (stock, None, CW, false),
+        Some(DealPhase::Flying(frame)) => frame,
+        Some(DealPhase::Landed) | None => return (target, face, CW, true),
+    };
+    let pos = vec2(frame.bounds.x, frame.bounds.y);
+    let flip = turn(if face.is_some() { ease((frame.linear as f32 - 0.48) / 0.45) } else { 0. });
+    (pos, if flip.destination { face } else { None }, CW * flip.width_scale, false)
 }
 
 #[cfg(test)]
@@ -172,11 +181,11 @@ mod tests {
     #[test]
     fn deal_preserves_backs_and_finishes_inside_the_original_lock() {
         let face = Some(Card::new(Rank::Six, Suit::Hearts));
-        assert_eq!(deal_stagger(18), 0.019);
+        assert_eq!(schedule(18).track(1).unwrap().start(), 0.019);
         for size in 1..=8 {
             let cards = 6 * size;
             for i in 0..cards {
-                let start = i as f64 * deal_stagger(cards);
+                let start = schedule(cards).track(i).unwrap().start();
                 assert_eq!(deal(PILE, i, cards, start, face), (STOCK, None, CW, false));
                 assert_eq!(deal(PILE, i, cards, start + 0.34, None).1, None);
                 assert_eq!(deal(PILE, i, cards, start + 0.34, face).1, face);

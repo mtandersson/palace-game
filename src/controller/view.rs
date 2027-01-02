@@ -127,7 +127,7 @@ impl Flight {
             cards.push(MovingCard { at, face: Some(face), width: CW, emphasized: true, marked: false });
         }
         let at = motion::arc(self.from, self.to, f, last, last, downward_play);
-        let width = if self.flip { CW * (1. - 2. * f).abs() } else { CW };
+        let width = if self.flip { CW * motion::turn(f).width_scale } else { CW };
         let face = if self.is_revealing(now) { None } else { self.face };
         cards.push(MovingCard { at, face, width, emphasized: true, marked: true });
     }
@@ -135,7 +135,9 @@ impl Flight {
 
 impl PileClear {
     fn project(&self, now: f64) -> Sweep {
-        let p = ((now - self.began - Self::HOLD) / (Self::DURATION - Self::HOLD)).clamp(0., 1.) as f32;
+        let mut sequence = cardkit::animation::Timeline::default();
+        sequence.then(Self::HOLD);
+        let p = sequence.then(Self::DURATION - Self::HOLD).progress(now - self.began) as f32;
         Sweep { elapsed: (now - self.began) as f32, progress: p, count: self.count, top: self.top }
     }
 }
@@ -178,7 +180,7 @@ impl Table {
         let theirs_left = !t.game.players[1].hidden.is_empty();
         let mut flights = Vec::new();
         let hovered = t.hovered_card(m, now);
-        let dealing = !t.reduced_motion && now < t.deal_began + motion::DEAL_DURATION;
+        let dealing = t.motion_settings.animated() && now < t.deal_began + motion::DEAL_DURATION;
         let deal_size = t.game.deal_size().get();
         for who in [1, 0] {
             // In portrait the opponent's hand reaches in behind their table cards.
