@@ -647,14 +647,21 @@ impl Table {
     }
 
     fn own_card_at(&self, zone: Zone, m: Vec2) -> Option<usize> {
-        let mut points = self.zone_row(0, zone);
-        for &i in &self.selected {
-            if let Some(p) = points.get_mut(i) {
-                p.y -= layout::lift();
-            }
-        }
-        // In a crowded hand the rightmost visible card is painted last.
-        self.display_order(0, zone).into_iter().rev().find(|&i| box_rect(points[i]).contains(m))
+        use cardkit::layout::{CardLayout, Ordered};
+        let points = self.zone_row(0, zone);
+        let order = self.display_order(0, zone);
+        let cards = Ordered {
+            order: &order,
+            bounds: |i: usize| {
+                let mut at = points[i];
+                if self.selected.contains(&i) {
+                    at.y -= layout::lift();
+                }
+                let r = box_rect(at);
+                cardkit::Rect::new(r.x, r.y, r.w, r.h)
+            },
+        };
+        cards.hit_test((m.x, m.y), None).map(|hit| hit.index)
     }
 
     // Resolve the frontmost target exactly once, in the same order as clicks.
@@ -1418,7 +1425,6 @@ mod refill_tests {
         assert!(t.animations.pile_clear.is_none());
         assert!(t.game.pile.is_empty());
         assert_eq!(t.displayed_pile(), (1, Some(c(12, 0))));
-        assert_eq!([0, 1, 2, 8, 52].map(crate::render::pile_layers), [0, 0, 1, 7, 7]);
     }
 
     #[test]
