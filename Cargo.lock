@@ -90,7 +90,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 [[package]]
 name = "cardkit"
 version = "0.1.0"
-source = "git+https://github.com/mtandersson/cardkit?rev=2ecde2ea6921c6a521f556c6672d55bb378e5a98#2ecde2ea6921c6a521f556c6672d55bb378e5a98"
+source = "git+https://github.com/mtandersson/cardkit?rev=33edcb6351f06a7c868a8acb1c7ba8b48e6f1a70#33edcb6351f06a7c868a8acb1c7ba8b48e6f1a70"
 dependencies = [
  "macroquad",
 ]

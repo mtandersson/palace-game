@@ -128,23 +128,16 @@ pub(super) fn placeholder(at: Vec2) {
     suit(Suit::Diamonds, r.center(), 0.7, LINE);
 }
 
-// Keep deep piles legible and away from the adjacent stock and count labels.
-pub(super) fn pile_layers(count: usize) -> usize {
-    count.saturating_sub(1).min(7)
+pub(super) fn draw_stock(deck: &Deck, at: Vec2, count: usize, marked: bool) {
+    let r = box_rect(at);
+    cardkit::render::draw_stack(cardkit::Rect::new(r.x, r.y, r.w, r.h), count, || card(deck, at, None, true, marked, CW));
 }
 
 pub(super) fn draw_pile(deck: &Deck, at: Vec2, count: usize, top: Card, width: f32, clearing: bool) {
-    // All lower faces stay covered; the edge lines are physical depth, not
-    // extra face-down cards. Build from the bottom up.
     let width = width.max(3.);
-    let spread = width / CW;
     let s = layout::scale_at(at.y);
-    for layer in (1..=pile_layers(count)).rev() {
-        let n = layer as f32 * spread;
-        let r = Rect::new(at.x + (CW - width) / 2. * s + n * 2.5, at.y + n * 1.15, width * s, CH * s);
-        card_surface(r, if layer % 2 == 0 { PAPER_DIM } else { IVORY });
-    }
-    card(deck, at, Some(top), true, clearing, width);
+    let anchor = cardkit::Rect::new(at.x + (CW - width) / 2. * s, at.y, width * s, CH * s);
+    cardkit::render::draw_stack(anchor, count, || card(deck, at, Some(top), true, clearing, width));
 }
 
 pub(super) fn draw_sweep(deck: &Deck, sweep: &Sweep) {
@@ -424,11 +417,8 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     if stock == 0 {
         placeholder(STOCK);
     } else {
-        if stock > 5 {
-            card(deck, STOCK - vec2(4., 3.), None, false, false, CW);
-        }
         let drawable = t.controls.stock;
-        card(deck, STOCK, None, true, drawable && box_rect(STOCK).contains(m), CW);
+        draw_stock(deck, STOCK, stock, drawable && box_rect(STOCK).contains(m));
         if drawable {
             draw_circle(STOCK.x + CW - 10., STOCK.y + 9., 3., GOLD);
         }
@@ -439,9 +429,9 @@ pub(super) fn draw_table(fonts: &Fonts, deck: &Deck, felt: &Texture2D, t: &Frame
     } else {
         placeholder(PILE);
     }
-    fonts.regular.label(&format!("Stock · {}", stock), 14).center(STOCK.x + CW / 2., 413., MINT);
+    fonts.regular.label(&format!("Stock · {}", stock), 14).center(STOCK.x + CW / 2., STOCK.y + CH + 21., MINT);
     let pile_label_count = t.pickup.map_or(shown_count, |(_, count, _)| count);
-    fonts.regular.label(&format!("Pile · {}", pile_label_count), 14).center(PILE.x + CW / 2., 413., MINT);
+    fonts.regular.label(&format!("Pile · {}", pile_label_count), 14).center(PILE.x + CW / 2., PILE.y + CH + 21., MINT);
     if t.counting && !t.help {
         fonts.regular.label("Known cards shown first", 13).fit(110.).draw(80., 279., MINT);
     }

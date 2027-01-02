@@ -5,6 +5,7 @@
 //! differ in size between rows, so a card's size follows from its height on
 //! the screen. Flights between two rows then grow and shrink on their way.
 use crate::{AUTOPLAY, CH, CLEARED, CLOSE, COUNTING, CW, FINISH, H, HELP, HOUSE, NEXT_GAME, PILE, PLAY, RESTART, STANDARD, STOCK, TAKE, W};
+use cardkit::layout::{CardLayout, Hand};
 use macroquad::prelude::{vec2, Rect, Vec2};
 use std::cell::Cell;
 
@@ -85,20 +86,10 @@ impl Portrait {
 
     fn hand_row(&self, count: usize) -> Vec<Vec2> {
         let rows = Self::hand_rows(count);
-        let per_row = count.div_ceil(rows);
         let width = self.hand_width(count);
         let down = self.k * [0., 56., 32.][rows - 1];
-        // A shorter last row keeps the spacing of the full ones.
-        let room = PW - 2. * MARGIN;
-        let step = (width + 8.).min((room - width) / per_row.saturating_sub(1).max(1) as f32);
-        (0..count)
-            .map(|i| {
-                let (line, column) = (i / per_row, i % per_row);
-                let in_line = per_row.min(count - line * per_row);
-                let left = (PW - width - step * (in_line - 1) as f32) / 2.;
-                vec2(left + column as f32 * step, self.hand_top(count) + line as f32 * down)
-            })
-            .collect()
+        let region = cardkit::Rect::new(MARGIN, self.hand_top(count), PW - 2. * MARGIN, width * CH / CW);
+        hand_points(Hand::centered(region, width, count, width + 8., rows, down))
     }
 
     fn opponent_card(&self) -> f32 {
@@ -244,9 +235,12 @@ pub fn board(who: usize) -> Board {
 
 /// One line of cards, closer together when they would not fit otherwise.
 pub fn row(card: f32, len: usize, center: f32, y: f32, max_width: f32, normal_step: f32) -> Vec<Vec2> {
-    let step = if len > 1 { normal_step.min((max_width - card) / (len - 1) as f32) } else { 0. };
-    let left = center - (card + len.saturating_sub(1) as f32 * step) / 2.;
-    (0..len).map(|i| vec2(left + i as f32 * step, y)).collect()
+    let region = cardkit::Rect::new(center - max_width / 2., y, max_width, card * CH / CW);
+    hand_points(Hand::centered(region, card, len, normal_step, 1, 0.))
+}
+
+fn hand_points(hand: Option<Hand>) -> Vec<Vec2> {
+    hand.expect("valid hand dimensions").placements().map(|(_, r)| vec2(r.x, r.y)).collect()
 }
 
 /// Hand positions from left to right, top to bottom.

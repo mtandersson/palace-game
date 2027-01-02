@@ -193,7 +193,7 @@ fn draw_middle(fonts: &Fonts, deck: &Deck, t: &Frame<'_>) {
         placeholder(stock);
     } else {
         // A ring shows that a tap on the stock is allowed.
-        card(deck, stock, None, true, t.controls.stock, CW);
+        crate::render::draw_stock(deck, stock, t.stock, t.controls.stock);
     }
     let (count, top) = t.pile;
     match top {
@@ -204,7 +204,7 @@ fn draw_middle(fonts: &Fonts, deck: &Deck, t: &Frame<'_>) {
     let chance = t.draw_chance.map_or(String::new(), |chance| format!(" · {:.0}%", chance * 100.));
     for (at, label) in [(stock, format!("Stock {}{chance}", t.stock)), (pile, format!("Pile {count}"))] {
         let r = box_rect(at);
-        fonts.regular.label(&label, 14).center(r.x + r.w / 2., r.y + r.h + 17., MINT);
+        fonts.regular.label(&label, 14).center(r.x + r.w / 2., r.y + r.h + 21., MINT);
     }
 }
 
